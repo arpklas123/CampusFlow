@@ -5,6 +5,10 @@ reports/
 sources.txt
 *.class
 
+# tools (Python)
+__pycache__/
+*.pyc
+
 # IDE
 .idea/
 .settings/
