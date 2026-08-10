@@ -2,4 +2,12 @@
 .metadata/
 out/
 reports/
+sources.txt
 *.class
+
+# IDE
+.idea/
+.settings/
+.classpath
+.project
+*.iml
