@@ -29,9 +29,10 @@ public class Main {
                             + " — 건물 " + data.getCampus().getBuildings().size()
                             + " / 층 " + data.getCampus().getFloors().size()
                             + " / 간선 " + data.getCampus().getLinks().size()
-                            + " / 학생 " + data.getStudents().size());
+                            + " / 학생 " + data.getStudents().size()
+                            + " / 지도 지점 " + data.getLayout().getPlaces().size());
 
-                    new CampusFlowFrame(engine).setVisible(true);
+                    new CampusFlowFrame(engine, data.getLayout()).setVisible(true);
                 } catch (Exception exception) {
                     exception.printStackTrace();
                     JOptionPane.showMessageDialog(null,

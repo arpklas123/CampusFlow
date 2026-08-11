@@ -15,3 +15,6 @@ __pycache__/
 .classpath
 .project
 *.iml
+
+# 엔진 산출 중간물 (docs/mockup.html에 주입됨)
+build/

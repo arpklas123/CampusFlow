@@ -43,9 +43,24 @@ PERIODS_CSV = os.path.join(DATA, "periods.csv")
 
 DEFAULT_WALKING_SPEED = "1.3"
 
-# 계단 간선. 실제 설비 데이터를 받기 전까지 쓰는 임시값이다.
-STAIR_DISTANCE = "4"        # 층당 등가 거리(m)
-STAIR_CAPACITY = "40"       # 계단 동시 통행 인원
+# 계단 간선. 실제 설비 데이터를 받기 전까지 쓰는 추정값이다.
+#
+# distance 는 '등가 거리'다 — 이동 소요 시간을 거리 ÷ 보행속도로 계산하므로,
+# 계단 한 층을 오르는 데 걸리는 시간이 나오도록 역산한 값을 넣는다.
+# 한 층 오르는 데 약 15초, 기본 보행속도 1.3 m/s 기준으로 20m.
+# 4m를 쓰던 때는 통과 시간이 3초로 나와 사실상 순간이동이었다.
+#
+# capacity 는 '동시 점유 인원'이다. 이동 시간 분산이 들어오면서 이 기준이 성립한다.
+STAIR_DISTANCE = "20"       # 층당 등가 거리(m) — 약 15초
+STAIR_CAPACITY = 40         # 계단 1개당 동시 통행 인원
+
+# 건물별 계단 수.
+#
+# 선문대는 본관만 계단이 여러 개이고 나머지 건물은 하나다.
+# 경로 탐색 관점에서 같은 두 층을 잇는 계단들은 구분할 이유가 없으므로,
+# 간선을 늘리는 대신 통행 용량에 계단 수를 곱한다.
+STAIRS_PER_BUILDING = {"본관": 2}
+DEFAULT_STAIRS = 1
 
 # 강의실이 아닌 값 — 이동 대상에서 제외한다.
 NON_ROOM_MARKERS = ("원격", "강의실없음", "미정")
@@ -284,10 +299,11 @@ def build_campus(room_capacity, seen_floors):
             entry = floors[(name, level)]
             floor_rows.append([floor_id(name, level), building_ids[name], level,
                                entry["capacity"], entry["rooms"]])
-        # 인접 층끼리 계단으로 연결
+        # 인접 층끼리 계단으로 연결. 계단이 여러 개인 건물은 용량에 그 수를 곱한다.
+        stairs = STAIRS_PER_BUILDING.get(name, DEFAULT_STAIRS)
         for lower, upper in zip(levels, levels[1:]):
             link_rows.append(["STAIR", floor_id(name, lower), floor_id(name, upper),
-                              STAIR_DISTANCE, STAIR_CAPACITY])
+                              STAIR_DISTANCE, STAIR_CAPACITY * stairs])
 
     for (building, number), seats in sorted(room_capacity.items()):
         room_rows.append([floor_id(building, parse_floor(number)), building, number, seats])
@@ -381,6 +397,8 @@ def main():
     print("\n건물 / 층 / 계단 구성 중...")
     buildings, floors, rooms, links = build_campus(room_capacity, seen_floors)
     print(f"  건물 {len(buildings)}개 / 층 노드 {len(floors)}개 / 계단 간선 {len(links)}개")
+    for name, count in sorted(STAIRS_PER_BUILDING.items()):
+        print(f"  {name} 계단 {count}개 → 구간 통행 용량 {STAIR_CAPACITY * count}명")
 
     print("\n합성 학생 시간표 추출 중...")
     students, timetable = build_students_and_timetable(periods)
