@@ -22,7 +22,8 @@
   │  io           │      │  simulation      │      │  gui            │
   │  DataLoader   │─────▶│  SimulationEngine│◀────▶│ CampusFlowFrame │
   │  ReportGen    │◀─────│  CongestionAnal. │      │ CampusMapPanel  │
-  └───────┬───────┘      │  SimulationResult│      └────────┬────────┘
+  └───────┬───────┘      │  Occupancy       │      └────────┬────────┘
+          │              │  SimulationSnapshot│              │
           │              └────────┬─────────┘               │
           │                       │                         │
           │                       ▼                         │
@@ -34,14 +35,14 @@
           │                       │                         │
           └───────────────────────┼─────────────────────────┘
                                   ▼
-                        ┌───────────────────┐
-                        │  model            │  도메인
-                        │  Campus  Building │
-                        │  Path    Student  │
-                        │  TimeTable        │
-                        │  Schedule         │
-                        │  CongestionLevel  │
-                        └───────────────────┘
+                        ┌────────────────────┐
+                        │  model  (전부 불변)  │
+                        │  Campus  Building   │
+                        │  Floor   Link       │
+                        │  Student TimeTable  │
+                        │  Schedule Days      │
+                        │  CongestionLevel    │
+                        └────────────────────┘
 ```
 
 의존 방향은 `gui → simulation → algorithm → model`, `io → model` 단방향이다. `model`은 아무것도 의존하지 않는다.
@@ -51,21 +52,24 @@
 | 패키지 | 클래스 | 책임 |
 |---|---|---|
 | `campusflow` | `Main` | CSV 로드 → 엔진 생성 → 프레임 표시. 예외는 `JOptionPane`으로 표시 |
-| `model` | `Building` | 건물 노드. 수용 인원, 화면 좌표(x, y), 현재 인원, 혼잡률 |
-| | `Path` | 건물 간 무향 간선. 거리(m), 통행 수용 인원, 현재 통행 인원 |
-| | `Campus` | 건물·경로 그래프. 이름/ID 양방향 조회, 인접 리스트 |
-| | `Student` | 학번, 이름, 전공, 보행 속도, 현재 위치, 개인 시간표 |
-| | `Schedule` | 요일 + 시작/종료 시각(분) + 목적지 건물 + 강의실 + 과목 |
-| | `TimeTable` | `Schedule` 목록. 요일·시각 정렬 유지, 활성/이동 스케줄 조회 |
+| `model` | `Floor` | **시뮬레이션 노드.** 층 정원, 강의실 수, 지하/지상 판별 |
+| | `Building` | 층을 담는 그릇 + 지도 좌표. 노드가 아니다 |
+| | `Link` | 두 층을 잇는 무향 간선. `STAIR`(건물 내) / `WALK`(건물 간) |
+| | `Campus` | 층 그래프. 인접 리스트, 층/건물 조회 |
+| | `Student` | 학번, 이름, 전공, 학년, 출발 층, 보행 속도, 시간표. **위치를 갖지 않는다** |
+| | `Schedule` | 요일 + 시작/종료 시각(분) + 강의가 열리는 층 + 강의실 + 과목 |
+| | `TimeTable` | `Schedule` 목록. 벌크 추가 후 1회 정렬. 활성/직전/다음 수업 조회 |
+| | `Days` | 요일 표기와 순서 |
 | | `CongestionLevel` | `LOW` / `MEDIUM` / `HIGH` 열거형 |
-| `algorithm` | `RouteFinder` | 거리 가중치 Dijkstra 최단 경로 + 경로 총거리 계산 |
-| `simulation` | `SimulationEngine` | 틱 진행, 학생별 상태 판정, 인원 배치 |
-| | `CongestionAnalyzer` | 혼잡률 → 레벨 변환, 병목 경로 추출 |
-| | `SimulationResult` | 한 틱의 결과 스냅샷 (이동 로그, 병목, 변경 건물) |
-| `io` | `DataLoader` | CSV 4종 파싱 → `CampusData(Campus, List<Student>)` |
-| | `ReportGenerator` | 현재 시점 혼잡도를 `reports/result_*.csv`로 저장 |
+| `algorithm` | `RouteFinder` | Dijkstra 최단 경로. **출발 층별 탐색 결과를 캐싱** |
+| `simulation` | `SimulationEngine` | `snapshotAt(요일, 시각)` — 순수 함수 |
+| | `Occupancy` | **유일한 가변 상태.** 층·간선별 인원 집계 |
+| | `SimulationSnapshot` | 한 시점의 결과. 불변 |
+| | `CongestionAnalyzer` | 인원 ÷ 정원 → 레벨 변환, 병목 추출 |
+| `io` | `DataLoader` | `data/generated`의 CSV 6종 → `CampusData` |
+| | `ReportGenerator` | 시점 혼잡도를 `reports/result_*.csv`로 저장 (CSV 이스케이프 포함) |
 | `gui` | `CampusFlowFrame` | 컨트롤 버튼, 상태 라벨, 로그 패널, 1초 `Timer` |
-| | `CampusMapPanel` | 캠퍼스 지도 렌더링 (건물 원, 경로 선, 범례 자동 배치) |
+| | `CampusMapPanel` | 건물별 층 스택 렌더링 (층 점유율 + 계단 통행량) |
 
 ---
 
@@ -75,41 +79,50 @@
 
 ```
 Main
- └─ DataLoader.load(File("data"))
-     ├─ buildings.csv  → Campus.addBuilding()      건물 노드 등록
-     ├─ paths.csv      → Campus.addPath()          간선 등록 (이름으로 건물 참조)
-     ├─ students.csv   → new Student(...)          시작 건물 확인, studentsById 맵 구성
-     └─ timetable.csv  → TimeTable.addSchedule()   studentId로 학생 찾아 스케줄 부착
+ └─ DataLoader.load(File("data/generated"))
+     ├─ buildings.csv  → Campus.addBuilding()   건물 등록
+     ├─ floors.csv     → Campus.addFloor()      층 노드 등록 (건물에 소속)
+     ├─ links.csv      → Campus.addLink()       STAIR / WALK 간선 등록
+     ├─ students.csv   → new Student(...)       출발 층 확인
+     └─ timetable.csv  → TimeTable.add()        학생별 수업 부착
+        └─ 전부 넣은 뒤 TimeTable.sort() 1회
  └─ new SimulationEngine(campus, students)
+     └─ 시간표에서 하루 범위 계산 (08:50 ~ 22:20)
  └─ new CampusFlowFrame(engine).setVisible(true)
-     └─ engine.simulateAt(현재시각) → refreshView()
 ```
 
-`data/` 경로는 **현재 작업 디렉터리 기준 상대 경로**다. 그래서 `run.bat` / `run.sh`가 먼저 스크립트 위치로 `cd` 한다. IDE에서 실행할 때는 작업 디렉터리를 프로젝트 루트로 잡아야 한다.
+`data/generated` 경로는 **현재 작업 디렉터리 기준 상대 경로**다. 그래서 `run.bat` / `run.sh`가 먼저 스크립트 위치로 `cd` 한다. IDE에서 실행할 때는 작업 디렉터리를 프로젝트 루트로 잡아야 한다. 인자로 다른 경로를 넘길 수도 있다.
 
-### 2.2 시뮬레이션 틱
+전수 로딩은 약 0.5초다.
 
-`CampusFlowFrame`의 `Timer`(1초)가 `engine.nextStep(15)`을 호출한다. 즉 **현실 1초 = 캠퍼스 15분**이다.
+### 2.2 스냅샷 계산
+
+**`snapshotAt(요일, 시각)`은 순수 함수다.** 학생도 캠퍼스도 건드리지 않고, 같은 인자면 언제나 같은 결과를 돌려준다.
 
 ```
-nextStep(15)
- └─ currentTimeMinutes += 15
-     └─ 18:00 초과 시 09:00으로 되돌리고 요일 +1 (월~금 순환)
- └─ simulateAt(currentDay, currentTimeMinutes)
-     ├─ campus.resetPeople()            모든 건물·경로 인원 0으로 초기화
-     ├─ 학생마다:
-     │    ① findActiveSchedule    수업 중?     → 강의 건물에 +1, 위치 갱신
-     │    ② findMoveSchedule      수업 15분 전? → Dijkstra 경로 계산
-     │    │                                       경로상 모든 건물 +1, 모든 간선 +1
-     │    │                                       위치를 목적지로 갱신
-     │    ③ 둘 다 아님              → 현재 위치에 +1 (대기)
-     └─ CongestionAnalyzer.findBottleneckPaths() → 병목 목록
- └─ refreshView()  라벨/로그 갱신 + mapPanel.repaint()
+snapshotAt(day, minutes)
+ └─ new Occupancy()                       이번 계산에서만 쓰는 집계 그릇
+ └─ 학생마다:
+     ① 수업 중?          findActiveAt      → 강의가 열리는 층에 +1
+     ② 이동 중?          findNextAfter     → 출발 층에서 Dijkstra (캐시 적중)
+     │                                        경로상 간선에만 +1
+     │                                        지나가는 층에는 세지 않는다
+     ③ 둘 다 아님                          → 어디에도 세지 않는다
+ └─ CongestionAnalyzer.findBottlenecks()  → 병목 간선 목록
+ └─ new SimulationSnapshot(...)            불변
 ```
+
+이동 시작 시점은 **직전 수업 종료**와 **다음 수업 10분 전** 중 늦은 쪽이다. 공강이 길면 수업 직전에야 움직인다.
+
+출발 층은 그날 직전 수업의 층이고, 그날 첫 수업이면 학생의 하루 출발 지점을 쓴다.
+
+`CampusFlowFrame`의 `Timer`(1초)가 `engine.advance(10)`으로 커서를 옮긴다. 즉 **현실 1초 = 캠퍼스 10분**이다. 커서는 화면이 어느 시점을 보고 있는지 기억할 뿐 계산에 영향을 주지 않는다.
+
+틱당 계산은 약 6ms다.
 
 ### 2.3 혼잡도 판정
 
-`CongestionAnalyzer`가 `현재 인원 / 수용 인원` 비율로 판정한다.
+`CongestionAnalyzer`가 `인원 / 수용 인원` 비율로 판정한다. 인원은 `Occupancy`에서 받는다 — 도메인 객체는 인원을 들고 있지 않다.
 
 | 비율 | 레벨 | 색상 |
 |---|---|---|
@@ -117,70 +130,32 @@ nextStep(15)
 | `0.50 ~ 0.80` | `MEDIUM` (보통) | 주황 `#F5AB42` |
 | `>= 0.80` | `HIGH` (혼잡) | 빨강 `#EF5952` |
 
-`HIGH`인 `Path`가 곧 병목 구간이다. 임계값은 `CongestionAnalyzer`에 상수로 하드코딩되어 있다.
+`HIGH`인 `Link`가 곧 병목 구간이다. 정원이 0인 층은 비율을 0으로 둔다.
 
 ---
 
 ## 3. 데이터 포맷
 
-모든 CSV는 UTF-8, 첫 줄은 헤더(무시), `#`로 시작하는 줄은 주석 취급.
-`DataLoader.splitCsvLine()`이 큰따옴표 인용을 처리한다.
+런타임 입력은 `data/generated`의 CSV 6종이며 전부 `tools/extract.py` 산출물이다. 컬럼 정의는 `README.md`에 있다. 여기서는 설계상 중요한 점만 적는다.
 
-### `data/buildings.csv`
-```
-buildingId,name,capacity,x,y
-B01,기숙사,35,90,90
-```
-`x`, `y`는 실제 좌표가 아니라 **`CampusMapPanel`의 픽셀 좌표**다. 패널 기본 크기 760×480 안에 들어와야 한다.
-
-### `data/paths.csv`
-```
-from,to,distance,capacity
-기숙사,학생회관,220,12
-```
-건물을 **이름**으로 참조한다. 무향 간선이며 양쪽 인접 리스트에 모두 등록된다.
-
-### `data/students.csv`
-```
-studentId,name,major,startBuilding,speed
-S001,박상원,컴퓨터공학,기숙사,1.3
-```
-`speed`(m/s)는 현재 필드로만 존재하고 **시뮬레이션에 반영되지 않는다**.
-
-### `data/timetable.csv`
-```
-studentId,day,startTime,endTime,destination,subject
-S001,월,09:30,12:20,인문관,자바프로젝트
-```
-`DataLoader.loadTimeTable()`은 컬럼 수에 따라 세 가지 형태를 받는다.
-
-| 컬럼 수 | 해석 |
-|---|---|
-| 7 이상 | `id, day, start, end, destination, room, subject` |
-| 6 | `id, day, start, end, destination, subject` (room 없음) |
-| 3 | `id, time, destination` (레거시 축약형, 요일은 "월" 고정) |
-
-### 미연결 데이터셋
-
-`data/`에 있는 xlsx 3종은 **아직 어떤 코드도 읽지 않는다.**
-
-| 파일 | 내용 |
-|---|---|
-| `26-2_수강인원현황.xlsx` | 과목별 수강 인원 |
-| `26-2_최종_시간표_수정본.xlsx` | 2026-2학기 실제 시간표 |
-| `synthetic_student_timetables.xlsx` (2.9MB) | 합성 학생 시간표 |
-
-`DataLoader`는 CSV만 파싱한다. xlsx를 쓰려면 **CSV로 변환하는 전처리 단계**를 두는 쪽이 낫다 — 순수 JDK로는 xlsx를 읽을 수 없어 Apache POI 의존성이 필요한데, 현재 무의존성 구조를 깨게 된다.
+- **노드 id는 `{건물명}-{층}F`** — `본관-3F`, `인문-B1F`, `자연-B2F`
+- **`floors.csv`의 `capacity`가 0인 층이 있다.** 상담 배정만 있는 층(본관 7·8·9F, 스포 3F)이다. 노드로는 남아 있다 — 빼면 계단이 끊긴다
+- **`links.csv`에 `WALK` 행이 없다.** 거리 축척 미확정 때문이며, 그래서 그래프는 건물별 11개 조각으로 분리되어 있다
+- **`buildings.csv`의 `x`, `y`가 0이다.** 배치는 확보했으나 축척이 없어 아직 반영하지 않았다
+- `data/periods.csv`는 **수기 관리** 파일이다. 산출물이 아니다
 
 ### 출력
 
 `ReportGenerator`가 `reports/result_{요일}_{HH-mm}.csv`를 만든다. `reports/`는 `.gitignore` 대상이다.
 
 ```
-day,time,targetType,target,count,capacity,level,bottleneck
-월,09:30,BUILDING,인문관,24,32,MEDIUM,false
-월,09:30,PATH,학생회관 → 공학관,9,10,HIGH,true
+day,time,targetType,target,count,capacity,ratio,level,bottleneck
+월,14:30,BUILDING,본관,594,2582,0.230,LOW,false
+월,14:30,FLOOR,본관-B1F,150,150,1.000,HIGH,false
+월,14:30,STAIR,본관 2F→3F,101,40,2.525,HIGH,true
 ```
+
+건물·층·간선을 한 파일에 담고 `targetType`으로 구분한다. 교과목명과 강의실 이름에 쉼표가 들어갈 수 있어 이스케이프를 거친다.
 
 ---
 
@@ -188,55 +163,46 @@ day,time,targetType,target,count,capacity,level,bottleneck
 
 ### 지켜지고 있는 것
 
-- **무의존성.** JDK만으로 빌드·실행된다. 빌드 도구 설치 없이 `run.bat` 하나로 돌아간다.
-- **단방향 의존.** `model`이 최하위이고 상위 레이어를 참조하지 않아 도메인 로직 테스트가 쉽다.
-- **렌더링과 판정 분리.** `CampusMapPanel`은 `CongestionAnalyzer`에게 레벨만 묻고 색을 칠한다. 임계값을 바꿔도 GUI는 손대지 않는다.
-- **Java 5 스타일 익명 클래스.** 람다 없이 익명 내부 클래스로 통일되어 있다. 신규 코드도 이 스타일을 따르는 편이 일관적이다.
+- **무의존성.** JDK만으로 빌드·실행된다. 빌드 도구 설치 없이 `run.bat` 하나로 돌아간다. xlsx 변환 도구조차 표준 라이브러리만 쓴다.
+- **단방향 의존.** `model`이 최하위이고 상위 레이어를 참조하지 않는다.
+- **불변 도메인 + 격리된 가변 상태.** 모델은 인원을 들고 있지 않고, 변하는 것은 `Occupancy` 하나뿐이다. 그래서 시뮬레이션이 순수 함수가 되고 되감기·임의 시점 조회·스냅샷 비교가 전부 가능하다.
+- **렌더링과 판정 분리.** `CampusMapPanel`은 `CongestionAnalyzer`에게 레벨만 묻고 색을 칠한다.
+- **정책값의 데이터화.** 교시 시각은 `data/periods.csv`, 하루 범위는 시간표에서 계산한다. 코드 상수가 아니다.
+- **Java 5 스타일 익명 클래스.** 람다 없이 익명 내부 클래스로 통일되어 있다.
 
-### 현재 구조의 한계
+### 남은 한계
 
-**① 시뮬레이션이 상태를 가진다 (재현 불가)**
+**① 이동이 한 틱에 몰린다**
 
-`simulateAt()`은 `student.setCurrentBuilding()`으로 학생 위치를 영구 변경한다. 같은 시각을 두 번 호출하면 결과가 달라지고, 시간을 되감을 수 없다. 순수 함수 `(시각, 요일) → 스냅샷`으로 바꾸면 임의 시점 조회, 되감기, 테스트가 모두 가능해진다.
+보행 속도와 간선 거리가 정의되어 있는데도 이동 시간 계산이 없다. 쉬는시간 10분에 걸쳐 분산될 인원이 한 시점에 전부 잡혀 계단 부하가 과대평가된다. 이슈 #11.
 
-**② 이동 중 학생이 여러 건물에 동시 계상된다**
+**② 계단 용량의 근거가 없다**
 
-`markRoute()`는 경로상 **모든** 건물에 `addPeople(1)`을 한다. 기숙사→학생회관→공학관으로 이동하는 학생 1명이 건물 3곳의 인원에 각각 잡힌다. 건물 혼잡도가 실제보다 부풀려진다. 이동 중 인원은 경로(간선)에만 계상하는 것이 물리적으로 맞다.
+`links.csv`의 `capacity=40`은 '동시 점유' 기준으로 넣은 임시값이다. 통과량 기준으로 볼지부터 정해야 하고, ①과 같이 풀어야 수치가 온전해진다. 이슈 #9.
 
-**③ 보행 속도와 거리가 이동 시간에 반영되지 않는다**
+**③ 건물 간 이동이 계산되지 않는다**
 
-`Student.walkingSpeed`와 `Path.distance`가 있는데도 이동은 **한 틱에 즉시 완료**된다. 준비 시간 `CLASS_PREPARE_MINUTES = 15`만 고정 적용된다. `거리 / 속도`로 소요 시간을 계산하면 장거리 이동이 여러 틱에 걸쳐 경로를 점유하게 되어 병목 탐지가 현실적으로 변한다.
+거리 축척이 없어 `WALK` 간선을 만들지 못했다. 이슈 #8.
 
-**④ 성능이 학생 수에 선형 이상으로 반응한다**
+**④ 등교 출발지가 임시값이다**
 
-- Dijkstra를 **학생마다 매 틱** 새로 돈다. 캠퍼스 그래프는 정적이므로 (출발, 도착) 쌍 경로를 캐싱하면 사실상 전부 없앨 수 있다.
-- `TimeTable.addSchedule()`이 삽입할 때마다 리스트 전체를 정렬한다. 벌크 로드 후 한 번만 정렬하면 된다.
+하루 최대 이동량이 통째로 등교인데, 출발지가 "주중 가장 이른 수업이 열리는 층"이라는 대용값이다. 생활관·정류장이 노드로 들어와야 실제 동선이 된다. 이슈 #14.
 
-현재 학생 100명 규모에서는 문제가 없지만, `synthetic_student_timetables.xlsx`(17k행) 규모를 연결하려면 둘 다 걸린다.
+**⑤ 설정값이 흩어져 있다**
 
-**⑤ 설정값이 코드에 흩어져 있다**
-
-`MEDIUM_THRESHOLD` / `HIGH_THRESHOLD`(CongestionAnalyzer), `CLASS_PREPARE_MINUTES` / `DAY_START` / `DAY_END`(SimulationEngine), `STEP_MINUTES`(CampusFlowFrame)가 각각 다른 클래스의 상수다. 시나리오를 바꾸려면 재컴파일해야 한다.
+혼잡도 임계값(`CongestionAnalyzer`), 이동 시작 시점(`SimulationEngine`), 틱 간격(`CampusFlowFrame`), 계단 거리·용량(`tools/extract.py`)이 각각 다른 곳에 있다.
 
 **⑥ 테스트가 없다**
 
-`RouteFinder`(Dijkstra), `Schedule.parseTime/formatTime`, `CongestionAnalyzer.toLevel`, `DataLoader.splitCsvLine`은 모두 순수 로직이라 GUI 없이 검증 가능한데 테스트가 한 줄도 없다.
-
-**⑦ 자잘한 정확성 문제**
-
-| 위치 | 내용 |
-|---|---|
-| `SimulationEngine:44` | `activeSchedule` 분기에서 목적지 건물 null 체크 없이 `addPeople()` 호출. 이동 분기(`:58`)에는 있어 비대칭 |
-| `SimulationEngine:36` | `simulateAt(day, time)`이 `currentTimeMinutes`만 갱신하고 `currentDayIndex`는 안 바꿔 상태가 어긋남 |
-| `SimulationEngine:90` | `> DAY_END_MINUTES`라 18:00 정각에는 요일이 넘어가지 않음 |
-| `Campus:17` | 건물 이름이 중복되면 `buildingsByName`에서 조용히 덮어써짐 |
-| `ReportGenerator:33` | 건물·경로 이름에 쉼표가 있으면 CSV가 깨짐 (이스케이프 없음) |
+`campusflow.Verify`가 헤드리스 점검을 하지만 자동 검증은 아니다. 이슈 #13.
 
 ---
 
-## 5. 목표 아키텍처 — 층 단위 세분화
+## 5. 층 단위 설계
 
-현재 시뮬레이션의 노드는 **건물**이다. 이걸 **층**으로 내린다. 그리고 가짜 샘플 데이터(기숙사·학생회관 등 7개 건물, 학생 100명)를 **실제 2026-2학기 강의 데이터**로 교체한다.
+현재 시뮬레이션의 노드를 **건물이 아니라 층**으로 둔다. 데이터도 샘플이 아니라 **실제 2026-2학기 강의 데이터**를 쓴다.
+
+이 절은 구현된 설계를 설명한다. 남은 작업은 §5.12에 정리되어 있다.
 
 ### 5.1 왜 층인가
 
@@ -501,10 +467,25 @@ SIM26-01-1-0001,월,09:00,10:50,인문-3F,343,고고학의 이해
 |---|---|---|
 | 1 | 문서 정리 (README / CLAUDE.md / 본 문서) | 완료 |
 | 2 | `tools/extract.py` — xlsx → CSV 추출, `data/periods.csv` 외부화 | 완료 |
-| 3 | `model`에 `Floor` 도입, `Campus`를 층 그래프로 전환 | 다음 |
-| 4 | `DataLoader` 신규 스키마 대응, 전수(8,096명) 로딩 | |
-| 5 | 성능 — 경로 캐싱, `TimeTable` 벌크 로드 (전수 규모에서 필수) | |
-| 6 | GUI — 건물 뷰 / 층 뷰 전환 | |
+| 3 | `model`에 `Floor` 도입, `Campus`를 층 그래프로 전환 | 완료 |
+| 4 | `DataLoader` 신규 스키마 대응, 전수(8,096명) 로딩 | 완료 |
+| 5 | 성능 — 경로 캐싱, `TimeTable` 벌크 로드 | 완료 |
+| 6 | GUI — 건물 뷰 / 층 뷰 전환 (`docs/mockup.html` 이식) | 남음 |
+
+3~5단계를 한 번에 처리했다. 모델을 다시 쓰는 김에 가변 상태 제거(§6 1단계)도 같이 했다 — 나중에 하면 같은 코드를 두 번 갈아엎게 된다.
+
+**전환 결과**
+
+```
+로딩 514ms
+  건물 11 / 층 51 / 간선 40 / 학생 8,096
+  시간대 08:50 ~ 22:20   (데이터에서 계산. 야간 수업 포함)
+순수성 검사(월 14:30 두 번 계산): 동일
+되감기 검사: 동일
+틱 81회 계산 516ms (평균 6ms)
+```
+
+`campusflow.Verify`가 GUI 없이 이 점검을 수행한다. 틱당 6ms이므로 1초 타이머에 여유가 크다.
 
 재추출은 언제든 가능하다.
 
@@ -550,61 +531,49 @@ python tools/build_mockup.py
 
 ---
 
-## 6. 공통 리팩터링 과제
+## 6. 남은 과제
 
-층 단위 전환과 별개로, 아래는 어느 구조에서든 필요하다.
+### 완료
 
-### 1단계 — 시뮬레이션 순수화
+**시뮬레이션 순수화.** `Student.currentBuilding`과 노드의 인원 필드를 제거하고 카운트를 `Occupancy`로 분리했다. 모델이 불변이 되면서 `snapshotAt(요일, 시각)`이 순수 함수가 됐고, 되감기와 임의 시점 조회가 열렸다.
 
-```java
-// 현재: 엔진이 학생 위치를 들고 있고 호출할 때마다 변한다
-engine.nextStep(15);
+**성능.** `RouteFinder`가 출발 층별 탐색 결과를 캐싱한다. 층 그래프는 정적이고 노드가 51개뿐이라 실제 Dijkstra는 출발 층 수만큼만 돈다. `TimeTable`은 벌크 추가 후 1회만 정렬한다. 결과적으로 전수 로딩 0.5초, 틱당 6ms다.
 
-// 목표: 시각을 주면 스냅샷이 나온다. 상태 없음.
-SimulationSnapshot snapshot = engine.snapshotAt(Day.MON, 570);
-```
+**CSV 이스케이프.** 교과목명에 쉼표가 들어갈 수 있어 리포트 저장이 깨지던 문제를 고쳤다.
 
-- `Student.currentBuilding` 제거 → 위치는 스냅샷 안에서만 계산
-- `Building.currentPeople` / `Path.currentPeople` 제거 → 카운트는 `Occupancy` 맵으로 분리
-- `model`은 순수 불변 데이터가 되고, 가변 상태는 `simulation`에 격리
+### 이동 모델 현실화
 
-이것만 해도 되감기, 임의 시점 조회, 스냅샷 비교 테스트가 전부 열린다.
+이동 중 인원을 간선에만 계상하도록 바꿨다(노드 중복 계상 제거). 남은 것은 시간 분산이다.
 
-### 2단계 — 이동 모델 현실화
+- 이동 소요 시간 = `경로 거리 / 보행 속도`, 여러 틱에 걸쳐 간선 점유
+- 고정 `MOVE_WINDOW_MINUTES` 대신 실제 소요 시간 기반으로 출발 시각 역산
+- 쉬는시간 10분 안에서 출발 시점 분산
 
-- 이동 중 학생은 **경로에만** 계상 (건물 중복 계상 제거)
-- 이동 소요 시간 = `경로 거리 / 보행 속도`, 여러 틱에 걸쳐 경로 점유
-- `CLASS_PREPARE_MINUTES` 고정값 대신 실제 소요 시간 기반으로 출발 시각 역산
+계단 용량의 정의(동시 점유 vs 통과량)와 함께 풀어야 수치가 온전해진다.
 
-### 3단계 — 설정 외부화
+### 설정 외부화
 
 `data/config.properties` 하나로 모으고 `SimulationConfig`가 읽는다.
 
 ```properties
 congestion.medium=0.50
 congestion.high=0.80
-simulation.stepMinutes=15
-simulation.dayStart=09:00
-simulation.dayEnd=18:00
+simulation.moveWindowMinutes=10
+simulation.stepMinutes=10
 ```
 
-### 4단계 — 성능
+하루 범위는 이미 시간표에서 계산하므로 설정 대상이 아니다.
 
-층 노드 50개 × 학생 8,096명 규모에서는 선택이 아니라 필수다.
-
-- `RouteFinder`에 노드 쌍 경로 캐시. 층 그래프는 정적이고 노드가 50개뿐이라 전쌍 최단경로를 최초 1회 계산해두면 런타임 Dijkstra가 사라진다
-- `TimeTable`에 벌크 추가 + 마지막 1회 정렬 경로 추가 (현재는 삽입마다 전체 정렬)
-
-### 5단계 — 테스트
+### 테스트
 
 빌드 도구가 없으므로 두 선택지가 있다.
 
 - **(a)** JUnit 5 콘솔 런처 jar 하나를 `lib/`에 두고 `run-tests.bat`로 실행. 무의존성 원칙은 깨지지만 런타임 의존은 아님
 - **(b)** `campusflow.test` 패키지에 `main()` 기반 자체 assert 러너. 의존성 0 유지
 
-프로젝트 성격(수업 과제 / 무의존성 유지)을 감안하면 **(b)**가 현실적이다.
+프로젝트 성격상 **(b)**가 현실적이다. `campusflow.Verify`가 이미 (b)에 가까운 형태이므로 여기서 확장하면 된다.
 
-층 전환 후 우선 검증할 것: 호수 → 층 파싱, `수업시간` 파싱, 교시 → 시각 변환, 층 정원 집계.
+우선 검증할 것: 호수 → 층 파싱, 교시 → 시각 변환, 층 정원 집계, 경로 탐색(경로 없음 포함), 그리고 **순수성과 되감기**.
 
 ---
 

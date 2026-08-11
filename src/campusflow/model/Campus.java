@@ -1,73 +1,87 @@
 package campusflow.model;
 
 import java.util.ArrayList;
-import java.util.Collection;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
+/**
+ * 캠퍼스 그래프. 노드는 {@link Floor}, 간선은 {@link Link} 다.
+ *
+ * 로딩이 끝나면 불변으로 취급한다. 인원 같은 가변 상태는 담지 않는다.
+ *
+ * 건물 간 {@code WALK} 간선은 거리 축척이 확정되기 전까지 비어 있다.
+ * 그동안 그래프는 건물별로 분리된 조각들이며, 서로 다른 건물 사이 경로 탐색은
+ * 빈 경로를 돌려준다. 호출부는 이 상황을 정상으로 다뤄야 한다.
+ */
 public class Campus {
-    private final Map<String, Building> buildingsByName = new HashMap<String, Building>();
-    private final Map<String, Building> buildingsById = new HashMap<String, Building>();
-    private final List<Path> paths = new ArrayList<Path>();
-    private final Map<Building, List<Path>> adjacency = new HashMap<Building, List<Path>>();
+    private final Map<String, Building> buildingsById = new LinkedHashMap<String, Building>();
+    private final Map<String, Building> buildingsByName = new LinkedHashMap<String, Building>();
+    private final Map<String, Floor> floorsById = new LinkedHashMap<String, Floor>();
+    private final List<Link> links = new ArrayList<Link>();
+    private final Map<Floor, List<Link>> adjacency = new HashMap<Floor, List<Link>>();
 
     public void addBuilding(Building building) {
-        buildingsByName.put(building.getName(), building);
+        Building previous = buildingsByName.put(building.getName(), building);
+        if (previous != null) {
+            throw new IllegalArgumentException("건물 이름이 중복됩니다: " + building.getName());
+        }
         buildingsById.put(building.getId(), building);
-        adjacency.put(building, new ArrayList<Path>());
     }
 
-    public void addPath(String fromName, String toName, double distance, int capacity) {
-        Building from = getBuilding(fromName);
-        Building to = getBuilding(toName);
-        if (from == null || to == null) {
-            throw new IllegalArgumentException("존재하지 않는 건물 경로입니다: " + fromName + " - " + toName);
+    public void addFloor(Floor floor) {
+        Floor previous = floorsById.put(floor.getId(), floor);
+        if (previous != null) {
+            throw new IllegalArgumentException("층 식별자가 중복됩니다: " + floor.getId());
         }
-        Path path = new Path(from, to, distance, capacity);
-        paths.add(path);
-        adjacency.get(from).add(path);
-        adjacency.get(to).add(path);
+        floor.getBuilding().addFloor(floor);
+        adjacency.put(floor, new ArrayList<Link>());
+    }
+
+    public void addLink(Link link) {
+        links.add(link);
+        adjacency.get(link.getFrom()).add(link);
+        adjacency.get(link.getTo()).add(link);
     }
 
     public Building getBuilding(String nameOrId) {
         Building byName = buildingsByName.get(nameOrId);
-        if (byName != null) return byName;
-        return buildingsById.get(nameOrId);
+        return byName != null ? byName : buildingsById.get(nameOrId);
     }
 
-    public Path findPath(Building a, Building b) {
-        List<Path> connected = adjacency.get(a);
-        if (connected == null) return null;
-        for (Path path : connected) {
-            if (b.equals(path.getOther(a))) {
-                return path;
-            }
-        }
-        return null;
+    public Floor getFloor(String floorId) {
+        return floorsById.get(floorId);
     }
 
-    public Collection<Building> getBuildings() {
-        return Collections.unmodifiableCollection(buildingsByName.values());
+    public List<Building> getBuildings() {
+        return Collections.unmodifiableList(new ArrayList<Building>(buildingsByName.values()));
     }
 
-    public List<Path> getPaths() {
-        return Collections.unmodifiableList(paths);
+    public List<Floor> getFloors() {
+        return Collections.unmodifiableList(new ArrayList<Floor>(floorsById.values()));
     }
 
-    public List<Path> getAdjacentPaths(Building building) {
-        List<Path> connected = adjacency.get(building);
+    public List<Link> getLinks() {
+        return Collections.unmodifiableList(links);
+    }
+
+    public List<Link> getAdjacentLinks(Floor floor) {
+        List<Link> connected = adjacency.get(floor);
         if (connected == null) return Collections.emptyList();
         return Collections.unmodifiableList(connected);
     }
 
-    public void resetPeople() {
-        for (Building building : buildingsByName.values()) {
-            building.resetPeople();
+    /** 두 층을 직접 잇는 간선. 없으면 null. */
+    public Link findLink(Floor a, Floor b) {
+        List<Link> connected = adjacency.get(a);
+        if (connected == null) return null;
+        for (Link link : connected) {
+            if (b.equals(link.getOther(a))) {
+                return link;
+            }
         }
-        for (Path path : paths) {
-            path.resetPeople();
-        }
+        return null;
     }
 }

@@ -3,9 +3,12 @@ package campusflow.io;
 import campusflow.model.Building;
 import campusflow.model.Campus;
 import campusflow.model.CongestionLevel;
-import campusflow.model.Path;
+import campusflow.model.Floor;
+import campusflow.model.Link;
 import campusflow.model.Schedule;
 import campusflow.simulation.CongestionAnalyzer;
+import campusflow.simulation.Occupancy;
+import campusflow.simulation.SimulationSnapshot;
 
 import java.io.BufferedWriter;
 import java.io.File;
@@ -14,32 +17,72 @@ import java.io.IOException;
 import java.io.OutputStreamWriter;
 import java.nio.charset.StandardCharsets;
 
+/**
+ * 한 시점의 혼잡도를 CSV로 저장한다.
+ *
+ * 건물·층·간선을 한 파일에 담고 {@code targetType} 으로 구분한다.
+ */
 public class ReportGenerator {
-    public File saveCsv(File outputDirectory, int timeMinutes, Campus campus, CongestionAnalyzer analyzer) throws IOException {
-        return saveCsv(outputDirectory, "", timeMinutes, campus, analyzer);
-    }
-
-    public File saveCsv(File outputDirectory, String day, int timeMinutes, Campus campus, CongestionAnalyzer analyzer) throws IOException {
-        if (!outputDirectory.exists()) {
-            outputDirectory.mkdirs();
+    public File save(File outputDirectory, SimulationSnapshot snapshot,
+                     Campus campus, CongestionAnalyzer analyzer) throws IOException {
+        if (!outputDirectory.exists() && !outputDirectory.mkdirs()) {
+            throw new IOException("결과 폴더를 만들 수 없습니다: " + outputDirectory.getPath());
         }
-        String prefix = day == null || day.isEmpty() ? "" : day + "_";
-        File file = new File(outputDirectory, "result_" + prefix + Schedule.formatTime(timeMinutes).replace(':', '-') + ".csv");
-        BufferedWriter writer = new BufferedWriter(new OutputStreamWriter(new FileOutputStream(file), StandardCharsets.UTF_8));
+
+        String time = Schedule.formatTime(snapshot.getTimeMinutes());
+        File file = new File(outputDirectory,
+                "result_" + snapshot.getDay() + "_" + time.replace(':', '-') + ".csv");
+
+        Occupancy occupancy = snapshot.getOccupancy();
+        BufferedWriter writer = new BufferedWriter(
+                new OutputStreamWriter(new FileOutputStream(file), StandardCharsets.UTF_8));
         try {
-            writer.write("day,time,targetType,target,count,capacity,level,bottleneck\n");
+            writer.write("day,time,targetType,target,count,capacity,ratio,level,bottleneck\n");
+
             for (Building building : campus.getBuildings()) {
-                CongestionLevel level = analyzer.analyzeBuilding(building);
-                writer.write(day + "," + Schedule.formatTime(timeMinutes) + ",BUILDING," + building.getName() + "," + building.getCurrentPeople() + "," + building.getCapacity() + "," + level.getCode() + ",false\n");
+                int count = occupancy.getBuildingCount(building);
+                double ratio = analyzer.getBuildingRatio(building, occupancy);
+                writeRow(writer, snapshot.getDay(), time, "BUILDING", building.getName(),
+                        count, building.getCapacity(), ratio, analyzer.toLevel(ratio), false);
             }
-            for (Path path : campus.getPaths()) {
-                CongestionLevel level = analyzer.analyzePath(path);
-                boolean bottleneck = analyzer.isBottleneck(path);
-                writer.write(day + "," + Schedule.formatTime(timeMinutes) + ",PATH," + path.getName() + "," + path.getCurrentPeople() + "," + path.getCapacity() + "," + level.getCode() + "," + bottleneck + "\n");
+            for (Floor floor : campus.getFloors()) {
+                int count = occupancy.getFloorCount(floor);
+                double ratio = analyzer.getFloorRatio(floor, occupancy);
+                writeRow(writer, snapshot.getDay(), time, "FLOOR", floor.getId(),
+                        count, floor.getCapacity(), ratio, analyzer.toLevel(ratio), false);
+            }
+            for (Link link : campus.getLinks()) {
+                int count = occupancy.getLinkCount(link);
+                double ratio = analyzer.getLinkRatio(link, occupancy);
+                writeRow(writer, snapshot.getDay(), time, link.getType().name(), link.getName(),
+                        count, link.getCapacity(), ratio, analyzer.toLevel(ratio),
+                        analyzer.isBottleneck(link, occupancy));
             }
         } finally {
             writer.close();
         }
         return file;
+    }
+
+    private void writeRow(BufferedWriter writer, String day, String time, String type,
+                          String target, int count, int capacity, double ratio,
+                          CongestionLevel level, boolean bottleneck) throws IOException {
+        writer.write(day + "," + time + "," + type + "," + escape(target) + ","
+                + count + "," + capacity + "," + String.format("%.3f", ratio) + ","
+                + level.getCode() + "," + bottleneck + "\n");
+    }
+
+    /**
+     * CSV 이스케이프.
+     *
+     * 교과목명과 강의실 이름에 쉼표가 들어갈 수 있어 반드시 거쳐야 한다.
+     */
+    private String escape(String value) {
+        if (value == null) return "";
+        boolean needsQuotes = value.indexOf(',') >= 0
+                || value.indexOf('"') >= 0
+                || value.indexOf('\n') >= 0;
+        if (!needsQuotes) return value;
+        return "\"" + value.replace("\"", "\"\"") + "\"";
     }
 }

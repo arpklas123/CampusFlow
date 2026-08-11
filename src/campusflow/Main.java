@@ -11,16 +11,27 @@ import java.io.File;
 
 public class Main {
     public static void main(String[] args) {
+        // 데이터 경로는 현재 작업 디렉터리 기준이다. 프로젝트 루트에서 실행할 것.
+        final File dataDirectory = new File(
+                args.length > 0 ? args[0] : DataLoader.DEFAULT_DIRECTORY);
+
         SwingUtilities.invokeLater(new Runnable() {
             @Override
             public void run() {
                 try {
-                    File dataDirectory = new File("data");
-                    DataLoader loader = new DataLoader();
-                    CampusData data = loader.load(dataDirectory);
-                    SimulationEngine engine = new SimulationEngine(data.getCampus(), data.getStudents());
-                    CampusFlowFrame frame = new CampusFlowFrame(engine);
-                    frame.setVisible(true);
+                    long started = System.currentTimeMillis();
+                    CampusData data = new DataLoader().load(dataDirectory);
+                    SimulationEngine engine =
+                            new SimulationEngine(data.getCampus(), data.getStudents());
+
+                    System.out.println("데이터 로딩 완료 "
+                            + (System.currentTimeMillis() - started) + "ms"
+                            + " — 건물 " + data.getCampus().getBuildings().size()
+                            + " / 층 " + data.getCampus().getFloors().size()
+                            + " / 간선 " + data.getCampus().getLinks().size()
+                            + " / 학생 " + data.getStudents().size());
+
+                    new CampusFlowFrame(engine).setVisible(true);
                 } catch (Exception exception) {
                     exception.printStackTrace();
                     JOptionPane.showMessageDialog(null,

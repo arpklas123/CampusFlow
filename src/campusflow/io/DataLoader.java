@@ -2,6 +2,9 @@ package campusflow.io;
 
 import campusflow.model.Building;
 import campusflow.model.Campus;
+import campusflow.model.Floor;
+import campusflow.model.Link;
+import campusflow.model.LinkType;
 import campusflow.model.Schedule;
 import campusflow.model.Student;
 
@@ -12,18 +15,27 @@ import java.io.IOException;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
+/**
+ * {@code data/generated} 의 CSV를 읽어 캠퍼스와 학생을 만든다.
+ *
+ * 이 CSV들은 {@code tools/extract.py} 가 xlsx 원본에서 뽑아 커밋해 둔 산출물이다.
+ * 런타임은 CSV만 읽으므로 본체에 외부 의존성이 붙지 않는다.
+ */
 public class DataLoader {
+    public static final String DEFAULT_DIRECTORY = "data/generated";
+
     public static class CampusData {
         private final Campus campus;
         private final List<Student> students;
 
         public CampusData(Campus campus, List<Student> students) {
             this.campus = campus;
-            this.students = students;
+            this.students = Collections.unmodifiableList(students);
         }
 
         public Campus getCampus() {
@@ -35,112 +47,104 @@ public class DataLoader {
         }
     }
 
-    public CampusData load(File dataDirectory) throws IOException {
+    public CampusData load(File directory) throws IOException {
         Campus campus = new Campus();
+        loadBuildings(new File(directory, "buildings.csv"), campus);
+        loadFloors(new File(directory, "floors.csv"), campus);
+        loadLinks(new File(directory, "links.csv"), campus);
+
         Map<String, Student> studentsById = new HashMap<String, Student>();
+        List<Student> students = loadStudents(new File(directory, "students.csv"), campus, studentsById);
+        loadTimeTable(new File(directory, "timetable.csv"), campus, studentsById);
 
-        loadBuildings(new File(dataDirectory, "buildings.csv"), campus);
-        loadPaths(new File(dataDirectory, "paths.csv"), campus);
-        List<Student> students = loadStudents(new File(dataDirectory, "students.csv"), campus, studentsById);
-        loadTimeTable(new File(dataDirectory, "timetable.csv"), campus, studentsById);
-
+        for (Student student : students) {
+            student.getTimeTable().sort();
+        }
         return new CampusData(campus, students);
     }
 
+    /** buildingId,name,x,y */
     private void loadBuildings(File file, Campus campus) throws IOException {
-        List<String[]> rows = readCsv(file);
-        for (String[] row : rows) {
-            if (row.length < 5) continue;
-            String id = row[0];
-            String name = row[1];
-            int capacity = Integer.parseInt(row[2]);
-            int x = Integer.parseInt(row[3]);
-            int y = Integer.parseInt(row[4]);
-            campus.addBuilding(new Building(id, name, capacity, x, y));
-        }
-    }
-
-    private void loadPaths(File file, Campus campus) throws IOException {
-        List<String[]> rows = readCsv(file);
-        for (String[] row : rows) {
+        for (String[] row : readCsv(file)) {
             if (row.length < 4) continue;
-            String from = row[0];
-            String to = row[1];
-            double distance = Double.parseDouble(row[2]);
-            int capacity = Integer.parseInt(row[3]);
-            campus.addPath(from, to, distance, capacity);
+            campus.addBuilding(new Building(row[0], row[1], parseInt(row[2]), parseInt(row[3])));
         }
     }
 
-    private List<Student> loadStudents(File file, Campus campus, Map<String, Student> studentsById) throws IOException {
-        List<Student> students = new ArrayList<Student>();
-        List<String[]> rows = readCsv(file);
-        for (String[] row : rows) {
+    /** floorId,buildingId,floor,capacity,roomCount */
+    private void loadFloors(File file, Campus campus) throws IOException {
+        for (String[] row : readCsv(file)) {
             if (row.length < 5) continue;
-            String id = row[0];
-            String name = row[1];
-            String major = row[2];
-            Building startBuilding = campus.getBuilding(row[3]);
-            double speed = Double.parseDouble(row[4]);
-            if (startBuilding == null) {
-                throw new IllegalArgumentException("학생 시작 건물이 존재하지 않습니다: " + row[3]);
+            Building building = campus.getBuilding(row[1]);
+            if (building == null) {
+                throw new IllegalArgumentException("층이 참조하는 건물이 없습니다: " + row[1]);
             }
-            Student student = new Student(id, name, major, startBuilding, speed);
+            campus.addFloor(new Floor(row[0], building, row[2], parseInt(row[3]), parseInt(row[4])));
+        }
+    }
+
+    /** type,from,to,distance,capacity */
+    private void loadLinks(File file, Campus campus) throws IOException {
+        for (String[] row : readCsv(file)) {
+            if (row.length < 5) continue;
+            Floor from = campus.getFloor(row[1]);
+            Floor to = campus.getFloor(row[2]);
+            if (from == null || to == null) {
+                throw new IllegalArgumentException("간선이 참조하는 층이 없습니다: " + row[1] + " - " + row[2]);
+            }
+            campus.addLink(new Link(LinkType.valueOf(row[0]), from, to,
+                    Double.parseDouble(row[3]), parseInt(row[4])));
+        }
+    }
+
+    /** studentId,name,major,grade,startFloorId,speed */
+    private List<Student> loadStudents(File file, Campus campus,
+                                       Map<String, Student> studentsById) throws IOException {
+        List<Student> students = new ArrayList<Student>();
+        for (String[] row : readCsv(file)) {
+            if (row.length < 6) continue;
+            Floor start = campus.getFloor(row[4]);
+            if (start == null) {
+                throw new IllegalArgumentException("학생 출발 층이 없습니다: " + row[4]);
+            }
+            Student student = new Student(row[0], row[1], row[2], parseInt(row[3]),
+                    start, Double.parseDouble(row[5]));
             students.add(student);
-            studentsById.put(id, student);
+            studentsById.put(student.getStudentId(), student);
         }
         return students;
     }
 
-    private void loadTimeTable(File file, Campus campus, Map<String, Student> studentsById) throws IOException {
-        List<String[]> rows = readCsv(file);
-        for (String[] row : rows) {
-            if (row.length < 3) continue;
+    /** studentId,day,startTime,endTime,floorId,room,subject */
+    private void loadTimeTable(File file, Campus campus,
+                               Map<String, Student> studentsById) throws IOException {
+        for (String[] row : readCsv(file)) {
+            if (row.length < 7) continue;
             Student student = studentsById.get(row[0]);
             if (student == null) continue;
 
-            Schedule schedule;
-            if (row.length >= 7) {
-                String day = row[1];
-                String destination = row[4];
-                if (campus.getBuilding(destination) == null) {
-                    throw new IllegalArgumentException("시간표 목적지 건물이 존재하지 않습니다: " + destination);
-                }
-                schedule = new Schedule(
-                        day,
-                        Schedule.parseTime(row[2]),
-                        Schedule.parseTime(row[3]),
-                        destination,
-                        row[5],
-                        row[6]
-                );
-            } else if (row.length >= 6) {
-                String day = row[1];
-                String destination = row[4];
-                if (campus.getBuilding(destination) == null) {
-                    throw new IllegalArgumentException("시간표 목적지 건물이 존재하지 않습니다: " + destination);
-                }
-                schedule = new Schedule(
-                        day,
-                        Schedule.parseTime(row[2]),
-                        Schedule.parseTime(row[3]),
-                        destination,
-                        "",
-                        row[5]
-                );
-            } else {
-                if (campus.getBuilding(row[2]) == null) {
-                    throw new IllegalArgumentException("시간표 목적지 건물이 존재하지 않습니다: " + row[2]);
-                }
-                schedule = new Schedule(Schedule.parseTime(row[1]), row[2]);
+            Floor floor = campus.getFloor(row[4]);
+            if (floor == null) {
+                throw new IllegalArgumentException("시간표가 참조하는 층이 없습니다: " + row[4]);
             }
-            student.getTimeTable().addSchedule(schedule);
+            student.getTimeTable().add(new Schedule(row[1],
+                    Schedule.parseTime(row[2]), Schedule.parseTime(row[3]),
+                    floor, row[5], row[6]));
         }
     }
 
+    private int parseInt(String text) {
+        String trimmed = text.trim();
+        return trimmed.isEmpty() ? 0 : Integer.parseInt(trimmed);
+    }
+
     private List<String[]> readCsv(File file) throws IOException {
+        if (!file.exists()) {
+            throw new IOException("데이터 파일을 찾을 수 없습니다: " + file.getPath());
+        }
         List<String[]> rows = new ArrayList<String[]>();
-        BufferedReader reader = new BufferedReader(new InputStreamReader(new FileInputStream(file), StandardCharsets.UTF_8));
+        BufferedReader reader = new BufferedReader(
+                new InputStreamReader(new FileInputStream(file), StandardCharsets.UTF_8));
         try {
             String line;
             boolean first = true;
