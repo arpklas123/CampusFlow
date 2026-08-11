@@ -6,14 +6,16 @@
 
 ## 주요 기능
 
-- CSV 기반 캠퍼스 데이터 입력 (건물 / 경로 / 학생 / 시간표)
-- 건물을 노드, 통로를 간선으로 하는 캠퍼스 그래프 구성
-- 학생 시간표에 따른 수업 전 이동 시뮬레이션
-- Dijkstra 최단 경로 탐색
+- **층을 노드로 하는 캠퍼스 그래프** — 건물 11개, 층 51개, 계단 간선 40개
+- 2026-2학기 실 강의 데이터 기반 학생 8,096명 / 수업 배정 52,002행
+- 학생 시간표에 따른 쉬는시간 이동 시뮬레이션
+- Dijkstra 최단 경로 탐색 (출발지별 경로 캐시)
 - 수용 인원 대비 `LOW` / `MEDIUM` / `HIGH` 3단계 혼잡도 분석
-- 병목 구간(혼잡도 HIGH 통로) 자동 탐지
-- Swing 지도 시각화 — 건물 원, 경로 선, 실시간 인원 표시, 범례 자동 배치
+- 계단 병목 구간 자동 탐지
+- Swing 층 스택 시각화
 - 시뮬레이션 결과 CSV 리포트 저장
+
+시뮬레이션은 **순수 함수**다. 같은 (요일, 시각)이면 언제나 같은 결과가 나오고, 시간을 되감거나 임의 시점을 조회할 수 있다.
 
 ## 요구 사항
 
@@ -59,56 +61,105 @@ IDE(Eclipse, IntelliJ)에서 `campusflow.Main`을 실행할 때는 **실행 구�
 
 | 버튼 | 동작 |
 |---|---|
-| 시작 | 1초마다 자동으로 15분씩 진행 |
+| 시작 | 1초마다 자동으로 10분씩 진행 |
 | 일시정지 | 자동 진행 중지 |
-| 다음 시간(+15분) | 한 틱 수동 진행 |
+| 다음 시간(+10분) | 한 틱 수동 진행 |
 | 결과 저장 | 현재 시점 혼잡도를 `reports/result_{요일}_{HH-mm}.csv`로 저장 |
 
-시뮬레이션은 월~금, 매일 09:00~18:00을 순환한다. 현실 1초가 캠퍼스 15분에 해당한다.
+월~토를 순환하며, 하루 범위는 데이터에서 계산한다 (현재 **08:50~22:20**, 야간 수업 포함).
 
-우측 패널에는 현재 요일·시각, LOW/MEDIUM/HIGH 집계, 병목 구간 목록, 학생 이동 로그(최대 25건)가 표시된다.
+화면 중앙에는 건물별 층 스택이 뜬다. 층 막대는 점유율, 층 사이 가는 막대는 계단 통행량이다.
+우측에는 수업/이동 인원, 층 혼잡도 집계, 병목 구간, 이동 로그가 표시된다.
+
+## 검증
+
+GUI 없이 콘솔에서 확인할 수 있다.
+
+```powershell
+[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+java -cp out campusflow.Verify
+```
+
+로딩 시간, 그래프 규모, **순수성**(같은 시각을 두 번 계산하면 동일), **되감기**(앞으로 갔다 돌아와도 동일), 대표 시점의 혼잡도와 병목, 틱당 계산 시간을 출력한다.
+
+```
+로딩 514ms
+  건물 11 / 층 51 / 간선 40 / 학생 8096
+  시간대 08:50 ~ 22:20
+순수성 검사(월 14:30 두 번 계산): 동일
+되감기 검사: 동일
+틱 81회 계산 516ms (평균 6ms)
+```
 
 ## 데이터 파일
 
-모든 CSV는 **UTF-8**, 첫 줄은 헤더로 무시되며 `#`로 시작하는 줄은 주석이다.
+런타임 입력은 `data/generated/`의 CSV 6종이다. 모두 **UTF-8**, 첫 줄은 헤더로 무시되며 `#`로 시작하는 줄은 주석이다.
 
-### `data/buildings.csv`
+이 파일들은 `tools/extract.py`가 xlsx 원본에서 뽑아 커밋해 둔 **산출물**이다. 손으로 고치지 말고 스크립트를 고쳐 재생성한다.
 
-```csv
-buildingId,name,capacity,x,y
-B01,기숙사,35,90,90
-```
-
-`x`, `y`는 실제 지리 좌표가 아니라 **지도 패널의 픽셀 좌표**다. 기본 패널 크기 760×480 안에 들어와야 화면에 보인다.
-
-### `data/paths.csv`
+### `buildings.csv`
 
 ```csv
-from,to,distance,capacity
-기숙사,학생회관,220,12
+buildingId,name,x,y
+B01,인문,0,0
 ```
 
-건물을 **이름**으로 참조한다. 방향이 없는 양방향 통로이며, `capacity`는 동시 통행 가능 인원이다.
+`x`, `y`는 지도 픽셀 좌표다. 캠퍼스 배치는 확보했으나 **미터 환산 축척이 확정되지 않아 현재 0**이다.
 
-### `data/students.csv`
+### `floors.csv` — 시뮬레이션 노드
 
 ```csv
-studentId,name,major,startBuilding,speed
-S001,박상원,컴퓨터공학,기숙사,1.3
+floorId,buildingId,floor,capacity,roomCount
+본관-3F,B02,3,660,16
+자연-B2F,B05,B2,70,2
 ```
 
-`speed`(m/s)는 현재 저장만 되고 시뮬레이션에는 반영되지 않는다.
+`floorId`는 `{건물명}-{층}F` 형식이다. `capacity`는 그 층 강의실 정원의 합이며, 강의가 없는 층은 **0**이다 (노드로는 남는다).
 
-### `data/timetable.csv`
+### `rooms.csv`
 
 ```csv
-studentId,day,startTime,endTime,destination,subject
-S001,월,09:30,12:20,인문관,자바프로젝트
+floorId,building,room,capacity
+본관-6F,본관,619,200
 ```
 
-`studentId`는 `students.csv`에 있는 학생이어야 한다 (없으면 해당 행 무시). `destination`은 `buildings.csv`에 있는 건물명이어야 하며, 없으면 로딩이 실패한다. 요일은 `월`~`금`, 시각은 `HH:mm` 형식이다.
+층 정원의 산출 근거다. 시뮬레이션 노드는 아니다.
 
-`room` 컬럼을 넣어 7컬럼(`id, day, start, end, destination, room, subject`) 형태로도 쓸 수 있다.
+### `links.csv` — 간선
+
+```csv
+type,from,to,distance,capacity
+STAIR,본관-2F,본관-3F,4,40
+```
+
+`STAIR`는 건물 내 인접 층, `WALK`는 건물 간 1층 연결이다. **현재 `WALK` 행은 없다** — 거리 축척 미확정 때문이며, 그래서 건물 간 경로 탐색은 빈 경로를 돌려준다.
+
+### `students.csv`
+
+```csv
+studentId,name,major,grade,startFloorId,speed
+SIM26-01-1-0001,SIM26-01-1-0001,사학과,1,인문-3F,1.3
+```
+
+합성 데이터라 이름이 없어 학번으로 대체했다. `startFloorId`는 주중 가장 이른 수업이 열리는 층이다 — 원본에 거주지 정보가 없어서인데, 생활관이 노드로 들어오면 실제 출발지로 바뀐다.
+
+### `timetable.csv`
+
+```csv
+studentId,day,startTime,endTime,floorId,room,subject
+SIM26-01-1-0001,월,09:30,10:50,인문-3F,343,고고학의 이해
+```
+
+연강은 하나로 합쳐져 있다. 요일은 `월`~`토`.
+
+### `data/periods.csv` — 교시 매핑 (수기 관리)
+
+```csv
+period,startTime,endTime
+1,09:30,10:20
+```
+
+**1교시 09:30-10:20 기준, 50분 수업 + 10분 휴식으로 60분 주기**이며 0교시는 09:00-09:30이다. 교시표가 바뀌면 이 파일만 고치면 되고 코드는 손대지 않는다.
 
 ### 아직 연결되지 않은 데이터
 
@@ -122,9 +173,9 @@ S001,월,09:30,12:20,인문관,자바프로젝트
 
 이 데이터를 층 단위로 연결하는 작업이 진행 중이다. 아래 참고.
 
-## 진행 중 — 층 단위 세분화
+## 층 단위 세분화
 
-현재 시뮬레이션 노드는 **건물**이고 데이터는 샘플(건물 7개, 학생 100명)이다. 이를 **층 노드 51개 + 실 강의 데이터 기반 학생 8,096명**으로 교체하는 작업이 진행 중이다.
+시뮬레이션 노드는 **건물이 아니라 층**이다. 건물 단위로 집계하면 국소 포화가 평균에 묻혀 병목이 원리적으로 잡히지 않기 때문이다.
 
 핵심 규칙은 **강의실 호수의 첫 숫자가 층**이라는 것이다 (`본관 619` → 본관 6층, `인문 B129` → 인문 지하1층, `자연 B205` → 자연 지하2층).
 
@@ -140,7 +191,7 @@ xlsx 3종을 읽어 `data/generated/`에 CSV 6종을 만든다. 표준 라이브
 |---|---|---|
 | `buildings.csv` | 11 | 건물 (좌표는 후속 작업이라 현재 0) |
 | `floors.csv` | 51 | 층 노드 — 정원, 강의실 수 |
-| `rooms.csv` | 345 | 강의실 (층 정원 산출 근거) |
+| `rooms.csv` | 303 | 강의실 (층 정원 산출 근거) |
 | `links.csv` | 40 | 계단 간선 (건물 간 경로는 후속) |
 | `students.csv` | 8,096 | 학생 |
 | `timetable.csv` | 52,002 | 수업 배정 |
@@ -149,16 +200,38 @@ xlsx 3종을 읽어 `data/generated/`에 CSV 6종을 만든다. 표준 라이브
 
 수업은 09:00~22:20에 걸쳐 있고, 캠퍼스 전체 동시 수업 인원은 **화요일 10:30~11:20에 4,366명**으로 최대다.
 
-설계 내용, 데이터 스키마, 단계별 커밋 계획은 **[docs/ARCHITECTURE.md §5](docs/ARCHITECTURE.md#5-목표-아키텍처--층-단위-세분화)** 에 정리되어 있다.
+### 화면 설계 목업
+
+**[`docs/mockup.html`](docs/mockup.html)** 이 구현 목표 화면이다. 브라우저로 열면 실 데이터로 바로 동작한다.
+
+```bash
+python tools/build_mockup.py     # 재생성
+```
+
+- **건물 뷰 / 층 뷰** 전환 — 같은 시점을 두 granularity로 비교
+- **수업 중 / 쉬는시간 이동** 전환 — 점유와 이동을 분리
+- 캠퍼스 지도 — 선문대 안전보행지도 기준 실제 배치. 강의동·편의시설·생활관·셔틀 정류장·교문 구분
+- 쉬는시간 건물 간 이동 플로우, 층 사이 계단 부하 게이지
+- 교시 타임라인 스크러버와 재생 컨트롤
+
+목업이 보여주는 핵심은 이것이다 — **건물 단위로 집계하면 어느 시간대를 찍어도 11개 건물이 전부 LOW로 나온다.** 본관 지하 1층이 정원을 꽉 채워도 본관 전체 정원 2,582로 나누면 6%이기 때문이다. 같은 순간을 층으로 내리면 HIGH가 드러난다.
+
+| 시점 | 건물 단위 | 층 단위 |
+|---|---|---|
+| 월 14:30 | HIGH 0 (최고 42%) | **HIGH 2** — 본관-B1F 100%, 공학-1F 92% |
+| 목 09:30 | HIGH 0 (최고 32%) | **HIGH 1** — 원화-1F 100% |
+
+설계 내용, 데이터 스키마, 캠퍼스 배치, 단계별 커밋 계획은 **[docs/ARCHITECTURE.md §5](docs/ARCHITECTURE.md#5-목표-아키텍처--층-단위-세분화)** 에 정리되어 있다.
 
 ## 결과 리포트
 
 `reports/result_{요일}_{HH-mm}.csv`:
 
 ```csv
-day,time,targetType,target,count,capacity,level,bottleneck
-월,09:30,BUILDING,인문관,24,32,MEDIUM,false
-월,09:30,PATH,학생회관 → 공학관,9,10,HIGH,true
+day,time,targetType,target,count,capacity,ratio,level,bottleneck
+월,14:30,BUILDING,본관,594,2582,0.230,LOW,false
+월,14:30,FLOOR,본관-B1F,150,150,1.000,HIGH,false
+월,14:30,STAIR,본관 2F→3F,101,40,2.525,HIGH,true
 ```
 
 `reports/`와 `out/`은 `.gitignore` 대상이다.
@@ -173,7 +246,7 @@ day,time,targetType,target,count,capacity,level,bottleneck
 | `0.50 ~ 0.80` | `MEDIUM` (보통) | 주황 |
 | `>= 0.80` | `HIGH` (혼잡) | 빨강 |
 
-`HIGH`인 통로가 병목 구간으로 집계된다. 임계값은 `CongestionAnalyzer`의 상수로 하드코딩되어 있다.
+`HIGH`인 간선이 병목 구간으로 집계된다. 임계값은 `CongestionAnalyzer`의 상수로 하드코딩되어 있다.
 
 ## 프로젝트 구조
 
@@ -181,17 +254,27 @@ day,time,targetType,target,count,capacity,level,bottleneck
 CampusFlow/
 ├─ src/campusflow/
 │  ├─ Main.java              진입점
-│  ├─ model/                 도메인 (Building, Path, Campus, Student, Schedule, TimeTable, CongestionLevel)
-│  ├─ algorithm/             RouteFinder (Dijkstra)
-│  ├─ simulation/            SimulationEngine, CongestionAnalyzer, SimulationResult
+│  ├─ Verify.java            헤드리스 점검용 진입점
+│  ├─ model/                 도메인 — 전부 불변
+│  │                         Campus Building Floor Link LinkType
+│  │                         Student TimeTable Schedule Days CongestionLevel
+│  ├─ algorithm/             RouteFinder (Dijkstra + 경로 캐시)
+│  ├─ simulation/            SimulationEngine Occupancy SimulationSnapshot CongestionAnalyzer
 │  ├─ io/                    DataLoader (CSV 읽기), ReportGenerator (CSV 쓰기)
-│  └─ gui/                   CampusFlowFrame, CampusMapPanel
-├─ data/                     입력 CSV / xlsx 데이터셋
+│  └─ gui/                   CampusFlowFrame, CampusMapPanel (층 스택)
+├─ data/
+│  ├─ generated/             런타임 입력 CSV 6종 (tools/extract.py 산출물)
+│  ├─ periods.csv            교시 매핑 (수기 관리)
+│  └─ *.xlsx                 원본 데이터셋
+├─ tools/                    xlsx → CSV 추출, 목업 생성
 ├─ docs/ARCHITECTURE.md      아키텍처 설계 문서
+├─ docs/mockup.html          화면 설계 목업
 ├─ run.bat / run.sh          빌드 + 실행 스크립트
 └─ CLAUDE.md                 Claude Code 작업 가이드
 ```
 
 의존 방향은 `gui → simulation → algorithm → model`, `io → model` 단방향이다.
+
+가변 상태는 `Occupancy` 하나뿐이다. 모델은 전부 불변이고 인원을 들고 있지 않다.
 
 설계 배경, 데이터 흐름, 현재 구조의 한계와 개선 로드맵은 **[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)** 에 정리되어 있다.

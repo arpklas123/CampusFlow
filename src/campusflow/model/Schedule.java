@@ -1,40 +1,43 @@
 package campusflow.model;
 
+/**
+ * 수업 한 칸. 요일 + 시작·종료 시각 + 강의가 열리는 층.
+ *
+ * 연강은 하나로 합쳐져 들어온다. "화1,2,3"은 09:30~12:20 한 칸이다.
+ * 시각은 자정 기준 분 단위 정수로 다룬다.
+ */
 public class Schedule {
     private final String day;
-    private final int timeMinutes;
-    private final int endTimeMinutes;
-    private final String destinationBuildingName;
+    private final int startMinutes;
+    private final int endMinutes;
+    private final Floor floor;
     private final String room;
     private final String subject;
 
-    public Schedule(String day, int timeMinutes, int endTimeMinutes, String destinationBuildingName, String room, String subject) {
+    public Schedule(String day, int startMinutes, int endMinutes,
+                    Floor floor, String room, String subject) {
         this.day = day;
-        this.timeMinutes = timeMinutes;
-        this.endTimeMinutes = endTimeMinutes;
-        this.destinationBuildingName = destinationBuildingName;
+        this.startMinutes = startMinutes;
+        this.endMinutes = endMinutes;
+        this.floor = floor;
         this.room = room;
         this.subject = subject;
-    }
-
-    public Schedule(int timeMinutes, String destinationBuildingName) {
-        this("월", timeMinutes, timeMinutes, destinationBuildingName, "", "");
     }
 
     public String getDay() {
         return day;
     }
 
-    public int getTimeMinutes() {
-        return timeMinutes;
+    public int getStartMinutes() {
+        return startMinutes;
     }
 
-    public int getEndTimeMinutes() {
-        return endTimeMinutes;
+    public int getEndMinutes() {
+        return endMinutes;
     }
 
-    public String getDestinationBuildingName() {
-        return destinationBuildingName;
+    public Floor getFloor() {
+        return floor;
     }
 
     public String getRoom() {
@@ -45,22 +48,23 @@ public class Schedule {
         return subject;
     }
 
-    public boolean isActiveAt(String currentDay, int currentTimeMinutes) {
-        return day.equals(currentDay) && timeMinutes <= currentTimeMinutes && currentTimeMinutes < endTimeMinutes;
-    }
-
-    public boolean isMoveTimeAt(String currentDay, int currentTimeMinutes, int prepareMinutes) {
+    /** 해당 시각에 수업 중인가. */
+    public boolean isActiveAt(String currentDay, int currentMinutes) {
         return day.equals(currentDay)
-                && timeMinutes - prepareMinutes <= currentTimeMinutes
-                && currentTimeMinutes < timeMinutes;
+                && startMinutes <= currentMinutes
+                && currentMinutes < endMinutes;
     }
 
-    public String getClassText() {
+    /** "자료구조 공학-4F 401" 형태의 표시 문자열. */
+    public String getDisplayText() {
         StringBuilder builder = new StringBuilder();
         if (subject != null && !subject.isEmpty()) {
             builder.append(subject).append(" ");
         }
-        builder.append(destinationBuildingName);
+        builder.append(floor.getId());
+        if (room != null && !room.isEmpty()) {
+            builder.append(" ").append(room);
+        }
         return builder.toString();
     }
 
@@ -69,14 +73,16 @@ public class Schedule {
         if (parts.length != 2) {
             throw new IllegalArgumentException("시간 형식은 HH:mm 이어야 합니다: " + text);
         }
-        int hour = Integer.parseInt(parts[0]);
-        int minute = Integer.parseInt(parts[1]);
-        return hour * 60 + minute;
+        return Integer.parseInt(parts[0]) * 60 + Integer.parseInt(parts[1]);
     }
 
     public static String formatTime(int minutes) {
-        int hour = minutes / 60;
-        int minute = minutes % 60;
-        return String.format("%02d:%02d", hour, minute);
+        return String.format("%02d:%02d", minutes / 60, minutes % 60);
+    }
+
+    @Override
+    public String toString() {
+        return day + " " + formatTime(startMinutes) + "-" + formatTime(endMinutes)
+                + " " + getDisplayText();
     }
 }

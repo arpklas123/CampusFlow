@@ -1,14 +1,14 @@
 package campusflow.gui;
 
 import campusflow.io.ReportGenerator;
-import campusflow.model.Building;
-import campusflow.model.Campus;
 import campusflow.model.CongestionLevel;
-import campusflow.model.Path;
+import campusflow.model.Floor;
+import campusflow.model.Link;
 import campusflow.model.Schedule;
 import campusflow.simulation.CongestionAnalyzer;
+import campusflow.simulation.Occupancy;
 import campusflow.simulation.SimulationEngine;
-import campusflow.simulation.SimulationResult;
+import campusflow.simulation.SimulationSnapshot;
 
 import javax.swing.BorderFactory;
 import javax.swing.JButton;
@@ -43,25 +43,25 @@ public class CampusFlowFrame extends JFrame {
     private static final Color MUTED_TEXT = new Color(93, 108, 126);
     private static final Color PRIMARY = new Color(47, 111, 237);
     private static final Color PRIMARY_HOVER = new Color(36, 92, 205);
-    private static final int STEP_MINUTES = 15;
+
+    /** 한 틱에 진행하는 캠퍼스 시간(분). 교시 경계를 지나치지 않도록 짧게 둔다. */
+    private static final int STEP_MINUTES = 10;
 
     private final SimulationEngine engine;
-    private final Campus campus;
     private final CampusMapPanel mapPanel;
     private final JLabel timeLabel = new JLabel();
     private final JLabel summaryLabel = new JLabel();
     private final JTextArea logArea = new JTextArea(10, 30);
     private final Timer timer;
-    private SimulationResult latestResult;
+    private SimulationSnapshot snapshot;
 
     public CampusFlowFrame(SimulationEngine engine) {
         super("CampusFlow - 시간표 기반 캠퍼스 혼잡도 시뮬레이션");
         this.engine = engine;
-        this.campus = engine.getCampus();
-        this.mapPanel = new CampusMapPanel(campus, engine.getCongestionAnalyzer());
+        this.mapPanel = new CampusMapPanel(engine.getCampus(), engine.getCongestionAnalyzer());
         this.timer = new Timer(1000, new ActionListener() {
             @Override
-            public void actionPerformed(ActionEvent e) {
+            public void actionPerformed(ActionEvent event) {
                 runNextStep();
             }
         });
@@ -70,18 +70,24 @@ public class CampusFlowFrame extends JFrame {
         setLayout(new BorderLayout(10, 10));
         getContentPane().setBackground(APP_BACKGROUND);
         buildLayout();
-        latestResult = engine.simulateAt(engine.getCurrentTimeMinutes());
+
+        snapshot = engine.snapshot();
         refreshView();
         pack();
-        setMinimumSize(new Dimension(1040, 620));
+        setMinimumSize(new Dimension(1100, 680));
         setLocationRelativeTo(null);
     }
 
     private void buildLayout() {
+        JScrollPane mapScroll = new JScrollPane(mapPanel);
+        mapScroll.setBorder(BorderFactory.createLineBorder(BORDER));
+        mapScroll.getVerticalScrollBar().setUnitIncrement(16);
+        mapScroll.getViewport().setBackground(SURFACE_ALT);
+
         JPanel mapWrap = new JPanel(new BorderLayout());
         mapWrap.setOpaque(false);
         mapWrap.setBorder(BorderFactory.createEmptyBorder(14, 14, 0, 0));
-        mapWrap.add(mapPanel, BorderLayout.CENTER);
+        mapWrap.add(mapScroll, BorderLayout.CENTER);
 
         JPanel sideWrap = new JPanel(new BorderLayout());
         sideWrap.setOpaque(false);
@@ -101,13 +107,10 @@ public class CampusFlowFrame extends JFrame {
     private JPanel createSidePanel() {
         JPanel side = new RoundedPanel(new BorderLayout(12, 12), SURFACE);
         side.setBorder(BorderFactory.createEmptyBorder(16, 16, 16, 16));
-        side.setPreferredSize(new Dimension(310, 0));
+        side.setPreferredSize(new Dimension(330, 0));
 
         JPanel status = new RoundedPanel(new GridLayout(2, 1, 4, 4), SURFACE_ALT);
-        status.setBorder(BorderFactory.createCompoundBorder(
-                BorderFactory.createMatteBorder(0, 0, 1, 0, BORDER),
-                BorderFactory.createEmptyBorder(12, 12, 12, 12)
-        ));
+        status.setBorder(BorderFactory.createEmptyBorder(12, 12, 12, 12));
         timeLabel.setFont(timeLabel.getFont().deriveFont(Font.BOLD, 16f));
         timeLabel.setForeground(TEXT);
         summaryLabel.setFont(summaryLabel.getFont().deriveFont(Font.PLAIN, 12f));
@@ -122,15 +125,11 @@ public class CampusFlowFrame extends JFrame {
         logArea.setForeground(TEXT);
         logArea.setBackground(SURFACE_ALT);
         logArea.setMargin(new Insets(12, 12, 12, 12));
-        logArea.setCaretColor(PRIMARY);
         JScrollPane scrollPane = new JScrollPane(logArea);
-        scrollPane.setBorder(BorderFactory.createCompoundBorder(
-                BorderFactory.createLineBorder(BORDER),
-                BorderFactory.createEmptyBorder()
-        ));
+        scrollPane.setBorder(BorderFactory.createLineBorder(BORDER));
         scrollPane.getViewport().setBackground(SURFACE_ALT);
 
-        JLabel logTitle = new JLabel("이동 로그 / 병목 구간");
+        JLabel logTitle = new JLabel("병목 구간 / 이동 로그");
         logTitle.setFont(logTitle.getFont().deriveFont(Font.BOLD, 14f));
         logTitle.setForeground(TEXT);
         JPanel logPanel = new JPanel(new BorderLayout(0, 8));
@@ -147,32 +146,32 @@ public class CampusFlowFrame extends JFrame {
         JPanel controls = new RoundedPanel(new FlowLayout(FlowLayout.CENTER, 10, 12), SURFACE);
         controls.setBorder(BorderFactory.createEmptyBorder(2, 12, 2, 12));
 
-        JButton startButton = createButton("시작", true);
-        JButton pauseButton = createButton("일시정지", false);
-        JButton nextButton = createButton("다음 시간(+15분)", false);
-        JButton saveButton = createButton("결과 저장", false);
+        JButton startButton = new RoundedButton("시작", true);
+        JButton pauseButton = new RoundedButton("일시정지", false);
+        JButton nextButton = new RoundedButton("다음 시간(+" + STEP_MINUTES + "분)", false);
+        JButton saveButton = new RoundedButton("결과 저장", false);
 
         startButton.addActionListener(new ActionListener() {
             @Override
-            public void actionPerformed(ActionEvent e) {
+            public void actionPerformed(ActionEvent event) {
                 timer.start();
             }
         });
         pauseButton.addActionListener(new ActionListener() {
             @Override
-            public void actionPerformed(ActionEvent e) {
+            public void actionPerformed(ActionEvent event) {
                 timer.stop();
             }
         });
         nextButton.addActionListener(new ActionListener() {
             @Override
-            public void actionPerformed(ActionEvent e) {
+            public void actionPerformed(ActionEvent event) {
                 runNextStep();
             }
         });
         saveButton.addActionListener(new ActionListener() {
             @Override
-            public void actionPerformed(ActionEvent e) {
+            public void actionPerformed(ActionEvent event) {
                 saveResult();
             }
         });
@@ -184,66 +183,65 @@ public class CampusFlowFrame extends JFrame {
         return controls;
     }
 
-    private JButton createButton(String text, boolean primary) {
-        return new RoundedButton(text, primary);
-    }
-
     private void runNextStep() {
-        latestResult = engine.nextStep(STEP_MINUTES);
+        snapshot = engine.advance(STEP_MINUTES);
         refreshView();
     }
 
     private void refreshView() {
-        timeLabel.setText("현재 시간: " + engine.getCurrentDay() + " " + Schedule.formatTime(engine.getCurrentTimeMinutes()));
+        timeLabel.setText("현재 시간: " + snapshot.getDay() + " "
+                + Schedule.formatTime(snapshot.getTimeMinutes()));
         summaryLabel.setText(buildSummaryText());
         logArea.setText(buildLogText());
-        mapPanel.repaint();
+        logArea.setCaretPosition(0);
+        mapPanel.setSnapshot(snapshot);
     }
 
     private String buildSummaryText() {
+        Occupancy occupancy = snapshot.getOccupancy();
+        CongestionAnalyzer analyzer = engine.getCongestionAnalyzer();
         int low = 0;
         int medium = 0;
         int high = 0;
-        CongestionAnalyzer analyzer = engine.getCongestionAnalyzer();
-        for (Building building : campus.getBuildings()) {
-            CongestionLevel level = analyzer.analyzeBuilding(building);
+        for (Floor floor : engine.getCampus().getFloors()) {
+            CongestionLevel level = analyzer.analyzeFloor(floor, occupancy);
             if (level == CongestionLevel.LOW) low++;
             else if (level == CongestionLevel.MEDIUM) medium++;
             else high++;
         }
-        for (Path path : campus.getPaths()) {
-            CongestionLevel level = analyzer.analyzePath(path);
-            if (level == CongestionLevel.LOW) low++;
-            else if (level == CongestionLevel.MEDIUM) medium++;
-            else high++;
-        }
-        return "LOW " + low + " / MEDIUM " + medium + " / HIGH " + high;
+        return "수업 " + snapshot.getInClassCount() + "명 · 이동 " + snapshot.getMovingCount()
+                + "명   |   층 LOW " + low + " / MED " + medium + " / HIGH " + high;
     }
 
     private String buildLogText() {
         StringBuilder builder = new StringBuilder();
-        if (latestResult == null) return "";
+        Occupancy occupancy = snapshot.getOccupancy();
+        CongestionAnalyzer analyzer = engine.getCongestionAnalyzer();
 
-        if (latestResult.getBottleneckPaths().isEmpty()) {
+        if (snapshot.getBottlenecks().isEmpty()) {
             builder.append("병목 구간: 없음\n\n");
         } else {
-            builder.append("병목 구간\n");
-            for (Path path : latestResult.getBottleneckPaths()) {
-                builder.append("- ").append(path.getName())
-                        .append(" (").append(path.getCurrentPeople()).append("/").append(path.getCapacity()).append(")\n");
+            builder.append("병목 구간 ").append(snapshot.getBottlenecks().size()).append("곳\n");
+            int shown = 0;
+            for (Link link : snapshot.getBottlenecks()) {
+                builder.append("- ").append(link.getName()).append(" ")
+                        .append(occupancy.getLinkCount(link)).append("/").append(link.getCapacity())
+                        .append(" (").append(Math.round(analyzer.getLinkRatio(link, occupancy) * 100))
+                        .append("%)\n");
+                if (++shown >= 12) {
+                    builder.append("... 이하 생략\n");
+                    break;
+                }
             }
             builder.append("\n");
         }
 
-        builder.append("학생 이동 로그\n");
-        int count = 0;
-        for (String log : latestResult.getMovementLogs()) {
+        builder.append("이동 로그\n");
+        if (snapshot.getMovementLogs().isEmpty()) {
+            builder.append("- 이동 중인 학생 없음\n");
+        }
+        for (String log : snapshot.getMovementLogs()) {
             builder.append("- ").append(log).append("\n");
-            count++;
-            if (count >= 25) {
-                builder.append("... 이하 생략\n");
-                break;
-            }
         }
         return builder.toString();
     }
@@ -251,10 +249,12 @@ public class CampusFlowFrame extends JFrame {
     private void saveResult() {
         try {
             ReportGenerator generator = new ReportGenerator();
-            File file = generator.saveCsv(new File("reports"), engine.getCurrentDay(), engine.getCurrentTimeMinutes(), campus, engine.getCongestionAnalyzer());
+            File file = generator.save(new File("reports"), snapshot,
+                    engine.getCampus(), engine.getCongestionAnalyzer());
             JOptionPane.showMessageDialog(this, "결과가 저장되었습니다.\n" + file.getAbsolutePath());
         } catch (Exception exception) {
-            JOptionPane.showMessageDialog(this, "결과 저장 실패: " + exception.getMessage(), "오류", JOptionPane.ERROR_MESSAGE);
+            JOptionPane.showMessageDialog(this, "결과 저장 실패: " + exception.getMessage(),
+                    "오류", JOptionPane.ERROR_MESSAGE);
         }
     }
 

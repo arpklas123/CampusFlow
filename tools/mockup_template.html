@@ -1,0 +1,1014 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CampusFlow — 시뮬레이션 인터페이스</title>
+<style>
+:root{
+  --ground:#E9F1F9; --panel:#FFFFFF; --sunken:#F5F9FD;
+  --rule:#D3E0EE; --rule-soft:#E6EFF8;
+  --ink:#1F2937; --muted:#5D6C7E; --faint:#8A9AAC;
+  --accent:#2F6FED; --accent-deep:#1D4EBE; --accent-wash:#E5EEFE;
+  --low:#48BB78; --mid:#F5AB42; --high:#EF5952;
+  --low-wash:#E8F7EE; --mid-wash:#FDF2E0; --high-wash:#FDEBEA;
+  --shadow:rgba(30,41,59,.10);
+  --sans:"Pretendard","Malgun Gothic","맑은 고딕","Apple SD Gothic Neo",system-ui,sans-serif;
+  --mono:"Cascadia Mono",Consolas,"D2Coding","Malgun Gothic",monospace;
+}
+@media (prefers-color-scheme:dark){
+  :root{
+    --ground:#0C1219; --panel:#141C26; --sunken:#0F1720;
+    --rule:#28364734; --rule:#2A3847; --rule-soft:#212D3A;
+    --ink:#E6EDF5; --muted:#93A4B7; --faint:#6B7C8F;
+    --accent:#6D9BFF; --accent-deep:#A8C4FF; --accent-wash:#182740;
+    --low:#4FC98A; --mid:#F0B24F; --high:#F5766F;
+    --low-wash:#14291F; --mid-wash:#2C2317; --high-wash:#2E1A19;
+    --shadow:rgba(0,0,0,.5);
+  }
+}
+:root[data-theme="dark"]{
+  --ground:#0C1219; --panel:#141C26; --sunken:#0F1720;
+  --rule:#2A3847; --rule-soft:#212D3A;
+  --ink:#E6EDF5; --muted:#93A4B7; --faint:#6B7C8F;
+  --accent:#6D9BFF; --accent-deep:#A8C4FF; --accent-wash:#182740;
+  --low:#4FC98A; --mid:#F0B24F; --high:#F5766F;
+  --low-wash:#14291F; --mid-wash:#2C2317; --high-wash:#2E1A19;
+  --shadow:rgba(0,0,0,.5);
+}
+:root[data-theme="light"]{
+  --ground:#E9F1F9; --panel:#FFFFFF; --sunken:#F5F9FD;
+  --rule:#D3E0EE; --rule-soft:#E6EFF8;
+  --ink:#1F2937; --muted:#5D6C7E; --faint:#8A9AAC;
+  --accent:#2F6FED; --accent-deep:#1D4EBE; --accent-wash:#E5EEFE;
+  --low:#48BB78; --mid:#F5AB42; --high:#EF5952;
+  --low-wash:#E8F7EE; --mid-wash:#FDF2E0; --high-wash:#FDEBEA;
+  --shadow:rgba(30,41,59,.10);
+}
+*{box-sizing:border-box}
+@media (prefers-reduced-motion:reduce){*{transition:none!important; animation:none!important}}
+html,body{height:100%}
+body{
+  margin:0; background:var(--ground); color:var(--ink);
+  font-family:var(--sans); font-size:14px; line-height:1.5;
+  -webkit-font-smoothing:antialiased;
+  display:flex; flex-direction:column; overflow:hidden;
+}
+@media (max-width:1000px){body{overflow:auto; height:auto; min-height:100%}}
+button{font:inherit; color:inherit; cursor:pointer}
+:focus-visible{outline:2px solid var(--accent); outline-offset:2px; border-radius:3px}
+
+/* ═══════════ 상단 바 ═══════════ */
+.top{
+  flex:0 0 auto; background:var(--panel); border-bottom:1px solid var(--rule);
+  display:flex; align-items:center; gap:1.25rem;
+  padding:.6rem 1rem; flex-wrap:wrap;
+}
+.brand{display:flex; align-items:baseline; gap:.55rem; margin-right:auto}
+.brand b{font-size:.95rem; font-weight:800; letter-spacing:-.01em}
+.brand span{font-family:var(--mono); font-size:.6875rem; color:var(--faint); letter-spacing:.08em}
+
+.clock{display:flex; align-items:baseline; gap:.5rem; font-variant-numeric:tabular-nums}
+.clock .day{
+  font-size:1rem; font-weight:700; background:var(--accent-wash); color:var(--accent-deep);
+  border-radius:4px; padding:.05em .45em;
+}
+.clock .time{font-family:var(--mono); font-size:1.5rem; font-weight:600; letter-spacing:-.02em}
+.clock .per{font-family:var(--mono); font-size:.75rem; color:var(--muted)}
+
+.transport{display:flex; gap:.3rem}
+.tbtn{
+  background:var(--sunken); border:1px solid var(--rule); border-radius:5px;
+  padding:.4rem .7rem; font-size:.8125rem; font-weight:600;
+  display:inline-flex; align-items:center; gap:.35rem;
+  transition:background .12s,border-color .12s,transform .08s;
+}
+.tbtn:hover{background:var(--accent-wash); border-color:var(--accent)}
+.tbtn:active{transform:translateY(1px)}
+.tbtn--play{background:var(--accent); border-color:var(--accent); color:#fff}
+.tbtn--play:hover{background:var(--accent-deep); border-color:var(--accent-deep)}
+.tbtn[aria-pressed="true"]{background:var(--accent-wash); border-color:var(--accent); color:var(--accent-deep)}
+.tbtn__ico{font-size:.7rem; line-height:1}
+
+.days{display:flex; gap:2px; background:var(--sunken); border:1px solid var(--rule); border-radius:6px; padding:2px}
+.day-btn{
+  background:none; border:0; border-radius:4px; padding:.3rem .6rem;
+  font-size:.8125rem; font-weight:600; color:var(--muted); transition:.12s;
+}
+.day-btn:hover{color:var(--ink); background:var(--rule-soft)}
+.day-btn[aria-pressed="true"]{background:var(--accent); color:#fff}
+
+.theme-btn{background:none; border:1px solid var(--rule); border-radius:5px; padding:.35rem .55rem; font-size:.8125rem}
+.theme-btn:hover{border-color:var(--accent)}
+
+/* 뷰 전환 */
+.views{display:flex; gap:2px; background:var(--sunken); border:1px solid var(--rule); border-radius:6px; padding:2px}
+.vbtn{
+  background:none; border:0; border-radius:4px; padding:.32rem .7rem;
+  font-size:.8125rem; font-weight:600; color:var(--muted); transition:.12s;
+  display:inline-flex; align-items:baseline; gap:.35rem;
+}
+.vbtn i{font-style:normal; font-family:var(--mono); font-size:.5625rem; letter-spacing:.06em; opacity:.75}
+.vbtn:hover{color:var(--ink); background:var(--rule-soft)}
+.vbtn[aria-pressed="true"]{background:var(--accent); color:#fff}
+
+/* ─── 건물 지도 (현재 모델) ─── */
+.mapwrap{
+  background:var(--panel); border:1px solid var(--rule); border-radius:8px;
+  padding:.6rem; box-shadow:0 1px 3px var(--shadow); position:relative;
+}
+.mapwrap svg{display:block; width:100%; height:auto; border-radius:5px}
+.map-note{
+  position:absolute; top:1.1rem; left:1.1rem;
+  font-family:var(--mono); font-size:.625rem; letter-spacing:.04em;
+  color:var(--mid); background:var(--mid-wash); border:1px solid var(--mid);
+  border-radius:3px; padding:.2em .5em;
+}
+.mapgrid{stroke:var(--rule); opacity:.35}
+.mapbg{fill:var(--sunken)}
+.maplink{stroke:var(--rule); stroke-width:7; stroke-linecap:round; stroke-dasharray:2 9; opacity:.75}
+.mapnode{stroke:var(--panel); stroke-width:3; cursor:pointer; transition:opacity .2s, fill .25s}
+.mapnode:hover{opacity:.82}
+.mapring{fill:none; stroke:#fff; stroke-opacity:.55; stroke-width:3}
+.mapname{
+  font-family:var(--sans); font-weight:700; font-size:12px; fill:var(--ink);
+  text-anchor:middle; pointer-events:none;
+}
+/* 이동 플로우 */
+.flowline{fill:none; stroke:var(--accent); stroke-linecap:round; opacity:.5}
+.flowline.hot{stroke:var(--high); opacity:.8}
+.flowdot{fill:var(--accent)}
+.flowdot.hot{fill:var(--high)}
+.flowlabel{
+  font-family:var(--mono); font-size:9px; fill:var(--ink); text-anchor:middle;
+  paint-order:stroke; stroke:var(--panel); stroke-width:3px; stroke-linejoin:round;
+  pointer-events:none;
+}
+.entryarrow{stroke:var(--muted); stroke-width:2; stroke-dasharray:3 3; opacity:.7; fill:none}
+.entrybadge{fill:var(--panel); stroke:var(--muted)}
+.entrytext{font-family:var(--mono); font-size:8.5px; fill:var(--muted); text-anchor:middle; pointer-events:none}
+.mapnode--dim{opacity:.34}
+
+/* 비강의 노드 */
+.chiptext{font-family:var(--sans); font-size:10px; font-weight:600; text-anchor:middle; pointer-events:none}
+.chiplabel{font-family:var(--sans); font-size:9.5px; fill:var(--muted); text-anchor:middle; pointer-events:none}
+.node-facility rect{fill:var(--panel); stroke:var(--rule); stroke-width:1.2}
+.node-facility .chiptext{fill:var(--muted)}
+.node-dorm rect{fill:none; stroke:var(--faint); stroke-width:1.1; stroke-dasharray:4 3}
+.node-dorm .chiptext{fill:var(--faint)}
+.node-field rect{fill:var(--low); fill-opacity:.13; stroke:var(--low); stroke-width:1; stroke-opacity:.5}
+.node-field .chiptext{fill:var(--muted)}
+.node-gate rect{fill:var(--accent-wash); stroke:var(--accent); stroke-width:1.2}
+.node-gate .chiptext{fill:var(--accent-deep); font-weight:700}
+.stop circle{fill:var(--accent); stroke:var(--panel); stroke-width:2}
+.stopico{font-family:var(--mono); font-size:9px; font-weight:700; fill:#fff; text-anchor:middle; pointer-events:none}
+
+/* 페이즈 토글 */
+.phase{display:flex; gap:2px; background:var(--sunken); border:1px solid var(--rule); border-radius:5px; padding:2px}
+.pbtn{
+  background:none; border:0; border-radius:3px; padding:.2rem .55rem;
+  font-size:.6875rem; font-weight:700; color:var(--muted); transition:.12s; letter-spacing:.02em;
+}
+.pbtn:hover{color:var(--ink); background:var(--rule-soft)}
+.pbtn[aria-pressed="true"]{background:var(--ink); color:var(--panel)}
+.pbtn[aria-pressed="true"][data-p="move"]{background:var(--accent); color:#fff}
+.mapval{
+  font-family:var(--mono); font-size:9.5px; fill:var(--muted);
+  text-anchor:middle; pointer-events:none;
+}
+.maplegend rect{fill:var(--panel); stroke:var(--rule)}
+.maplegend text{font-family:var(--sans); font-size:10px; fill:var(--muted)}
+.maplegend .lt{font-weight:700; font-size:10.5px; fill:var(--ink)}
+
+/* ─── 비교 배너 ─── */
+.compare{
+  display:grid; grid-template-columns:1fr 1fr; gap:1px; margin-top:.75rem;
+  background:var(--rule); border:1px solid var(--rule); border-radius:7px; overflow:hidden;
+}
+@media (max-width:620px){.compare{grid-template-columns:1fr}}
+.cmp{background:var(--panel); padding:.7rem .85rem}
+.cmp__t{
+  font-family:var(--mono); font-size:.625rem; letter-spacing:.08em;
+  color:var(--faint); margin-bottom:.3rem;
+}
+.cmp__v{font-size:.8125rem; line-height:1.6}
+.cmp__v b{font-family:var(--mono); font-size:1.05rem; font-variant-numeric:tabular-nums}
+.cmp--now .cmp__t{color:var(--muted)}
+.cmp--new .cmp__t{color:var(--accent)}
+.cmp__v small{color:var(--faint)}
+.verdict{
+  grid-column:1/-1; background:var(--high-wash); color:var(--high);
+  padding:.6rem .85rem; font-size:.8125rem; line-height:1.55;
+  border-top:1px solid var(--rule);
+}
+.verdict b{font-weight:700}
+
+/* ═══════════ 타임라인 ═══════════ */
+.timeline{
+  flex:0 0 auto; background:var(--panel); border-bottom:1px solid var(--rule);
+  padding:.55rem 1rem .7rem; display:grid; gap:.35rem;
+}
+.timeline__head{
+  display:flex; justify-content:space-between; align-items:baseline;
+  font-family:var(--mono); font-size:.6875rem; color:var(--faint); letter-spacing:.08em;
+}
+.track{
+  position:relative; height:46px; background:var(--sunken);
+  border:1px solid var(--rule); border-radius:5px; overflow:hidden; cursor:pointer;
+}
+.track__bars{position:absolute; inset:0; display:flex; align-items:flex-end; gap:1px; padding:3px}
+.track__bar{flex:1; background:var(--accent); opacity:.28; border-radius:1px 1px 0 0; transition:opacity .12s; min-height:1px}
+.track__bar.on{opacity:1}
+.track__labels{position:absolute; inset:0; display:flex; gap:1px; padding:3px; pointer-events:none}
+.track__label{
+  flex:1; display:flex; align-items:flex-start; justify-content:center; padding-top:1px;
+  font-family:var(--mono); font-size:.5625rem; color:var(--faint);
+}
+.track__bar.on + .track__label{color:var(--ink)}
+
+/* ═══════════ 본문 ═══════════ */
+.stage{
+  flex:1 1 auto; min-height:0;
+  display:grid; grid-template-columns:minmax(0,1fr) 296px; gap:0;
+}
+@media (max-width:1000px){.stage{grid-template-columns:minmax(0,1fr)}}
+
+.canvas{overflow-y:auto; padding:1rem; min-width:0}
+@media (max-width:1000px){.canvas{overflow:visible}}
+
+.canvas__head{
+  display:flex; align-items:baseline; gap:.75rem; margin-bottom:.85rem; flex-wrap:wrap;
+}
+.canvas__title{font-size:.9375rem; font-weight:700}
+.canvas__hint{font-size:.75rem; color:var(--faint)}
+.backlink{
+  background:none; border:1px solid var(--rule); border-radius:5px;
+  padding:.25rem .6rem; font-size:.75rem; font-weight:600; color:var(--muted);
+}
+.backlink:hover{border-color:var(--accent); color:var(--accent-deep)}
+
+/* ─── 건물 그리드 ─── */
+.grid{display:grid; grid-template-columns:repeat(auto-fill,minmax(212px,1fr)); gap:.75rem}
+.bcard{
+  background:var(--panel); border:1px solid var(--rule); border-radius:7px;
+  padding:.7rem .75rem .55rem; text-align:left; width:100%;
+  box-shadow:0 1px 2px var(--shadow); transition:border-color .12s, transform .1s, box-shadow .12s;
+}
+.bcard:hover{border-color:var(--accent); transform:translateY(-1px); box-shadow:0 4px 12px var(--shadow)}
+.bcard__head{display:flex; justify-content:space-between; align-items:baseline; gap:.5rem; margin-bottom:.5rem}
+.bcard__name{font-weight:700; font-size:.875rem}
+.bcard__stat{font-family:var(--mono); font-size:.6875rem; color:var(--muted); font-variant-numeric:tabular-nums}
+.bcard__stack{display:grid; gap:1px}
+
+.fl{display:grid; grid-template-columns:1.7rem 1fr auto; align-items:center; gap:.3rem}
+.fl__n{font-family:var(--mono); font-size:.625rem; color:var(--faint); text-align:right; font-variant-numeric:tabular-nums}
+.fl--g .fl__n{color:var(--accent); font-weight:700}
+.fl__bar{position:relative; height:11px; background:var(--sunken); border-radius:2px; overflow:hidden}
+.fl__fill{position:absolute; inset:0 auto 0 0; width:0; border-radius:2px; transition:width .22s ease-out, background-color .22s}
+.fl__v{font-family:var(--mono); font-size:.5625rem; color:var(--faint); font-variant-numeric:tabular-nums; min-width:2.6rem; text-align:right}
+.lv-low{background:var(--low)} .lv-mid{background:var(--mid)} .lv-high{background:var(--high)}
+.lv-zero{background:var(--rule)}
+
+.bcard__stairs{
+  margin-top:.5rem; padding-top:.45rem; border-top:1px solid var(--rule-soft);
+  display:flex; align-items:center; gap:.4rem;
+  font-family:var(--mono); font-size:.625rem; color:var(--faint);
+}
+.pip{width:6px; height:6px; border-radius:50%; flex:0 0 auto}
+
+/* ─── 층 상세 ─── */
+.detail{
+  background:var(--panel); border:1px solid var(--rule); border-radius:8px;
+  padding:1rem 1.1rem 1.2rem; box-shadow:0 1px 3px var(--shadow);
+}
+.dstack{display:grid; gap:0; margin-top:.5rem}
+.drow{display:grid; grid-template-columns:3.4rem minmax(0,1fr) 5.4rem; align-items:center; gap:.6rem; padding:.28rem 0}
+.drow__n{font-family:var(--mono); font-size:.8125rem; font-weight:600; text-align:right; color:var(--muted)}
+.drow--g .drow__n{color:var(--accent)}
+.drow__bar{position:relative; height:26px; background:var(--sunken); border:1px solid var(--rule-soft); border-radius:3px; overflow:hidden}
+.drow__fill{position:absolute; inset:0 auto 0 0; width:0; transition:width .25s ease-out, background-color .25s}
+.drow__txt{
+  position:absolute; inset:0; display:flex; align-items:center; padding-left:.5rem;
+  font-family:var(--mono); font-size:.6875rem; color:var(--ink); mix-blend-mode:normal;
+}
+.drow__meta{font-family:var(--mono); font-size:.6875rem; color:var(--muted); font-variant-numeric:tabular-nums; text-align:right}
+
+.stairrow{display:grid; grid-template-columns:3.4rem minmax(0,1fr) 5.4rem; align-items:center; gap:.6rem; padding:.1rem 0}
+.stairrow__ico{font-family:var(--mono); font-size:.625rem; color:var(--faint); text-align:right}
+.stairgauge{
+  position:relative; height:9px; margin-left:.9rem; margin-right:.9rem;
+  background:var(--sunken); border-radius:5px; overflow:hidden;
+  border:1px solid var(--rule-soft);
+}
+.stairgauge__fill{position:absolute; inset:0 auto 0 0; width:0; transition:width .25s ease-out, background-color .25s}
+.stairrow__v{font-family:var(--mono); font-size:.625rem; color:var(--faint); font-variant-numeric:tabular-nums; text-align:right}
+
+/* ═══════════ 우측 패널 ═══════════ */
+.side{
+  background:var(--panel); border-left:1px solid var(--rule);
+  overflow-y:auto; padding:1rem; display:grid; gap:1rem; align-content:start;
+}
+@media (max-width:1000px){.side{border-left:0; border-top:1px solid var(--rule); overflow:visible}}
+
+.tiles{display:grid; grid-template-columns:1fr 1fr; gap:.5rem}
+.tile{background:var(--sunken); border:1px solid var(--rule-soft); border-radius:6px; padding:.55rem .65rem}
+.tile--wide{grid-column:1/-1}
+.tile dt{font-size:.6875rem; color:var(--muted); margin-bottom:.1rem}
+.tile dd{margin:0; font-family:var(--mono); font-size:1.25rem; font-weight:600; letter-spacing:-.02em; font-variant-numeric:tabular-nums}
+.tile dd small{font-size:.6875rem; font-weight:400; color:var(--faint); letter-spacing:0}
+
+.levels{display:flex; gap:.3rem}
+.lvchip{
+  flex:1; border-radius:5px; padding:.4rem .3rem; text-align:center;
+  border:1px solid transparent;
+}
+.lvchip b{display:block; font-family:var(--mono); font-size:1.05rem; font-variant-numeric:tabular-nums}
+.lvchip span{font-size:.625rem; letter-spacing:.05em}
+.lvchip--low{background:var(--low-wash); color:var(--low); border-color:var(--low)}
+.lvchip--mid{background:var(--mid-wash); color:var(--mid); border-color:var(--mid)}
+.lvchip--high{background:var(--high-wash); color:var(--high); border-color:var(--high)}
+
+.panel__t{
+  font-size:.75rem; font-weight:700; letter-spacing:.04em; color:var(--muted);
+  display:flex; justify-content:space-between; align-items:baseline; margin-bottom:.45rem;
+}
+.panel__t em{font-style:normal; font-family:var(--mono); font-size:.6875rem; color:var(--faint)}
+
+.list{display:grid; gap:2px; max-height:230px; overflow-y:auto}
+.item{
+  display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center; gap:.5rem;
+  padding:.35rem .5rem; border-radius:4px; background:var(--sunken);
+  border-left:3px solid var(--rule); font-size:.75rem;
+}
+.item--high{border-left-color:var(--high)}
+.item--mid{border-left-color:var(--mid)}
+.item--low{border-left-color:var(--low)}
+.item__n{overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+.item__v{font-family:var(--mono); font-size:.6875rem; color:var(--muted); font-variant-numeric:tabular-nums; white-space:nowrap}
+.empty{font-size:.75rem; color:var(--faint); padding:.6rem .5rem; background:var(--sunken); border-radius:4px}
+
+.legend{display:flex; flex-wrap:wrap; gap:.3rem .85rem; font-size:.6875rem; color:var(--muted); padding-top:.25rem}
+.legend span{display:inline-flex; align-items:center; gap:.3rem}
+.sw{width:9px; height:9px; border-radius:2px}
+
+.foot{font-size:.625rem; color:var(--faint); line-height:1.5; border-top:1px solid var(--rule-soft); padding-top:.6rem}
+</style>
+</head>
+<body>
+
+<header class="top">
+  <div class="brand"><b>CampusFlow</b><span>시뮬레이션 인터페이스</span></div>
+
+  <div class="views" role="group" aria-label="뷰 전환" id="views">
+    <button class="vbtn" data-m="map"   aria-pressed="true">건물 뷰 <i>현재</i></button>
+    <button class="vbtn" data-m="floor" aria-pressed="false">층 뷰 <i>제안</i></button>
+  </div>
+
+  <div class="clock">
+    <span class="day" id="cDay">월</span>
+    <span class="time" id="cTime">09:30</span>
+    <span class="per" id="cPer">1교시</span>
+  </div>
+
+  <div class="days" role="group" aria-label="요일 선택" id="days"></div>
+
+  <div class="transport">
+    <button class="tbtn" id="bPrev" title="이전 교시"><span class="tbtn__ico">◀◀</span></button>
+    <button class="tbtn tbtn--play" id="bPlay"><span class="tbtn__ico" id="bPlayIco">▶</span><span id="bPlayTxt">시작</span></button>
+    <button class="tbtn" id="bNext" title="다음 교시"><span class="tbtn__ico">▶▶</span></button>
+    <button class="tbtn" id="bSpeed" title="재생 속도">1×</button>
+  </div>
+
+  <button class="theme-btn" id="bTheme" title="테마 전환">◑</button>
+</header>
+
+<div class="timeline">
+  <div class="timeline__head">
+    <div class="phase" role="group" aria-label="시점 구분" id="phase">
+      <button class="pbtn" data-p="class" aria-pressed="true">수업 중</button>
+      <button class="pbtn" data-p="move"  aria-pressed="false">쉬는시간 이동</button>
+    </div>
+    <span id="tlPeak"></span>
+  </div>
+  <div class="track" id="track" role="slider" tabindex="0"
+       aria-label="교시 이동" aria-valuemin="0" aria-valuemax="13" aria-valuenow="1">
+    <div class="track__bars" id="trackBars"></div>
+    <div class="track__labels" id="trackLabels"></div>
+  </div>
+</div>
+
+<div class="stage">
+  <main class="canvas">
+    <div class="canvas__head" id="canvasHead"></div>
+    <div id="view"></div>
+  </main>
+
+  <aside class="side">
+    <div id="tilesBox"></div>
+
+    <div id="levelsBox">
+      <div class="panel__t"><span>층 혼잡도</span><em>51개 층</em></div>
+      <div class="levels">
+        <div class="lvchip lvchip--low"><b id="nLow">0</b><span>LOW</span></div>
+        <div class="lvchip lvchip--mid"><b id="nMid">0</b><span>MEDIUM</span></div>
+        <div class="lvchip lvchip--high"><b id="nHigh">0</b><span>HIGH</span></div>
+      </div>
+    </div>
+
+    <div id="flowBox" hidden>
+      <div class="panel__t"><span>건물 간 이동</span><em id="flowCount"></em></div>
+      <div class="list" id="flows"></div>
+    </div>
+
+    <div>
+      <div class="panel__t"><span>병목 계단</span><em id="botCount"></em></div>
+      <div class="list" id="bottlenecks"></div>
+    </div>
+
+    <div id="topBox">
+      <div class="panel__t"><span id="topTitle">혼잡 상위 층</span></div>
+      <div class="list" id="topFloors"></div>
+    </div>
+
+    <div class="legend">
+      <span><i class="sw" style="background:var(--low)"></i>LOW &lt;50%</span>
+      <span><i class="sw" style="background:var(--mid)"></i>MEDIUM 50–80%</span>
+      <span><i class="sw" style="background:var(--high)"></i>HIGH ≥80%</span>
+    </div>
+
+    <p class="foot">
+      2026-2학기 개설 강의 · 합성 학생 8,096명 기준. 층 점유는 실 배정 인원이다.<br><br>
+      계단 부하는 교시 간 층 이동을 집계한 값으로, 건물 간 이동은 1층을 경유한다.
+      통행 용량 <b>500명</b>은 쉬는시간 10분 · 계단 1개 단방향 50명/분을 가정한
+      <b>임시값</b>이며 실측 자료로 교체해야 한다.<br><br>
+      건물 간 지상 이동은 좌표 자료 확보 전이라 미반영.
+    </p>
+  </aside>
+</div>
+
+<script>
+const D = __SIM_DATA__;
+const CAP_STAIR = D.stairs.length ? D.stairs[0].cap : 40;
+const DAYS = [...new Set(D.slots.map(s => s.d))];
+const PERIODS = [...new Set(D.slots.map(s => s.p))].sort((a,b)=>a-b);
+
+/* 초기 시점은 월 6교시(14:30) — 건물 단위 전부 LOW인데 층 단위로는
+   본관 지하1층 100%, 공학 1층 92%가 잡히는, 두 방식의 차이가 가장 뚜렷한 순간. */
+let day = "월", period = 6, playing = false, timer = null, speed = 1,
+    focus = null, mode = "map", phase = "class";
+
+/* ══ 캠퍼스 배치 ══
+   선문대학교 장애학생 안전보행지도에서 읽은 실제 배치.
+   좌표는 지도 이미지 픽셀 기준이며 미터 환산 축척은 미확정(#8).
+   경로는 지도의 보행로(적색 동선)를 따라 연결했다.
+
+   k = 노드 종류
+     lecture  강의동 — 시간표 데이터가 있는 11개
+     facility 편의시설 — 강의 데이터 없음
+     dorm     생활관
+     field    운동장·구장
+     stop     셔틀 정류장
+     gate     교문
+   d = 시간표 데이터의 건물명 (lecture만 해당) */
+const CAMPUS = [
+  {n:"스포츠과학관", k:"lecture", d:"스포", p:[203, 52]},
+  {n:"체육관",       k:"lecture", d:"체육", p:[148, 95]},
+  {n:"산학협력관",   k:"lecture", d:"산학", p:[202,218]},
+  {n:"공학관",       k:"lecture", d:"공학", p:[396,184]},
+  {n:"대학본관",     k:"lecture", d:"본관", p:[586,174]},
+  {n:"원화관",       k:"lecture", d:"원화", p:[752,190]},
+  {n:"자연과학관",   k:"lecture", d:"자연", p:[513,320]},
+  {n:"인문관",       k:"lecture", d:"인문", p:[656,326]},
+  {n:"보건의료관",   k:"lecture", d:"보건", p:[890,297]},
+  {n:"학군단",       k:"lecture", d:"학군", p:[856,350]},
+  {n:"운동장(서)",   k:"lecture", d:"야외", p:[390,310]},
+
+  {n:"오렌지식당",         k:"facility", p:[356,368]},
+  {n:"글로컬산학협력관",   k:"facility", p:[448,374]},
+  {n:"야외음악당",         k:"facility", p:[415,437]},
+  {n:"중앙도서관",         k:"facility", p:[663,455]},
+  {n:"학생회관",           k:"facility", p:[772,462]},
+  {n:"천교관",             k:"facility", p:[232,655]},
+
+  {n:"운동장(중앙)", k:"field", p:[588,325]},
+  {n:"잔디구장",     k:"field", p:[752,322]},
+
+  {n:"N동",       k:"dorm", p:[222,448]},
+  {n:"S동",       k:"dorm", p:[222,474]},
+  {n:"애국관M동", k:"dorm", p:[128,558]},
+  {n:"B동",       k:"dorm", p:[238,583]},
+  {n:"A동",       k:"dorm", p:[292,618]},
+  {n:"애국관W동", k:"dorm", p:[127,625]},
+  {n:"C동",       k:"dorm", p:[117,712]},
+  {n:"D동",       k:"dorm", p:[152,745]},
+
+  {n:"체육관앞",   k:"stop", p:[266,110]},
+  {n:"본관앞",     k:"stop", p:[586,236]},
+  {n:"학생회관앞", k:"stop", p:[735,440]},
+
+  {n:"서문", k:"gate", p:[232, 22]},
+  {n:"동문", k:"gate", p:[1016,419]}
+];
+const AT = Object.fromEntries(CAMPUS.map(c => [c.n, c.p]));
+const MAP_POS = Object.fromEntries(CAMPUS.filter(c => c.d).map(c => [c.d, c.p]));
+
+const MAP_LINKS_ALL = [
+  /* 서편 */
+  ["서문","체육관앞"],["체육관앞","체육관"],["체육관앞","스포츠과학관"],
+  ["스포츠과학관","체육관"],["체육관","산학협력관"],["산학협력관","공학관"],
+  ["산학협력관","오렌지식당"],["산학협력관","운동장(서)"],
+  /* 중앙 학술축 */
+  ["공학관","대학본관"],["공학관","자연과학관"],["공학관","운동장(서)"],
+  ["대학본관","본관앞"],["본관앞","운동장(중앙)"],["대학본관","원화관"],
+  ["대학본관","자연과학관"],["대학본관","인문관"],
+  ["자연과학관","운동장(중앙)"],["자연과학관","인문관"],["자연과학관","운동장(서)"],
+  ["운동장(중앙)","인문관"],["인문관","잔디구장"],["잔디구장","원화관"],
+  ["인문관","원화관"],["인문관","학군단"],["학군단","보건의료관"],["원화관","보건의료관"],
+  /* 남측 간선도로 */
+  ["운동장(서)","오렌지식당"],["오렌지식당","글로컬산학협력관"],
+  ["글로컬산학협력관","야외음악당"],["야외음악당","중앙도서관"],
+  ["야외음악당","자연과학관"],["중앙도서관","인문관"],
+  ["중앙도서관","학생회관"],["학생회관","학생회관앞"],["학생회관앞","동문"],
+  ["학생회관앞","잔디구장"],
+  /* 생활관 */
+  ["야외음악당","N동"],["N동","S동"],["S동","B동"],["B동","A동"],
+  ["애국관M동","B동"],["애국관M동","애국관W동"],["애국관W동","천교관"],
+  ["A동","천교관"],["애국관W동","C동"],["C동","D동"]
+];
+/* 강의동끼리의 연결만 추린 것 — 이동 플로우 표시에 쓴다 */
+const MAP_BOX = [58, 8, 1012, 772];
+
+const $ = id => document.getElementById(id);
+const slotIdx = (d,p) => D.slots.findIndex(s => s.d === d && s.p === p);
+const ratio = (n,c) => c > 0 ? n / c : 0;
+const level = r => r >= .8 ? "high" : r >= .5 ? "mid" : "low";
+const fmt = n => n.toLocaleString("ko-KR");
+
+const totals = D.occ.map(o => o.reduce((a,b)=>a+b,0));
+const inter  = D.flow.map(f => f.reduce((a,x)=>a+x[2],0));           // 건물 간
+const within = D.intra.map(o => o.reduce((a,b)=>a+b,0));             // 건물 내 층 이동
+const enters = D.enter.map(o => o.reduce((a,b)=>a+b,0));             // 등교
+const moves  = D.slots.map((_,i) => inter[i] + within[i] + enters[i]);
+
+/* ── 요일 버튼 ── */
+$("days").innerHTML = DAYS.map(d =>
+  `<button class="day-btn" data-d="${d}" aria-pressed="${d===day}">${d}</button>`).join("");
+$("days").onclick = e => {
+  const b = e.target.closest("[data-d]"); if (!b) return;
+  day = b.dataset.d; render();
+};
+
+/* ── 뷰 전환 ── */
+$("views").onclick = e => {
+  const b = e.target.closest("[data-m]"); if (!b) return;
+  mode = b.dataset.m; focus = null; render();
+};
+$("phase").onclick = e => {
+  const b = e.target.closest("[data-p]"); if (!b) return;
+  phase = b.dataset.p; render();
+};
+
+/* ── 타임라인 ── */
+$("trackLabels").innerHTML = PERIODS.map(p =>
+  `<div class="track__label">${p}</div>`).join("");
+$("trackBars").innerHTML = PERIODS.map(() => `<div class="track__bar"></div>`).join("");
+
+$("track").onclick = e => {
+  const r = e.currentTarget.getBoundingClientRect();
+  const i = Math.floor((e.clientX - r.left) / r.width * PERIODS.length);
+  period = PERIODS[Math.max(0, Math.min(PERIODS.length - 1, i))];
+  render();
+};
+$("track").onkeydown = e => {
+  if (e.key === "ArrowLeft")  { step(-1); e.preventDefault(); }
+  if (e.key === "ArrowRight") { step(1);  e.preventDefault(); }
+};
+
+/* ── 재생 ── */
+function step(dir){
+  let i = PERIODS.indexOf(period) + dir;
+  if (i >= PERIODS.length){ i = 0; day = DAYS[(DAYS.indexOf(day)+1) % DAYS.length]; }
+  if (i < 0){ i = PERIODS.length - 1; day = DAYS[(DAYS.indexOf(day)-1+DAYS.length) % DAYS.length]; }
+  period = PERIODS[i]; render();
+}
+function setPlay(on){
+  playing = on;
+  $("bPlayIco").textContent = on ? "❚❚" : "▶";
+  $("bPlayTxt").textContent = on ? "일시정지" : "시작";
+  clearInterval(timer);
+  if (on) timer = setInterval(() => step(1), 1100 / speed);
+}
+$("bPlay").onclick = () => setPlay(!playing);
+$("bPrev").onclick = () => { setPlay(false); step(-1); };
+$("bNext").onclick = () => { setPlay(false); step(1); };
+$("bSpeed").onclick = () => {
+  speed = speed === 1 ? 2 : speed === 2 ? 4 : 1;
+  $("bSpeed").textContent = speed + "×";
+  if (playing) setPlay(true);
+};
+$("bTheme").onclick = () => {
+  const cur = document.documentElement.getAttribute("data-theme");
+  const dark = cur ? cur === "dark"
+    : matchMedia("(prefers-color-scheme: dark)").matches;
+  document.documentElement.setAttribute("data-theme", dark ? "light" : "dark");
+};
+
+/* ── 렌더 ── */
+function render(){
+  const si = slotIdx(day, period);
+  const slot = D.slots[si];
+  const occ = D.occ[si], stair = D.stair[si];
+
+  const moving = phase === "move";
+
+  /* 시계 — 쉬는시간이면 직전 교시 종료부터 이 교시 시작까지 */
+  $("cDay").textContent = day;
+  document.querySelectorAll("[data-p]").forEach(b =>
+    b.setAttribute("aria-pressed", b.dataset.p === phase));
+  if (moving){
+    const pi = PERIODS.indexOf(period);
+    const prevSlot = pi > 0 ? D.slots[slotIdx(day, PERIODS[pi-1])] : null;
+    $("cTime").textContent = (prevSlot ? prevSlot.e : "–") + "→" + slot.s;
+    $("cPer").textContent = prevSlot
+      ? `${PERIODS[pi-1]}교시 후 쉬는시간 · ${period}교시로 이동`
+      : `등교 · ${period}교시로 이동`;
+  } else {
+    $("cTime").textContent = slot.s;
+    $("cPer").textContent = period + "교시 " + slot.s + "–" + slot.e;
+  }
+  document.querySelectorAll("[data-d]").forEach(b =>
+    b.setAttribute("aria-pressed", b.dataset.d === day));
+  $("track").setAttribute("aria-valuenow", period);
+
+  /* 타임라인 — 페이즈에 따라 계열 전환 */
+  const series = moving ? moves : totals;
+  const dayTot = PERIODS.map(p => series[slotIdx(day,p)]);
+  const mx = Math.max(...dayTot, 1);
+  document.querySelectorAll(".track__bar").forEach((el,i) => {
+    el.style.height = Math.max(2, dayTot[i] / mx * 40) + "px";
+    el.classList.toggle("on", PERIODS[i] === period);
+  });
+  const bestI = dayTot.indexOf(Math.max(...dayTot));
+  $("tlPeak").textContent = moving
+    ? `${day}요일 최대 이동 · ${PERIODS[bestI]}교시 직전 ${fmt(dayTot[bestI])}명`
+    : `${day}요일 최대 ${PERIODS[bestI]}교시 · ${fmt(dayTot[bestI])}명`;
+
+  /* 요약 타일 */
+  let counts = {low:0, mid:0, high:0}, peakR = 0;
+  D.floors.forEach((f,i) => {
+    const r = ratio(occ[i], f.cap);
+    counts[level(r)]++;
+    if (r > peakR) peakR = r;
+  });
+  const overN = D.stairs.filter((s,i) => stair[i] > s.cap).length;
+
+  $("tilesBox").innerHTML = moving ? `
+    <div class="panel__t"><span>쉬는시간 이동량</span></div>
+    <dl class="tiles">
+      <div class="tile tile--wide"><dt>총 이동 인원</dt>
+        <dd>${fmt(moves[si])}<small> / 8,096명</small></dd></div>
+      <div class="tile"><dt>건물 간</dt><dd>${fmt(inter[si])}</dd></div>
+      <div class="tile"><dt>건물 내 층 이동</dt><dd>${fmt(within[si])}</dd></div>
+      <div class="tile tile--wide"><dt>등교 · 외부 진입</dt><dd>${fmt(enters[si])}</dd></div>
+    </dl>` : `
+    <div class="panel__t"><span>현재 시점</span></div>
+    <dl class="tiles">
+      <div class="tile tile--wide"><dt>동시 수업 인원</dt>
+        <dd>${fmt(totals[si])}<small> / 8,096명</small></dd></div>
+      <div class="tile"><dt>최대 층 점유</dt><dd>${Math.round(peakR*100)}<small>%</small></dd></div>
+      <div class="tile"><dt>초과 계단</dt><dd>${overN}<small>구간</small></dd></div>
+    </dl>`;
+
+  $("levelsBox").hidden = moving;
+  $("nLow").textContent = counts.low;
+  $("nMid").textContent = counts.mid;
+  $("nHigh").textContent = counts.high;
+
+  /* 건물 간 이동 목록 */
+  $("flowBox").hidden = !moving;
+  if (moving){
+    const fl = D.flow[si];
+    $("flowCount").textContent = fl.length ? `${fl.length}개 경로 · ${fmt(inter[si])}명` : "";
+    $("flows").innerHTML = fl.length ? fl.slice(0,10).map(([a,b,n]) => `
+      <div class="item item--low" style="border-left-color:var(--accent)">
+        <span class="item__n">${D.buildings[a].n} → ${D.buildings[b].n}</span>
+        <span class="item__v">${fmt(n)}명</span>
+      </div>`).join("") : `<p class="empty">건물 간 이동 없음</p>`;
+  }
+
+  /* 병목 계단 */
+  const bots = D.stairs.map((s,i) => ({s, i, n:stair[i], r:ratio(stair[i], s.cap)}))
+    .filter(x => x.r >= .5).sort((a,b) => b.r - a.r);
+  $("botCount").textContent = bots.length ? bots.length + "개 구간" : "";
+  $("bottlenecks").innerHTML = bots.length ? bots.slice(0,10).map(x => `
+    <div class="item item--${level(x.r)}">
+      <span class="item__n">${D.floors[x.s.a].b} ${lab(D.floors[x.s.a].f)}→${lab(D.floors[x.s.b].f)}</span>
+      <span class="item__v">${x.n}/${x.s.cap} · ${Math.round(x.r*100)}%</span>
+    </div>`).join("") : `<p class="empty">병목 구간 없음</p>`;
+
+  /* 상위 목록 — 페이즈에 따라 전환 */
+  if (moving){
+    $("topTitle").textContent = "이동 유발 상위 건물";
+    const load = D.buildings.map((b,bi) => {
+      let out = 0, into = 0;
+      D.flow[si].forEach(([a,c,n]) => { if (a===bi) out += n; if (c===bi) into += n; });
+      return {b, out, into, tot: out + into + D.intra[si][bi] + D.enter[si][bi]};
+    }).filter(x => x.tot > 0).sort((a,b) => b.tot - a.tot).slice(0,8);
+    $("topFloors").innerHTML = load.length ? load.map(x => `
+      <div class="item item--low" style="border-left-color:var(--accent)">
+        <span class="item__n">${x.b.n}</span>
+        <span class="item__v">↓${fmt(x.into)} ↑${fmt(x.out)} · 계 ${fmt(x.tot)}</span>
+      </div>`).join("") : `<p class="empty">이동 없음</p>`;
+  } else {
+    $("topTitle").textContent = "혼잡 상위 층";
+    const tops = D.floors.map((f,i) => ({f, n:occ[i], r:ratio(occ[i], f.cap)}))
+      .filter(x => x.n > 0).sort((a,b) => b.r - a.r).slice(0,8);
+    $("topFloors").innerHTML = tops.length ? tops.map(x => `
+      <div class="item item--${level(x.r)}">
+        <span class="item__n">${x.f.id}</span>
+        <span class="item__v">${x.n}/${x.f.cap} · ${Math.round(x.r*100)}%</span>
+      </div>`).join("") : `<p class="empty">수업 없음</p>`;
+  }
+
+  document.querySelectorAll("[data-m]").forEach(b =>
+    b.setAttribute("aria-pressed", b.dataset.m === mode));
+
+  if (mode === "map")       renderMap(occ, stair);
+  else if (focus === null)  renderGrid(occ, stair);
+  else                      renderDetail(occ, stair);
+}
+
+/* ═══ 건물 뷰 — 현재 모델 ═══ */
+function renderMap(occ, stair){
+  const si = slotIdx(day, period);
+  const moving = phase === "move";
+
+  $("canvasHead").innerHTML = moving
+    ? `<span class="canvas__title">캠퍼스 지도 · 쉬는시간 이동</span>
+       <span class="canvas__hint">선 굵기가 이동 인원입니다. 건물을 선택하면 층별 계단 부하를 봅니다</span>`
+    : `<span class="canvas__title">캠퍼스 지도 · 건물 단위</span>
+       <span class="canvas__hint">현재 구현의 표현 방식입니다. 건물을 선택하면 층 뷰로 넘어갑니다</span>`;
+
+  const agg = D.buildings.map((b,bi) => {
+    const now = b.fl.reduce((a,i) => a + occ[i], 0);
+    const r = ratio(now, b.cap);
+    return {b, bi, now, r, lv: level(r)};
+  });
+  const maxCap = Math.max(...D.buildings.map(b => b.cap));
+  const rad = b => 15 + Math.sqrt(b.cap / maxCap) * 19;
+
+  const links = MAP_LINKS_ALL.map(([p,q]) => {
+    const a = AT[p], c = AT[q];
+    if (!a || !c) return "";
+    return `<line class="maplink" x1="${a[0]}" y1="${a[1]}" x2="${c[0]}" y2="${c[1]}"/>`;
+  }).join("");
+
+  /* 강의동이 아닌 노드 — 아직 시간표 데이터가 없다 */
+  const others = CAMPUS.filter(c => c.k !== "lecture").map(c => {
+    const [x,y] = c.p;
+    if (c.k === "stop")
+      return `<g class="stop"><circle cx="${x}" cy="${y}" r="8"/>
+        <text class="stopico" x="${x}" y="${y+3.2}">B</text>
+        <text class="chiplabel" x="${x}" y="${y+21}">${c.n}</text></g>`;
+    const w = c.n.length * 9.6 + 14, h = c.k === "field" ? 22 : 18;
+    return `<g class="node-${c.k}">
+      <rect x="${x-w/2}" y="${y-h/2}" width="${w}" height="${h}" rx="${c.k==='field'?4:8}"/>
+      <text class="chiptext" x="${x}" y="${y+3.6}">${c.n}</text></g>`;
+  }).join("");
+
+  /* ── 이동 플로우 ── */
+  let flows = "", entries = "";
+  if (moving){
+    const fl = D.flow[si];
+    const mxF = Math.max(1, ...fl.map(x => x[2]));
+    flows = fl.slice(0, 26).map(([a,b,n], k) => {
+      const [x1,y1] = MAP_POS[D.buildings[a].n], [x2,y2] = MAP_POS[D.buildings[b].n];
+      const dx = x2-x1, dy = y2-y1, len = Math.hypot(dx,dy) || 1;
+      /* 왕복 경로가 겹치지 않도록 한쪽으로 휘게 한다 */
+      const bend = 0.13, mxp = (x1+x2)/2 - dy*bend, myp = (y1+y2)/2 + dx*bend;
+      const w = 1.2 + (n/mxF) * 11;
+      const hot = n/mxF > .55;
+      const tx = 0.25*x1 + 0.5*mxp + 0.25*x2, ty = 0.25*y1 + 0.5*myp + 0.25*y2;
+      return `<path class="flowline${hot?' hot':''}" stroke-width="${w.toFixed(1)}"
+                    d="M${x1},${y1} Q${mxp.toFixed(0)},${myp.toFixed(0)} ${x2},${y2}"/>
+        <circle class="flowdot${hot?' hot':''}" cx="${x2 - dx/len*rad(D.buildings[b])}"
+                cy="${y2 - dy/len*rad(D.buildings[b])}" r="${(w/2+1).toFixed(1)}"/>
+        ${k < 5 ? `<text class="flowlabel" x="${tx.toFixed(0)}" y="${ty.toFixed(0)}">${n}</text>` : ""}`;
+    }).join("");
+
+    entries = D.buildings.map((b,bi) => {
+      const n = D.enter[si][bi];
+      if (!n) return "";
+      const [cx,cy] = MAP_POS[b.n], rr = rad(b);
+      return `<path class="entryarrow" d="M${cx-rr-19},${cy-rr-13} L${cx-rr*0.72},${cy-rr*0.72}"/>
+        <rect class="entrybadge" x="${cx-rr-40}" y="${cy-rr-24}" width="${String(n).length*6+16}" height="14" rx="7"/>
+        <text class="entrytext" x="${cx-rr-40+(String(n).length*6+16)/2}" y="${cy-rr-13.5}">↓${n}</text>`;
+    }).join("");
+  }
+
+  const nodes = agg.map(x => {
+    const [cx,cy] = MAP_POS[x.b.n];
+    const rr = rad(x.b);
+    const fill = moving ? "var(--rule)" : `var(--${x.lv})`;
+    const sub = moving
+      ? (() => { let t = D.intra[si][x.bi] + D.enter[si][x.bi];
+                 D.flow[si].forEach(([a,c,n]) => { if (a===x.bi||c===x.bi) t += n; });
+                 return t ? `이동 ${t}` : "–"; })()
+      : `${x.now}/${x.b.cap}`;
+    return `<g data-b="${x.bi}">
+      <circle class="mapnode${moving?' mapnode--dim':''}" cx="${cx}" cy="${cy}" r="${rr}" fill="${fill}"/>
+      <circle class="mapring" cx="${cx}" cy="${cy}" r="${rr-4}"/>
+      <text class="mapname" x="${cx}" y="${cy+3}">${x.b.n}</text>
+      <text class="mapval"  x="${cx}" y="${cy+16}">${sub}</text>
+    </g>`;
+  }).join("");
+
+  const lg = ["low","mid","high"], lgTxt = ["LOW 여유","MEDIUM 보통","HIGH 혼잡"];
+  const main = moving ? `
+    <text class="lt" x="16" y="24">이동</text>
+    <path class="flowline" stroke-width="2" d="M18,38 L48,38"/>
+    <text x="58" y="42">적은 이동</text>
+    <path class="flowline hot" stroke-width="9" d="M18,58 L48,58"/>
+    <text x="58" y="62">많은 이동</text>
+    <path class="entryarrow" d="M18,78 L48,78"/>
+    <text x="58" y="82">등교 · 외부 진입</text>` : `
+    <text class="lt" x="16" y="24">혼잡도</text>
+    ${lg.map((k,i) => `
+      <rect x="18" y="${32+i*20}" width="13" height="13" rx="4" fill="var(--${k})" stroke="none"/>
+      <text x="42" y="${43+i*20}">${lgTxt[i]}</text>`).join("")}`;
+
+  const legend = `<g class="maplegend" transform="translate(806,520)">
+    <rect x="0" y="0" width="226" height="212" rx="10"/>
+    ${main}
+    <line x1="14" y1="100" x2="212" y2="100" stroke="var(--rule)"/>
+    <text class="lt" x="16" y="122">노드 종류</text>
+    <circle cx="25" cy="136" r="8" fill="var(--low)"/>
+    <text x="42" y="140">강의동 — 시간표 있음</text>
+    <rect x="17" y="151" width="16" height="12" rx="6" fill="var(--panel)" stroke="var(--rule)"/>
+    <text x="42" y="161">편의시설 — 데이터 없음</text>
+    <rect x="17" y="170" width="16" height="12" rx="6" fill="none" stroke="var(--faint)" stroke-dasharray="4 3"/>
+    <text x="42" y="180">생활관</text>
+    <circle cx="25" cy="195" r="7" fill="var(--accent)"/>
+    <text class="stopico" x="25" y="198">B</text>
+    <text x="42" y="199">셔틀 정류장</text>
+  </g>`;
+
+  /* 두 방식이 같은 시점을 어떻게 다르게 보여주는지 */
+  const bLv = {low:0,mid:0,high:0}; agg.forEach(x => bLv[x.lv]++);
+  const fLv = {low:0,mid:0,high:0};
+  D.floors.forEach((f,i) => fLv[level(ratio(occ[i], f.cap))]++);
+  const overStairs = D.stairs.filter((s,i) => stair[i] > s.cap).length;
+  const worstF = D.floors.map((f,i) => ({f, r:ratio(occ[i], f.cap), n:occ[i]}))
+                         .sort((a,b) => b.r - a.r)[0];
+
+  $("view").innerHTML = `
+    <div class="mapwrap">
+      <svg viewBox="${MAP_BOX.join(' ')}" role="img"
+           aria-label="${moving?'캠퍼스 건물 간 이동량':'캠퍼스 건물 혼잡도 지도'}">
+        <rect class="mapbg" x="${MAP_BOX[0]+4}" y="${MAP_BOX[1]+4}"
+              width="${MAP_BOX[2]-8}" height="${MAP_BOX[3]-8}" rx="14"/>
+        ${links}${others}${flows}${nodes}${entries}${legend}
+      </svg>
+      <span class="map-note">배치·보행로 = 선문대 안전보행지도 기준 · 거리 축척 미확정 (#8)</span>
+    </div>
+    ${moving ? `
+    <div class="compare">
+      <div class="cmp cmp--now">
+        <p class="cmp__t">이 쉬는시간에 움직이는 사람</p>
+        <p class="cmp__v">
+          <b>${fmt(moves[si])}명</b> <small>(재학생의 ${Math.round(moves[si]/8096*100)}%)</small><br>
+          건물 간 ${fmt(inter[si])} · 건물 내 ${fmt(within[si])} · 등교 ${fmt(enters[si])}
+        </p>
+      </div>
+      <div class="cmp cmp--new">
+        <p class="cmp__t">10분 안에 통과해야 하는 계단</p>
+        <p class="cmp__v">
+          <b>${fmt(stair.reduce((a,b)=>a+b,0))}회</b> <small>(구간 통과 연인원)</small><br>
+          ${(() => { const w = D.stairs.map((s,i)=>({s,n:stair[i],r:ratio(stair[i],s.cap)}))
+                                       .sort((a,b)=>b.r-a.r)[0];
+             return w && w.n ? `최대 ${D.floors[w.s.a].id}→${shortLab(D.floors[w.s.b].f)} ${fmt(w.n)}명 · ${Math.round(w.r*100)}%` : "–"; })()}
+        </p>
+      </div>
+    </div>` : `
+    <div class="compare">
+      <div class="cmp cmp--now">
+        <p class="cmp__t">건물 단위로 보면 — 현재 모델</p>
+        <p class="cmp__v">
+          <b>HIGH ${bLv.high}</b> · MEDIUM ${bLv.mid} · LOW ${bLv.low} <small>(건물 11개)</small><br>
+          가장 붐비는 건물 ${agg.slice().sort((a,b)=>b.r-a.r)[0].b.n}
+          ${Math.round(agg.slice().sort((a,b)=>b.r-a.r)[0].r*100)}%
+        </p>
+      </div>
+      <div class="cmp cmp--new">
+        <p class="cmp__t">층 단위로 내리면 — 제안</p>
+        <p class="cmp__v">
+          <b>HIGH ${fLv.high}</b> · MEDIUM ${fLv.mid} · LOW ${fLv.low} <small>(층 51개)</small><br>
+          ${worstF.n ? `${worstF.f.id} ${Math.round(worstF.r*100)}%` : "수업 없음"}
+          ${overStairs ? ` · 계단 ${overStairs}개 구간 초과` : ""}
+        </p>
+      </div>
+      ${(bLv.high === 0 && (fLv.high > 0 || overStairs > 0)) ? `
+      <p class="verdict">
+        지금 이 순간 <b>건물 단위로는 11개 건물 전부 LOW</b>입니다.
+        같은 데이터를 층으로 내리면
+        ${fLv.high ? `<b>HIGH ${fLv.high}개 층</b>` : ""}${fLv.high && overStairs ? "과 " : ""}${overStairs ? `<b>정원 초과 계단 ${overStairs}개 구간</b>` : ""}이 드러납니다.
+        건물 전체 정원으로 나누는 한 국소 포화는 평균에 묻힙니다.
+      </p>` : ""}
+    </div>`}`;
+
+  $("view").onclick = e => {
+    const g = e.target.closest("[data-b]");
+    if (g){ mode = "floor"; focus = +g.dataset.b; render(); }
+  };
+}
+
+const lab = f => f.startsWith("B") ? "지하" + f.slice(1) + "층" : f + "층";
+const shortLab = f => f.startsWith("B") ? "B" + f.slice(1) : f + "F";
+
+/* 건물 그리드 */
+function renderGrid(occ, stair){
+  $("canvasHead").innerHTML =
+    `<span class="canvas__title">캠퍼스 전체</span>
+     <span class="canvas__hint">건물을 선택하면 층별 상세와 계단 부하를 봅니다</span>`;
+
+  $("view").innerHTML = `<div class="grid">` + D.buildings.map((b,bi) => {
+    const now = b.fl.reduce((a,i) => a + occ[i], 0);
+    const st = D.stairs.map((s,i) => D.floors[s.a].b === b.n ? stair[i]/s.cap : 0);
+    const worst = Math.max(0, ...st);
+    return `<button class="bcard" data-b="${bi}">
+      <div class="bcard__head">
+        <span class="bcard__name">${b.n}</span>
+        <span class="bcard__stat">${fmt(now)}/${fmt(b.cap)}</span>
+      </div>
+      <div class="bcard__stack">
+        ${[...b.fl].reverse().map(i => {
+          const f = D.floors[i], r = ratio(occ[i], f.cap);
+          return `<div class="fl ${f.f==='1'?'fl--g':''}">
+            <span class="fl__n">${shortLab(f.f)}</span>
+            <span class="fl__bar"><i class="fl__fill ${occ[i]? 'lv-'+level(r):'lv-zero'}"
+              style="width:${occ[i]? Math.max(2, r*100):100}%"></i></span>
+            <span class="fl__v">${occ[i]}/${f.cap}</span>
+          </div>`;
+        }).join("")}
+      </div>
+      <div class="bcard__stairs">
+        <i class="pip" style="background:var(--${worst?level(worst):'rule'})"></i>
+        계단 최대 ${Math.round(worst*100)}%
+      </div>
+    </button>`;
+  }).join("") + `</div>`;
+
+  $("view").onclick = e => {
+    const b = e.target.closest("[data-b]");
+    if (b){ focus = +b.dataset.b; render(); }
+  };
+}
+
+/* 층 상세 */
+function renderDetail(occ, stair){
+  const b = D.buildings[focus];
+  const now = b.fl.reduce((a,i) => a + occ[i], 0);
+
+  $("canvasHead").innerHTML =
+    `<button class="backlink" id="bBack">← 캠퍼스 전체</button>
+     <span class="canvas__title">${b.n}</span>
+     <span class="canvas__hint">${b.fl.length}개 층 · 정원 ${fmt(b.cap)} · 현재 ${fmt(now)}명</span>`;
+  $("bBack").onclick = () => { focus = null; render(); };
+
+  const rows = [];
+  const order = [...b.fl].reverse();
+  order.forEach((i, k) => {
+    const f = D.floors[i], r = ratio(occ[i], f.cap);
+    rows.push(`<div class="drow ${f.f==='1'?'drow--g':''}">
+      <span class="drow__n">${shortLab(f.f)}</span>
+      <span class="drow__bar">
+        <i class="drow__fill ${occ[i]? 'lv-'+level(r):'lv-zero'}"
+           style="width:${occ[i]? Math.max(1.5, r*100):100}%; opacity:${occ[i]?1:.35}"></i>
+        <span class="drow__txt">${occ[i] ? fmt(occ[i]) + "명 · " + Math.round(r*100) + "%" : "수업 없음"}</span>
+      </span>
+      <span class="drow__meta">정원 ${fmt(f.cap)}<br>강의실 ${f.rooms}</span>
+    </div>`);
+
+    const next = order[k+1];
+    if (next !== undefined){
+      const si = D.stairs.findIndex(s => (s.a === next && s.b === i) || (s.a === i && s.b === next));
+      if (si >= 0){
+        const n = stair[si], r2 = ratio(n, D.stairs[si].cap);
+        rows.push(`<div class="stairrow">
+          <span class="stairrow__ico">계단</span>
+          <span class="stairgauge"><i class="stairgauge__fill ${n? 'lv-'+level(r2):'lv-zero'}"
+            style="width:${n? Math.max(2, Math.min(100, r2*100)):0}%"></i></span>
+          <span class="stairrow__v">${n}/${D.stairs[si].cap}</span>
+        </div>`);
+      }
+    }
+  });
+
+  $("view").innerHTML = `<div class="detail"><div class="dstack">${rows.join("")}</div></div>`;
+}
+
+setPlay(false);
+render();
+</script>
+</body>
+</html>
