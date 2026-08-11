@@ -127,7 +127,7 @@ python tools/build_mockup.py    # data/generated → docs/mockup.html (화면 �
 | 거리 축척 (픽셀 → 미터) | 배치·보행로는 확보. 축척이 없어 `WALK` 간선을 못 만든다. **그래서 층 그래프는 건물별 11개 조각으로 분리되어 있고 건물 간 경로 탐색은 빈 경로를 돌려준다** | #8 |
 | 계단 용량의 정의 | `links.csv`의 40은 '동시 점유' 기준. 통과량 기준으로 볼지 결정 필요 | #9 |
 | 생활관·정류장을 출발 노드로 | 등교가 하루 최대 이동인데 출발지가 임시값이다 | #14 |
-| 본관 계단 수 | **본관 외 10개 건물은 실제로 계단 1개라 현재 모델이 정확하다.** 본관만 여러 개인데 미반영 | #9 |
+| 엘리베이터 | 수직 이동이 계단뿐. **2차 구현** | #9 |
 
 작업은 **커밋을 잘게 나눈다.** 한 번에 전부 바꾸지 말 것.
 
@@ -143,7 +143,7 @@ python tools/build_mockup.py    # data/generated → docs/mockup.html (화면 �
 | 틱 간격 (5분) | `CampusFlowFrame.STEP_MINUTES` |
 | 타이머 주기 (1초) | `CampusFlowFrame`의 `Timer` 생성자 |
 | 지도 색상 · 크기 | `CampusMapPanel` 상수, `toColor()` |
-| 계단 거리·용량 | `tools/extract.py`의 `STAIR_DISTANCE` / `STAIR_CAPACITY` |
+| 계단 거리·용량·개수 | `tools/extract.py`의 `STAIR_DISTANCE` / `STAIR_CAPACITY` / `STAIRS_PER_BUILDING` |
 
 설정 외부화는 아직 안 되어 있다 (`docs/ARCHITECTURE.md §6` 3단계).
 
@@ -152,6 +152,8 @@ python tools/build_mockup.py    # data/generated → docs/mockup.html (화면 �
 **건물 간 경로는 아직 없다.** `RouteFinder.findRoute()`가 서로 다른 건물 사이에서 빈 리스트를 돌려주는 것은 정상이다. 예외로 처리하지 말 것.
 
 **이동 수치는 하한값이다.** 학생의 하루 출발 지점이 대용값이라 **등교 이동의 절반이 발생하지 않는다** (학생·요일 조합의 51.3%가 그날 첫 수업이 `startFloor`와 같은 층). 이동 관련 수치를 다룰 때 이걸 완전한 값으로 착각하지 말 것. 이슈 #14.
+
+**계단 수는 실측 반영되어 있다.** 선문대는 본관만 계단 2개이고 나머지 10개 건물은 하나다. `tools/extract.py`의 `STAIRS_PER_BUILDING` 참고. 간선을 늘리지 않고 용량에 곱하는 방식이다.
 
 **엘리베이터는 2차 구현이다.** 1차 개발 범위에 넣지 말 것.
 
