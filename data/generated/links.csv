@@ -1,4 +1,8 @@
 type,from,to,distance,capacity
+STAIR,인문-B1F,인문-1F,4,40
+STAIR,인문-1F,인문-2F,4,40
+STAIR,인문-2F,인문-3F,4,40
+STAIR,인문-3F,인문-4F,4,40
 STAIR,본관-B1F,본관-1F,4,40
 STAIR,본관-1F,본관-2F,4,40
 STAIR,본관-2F,본관-3F,4,40
@@ -8,10 +12,6 @@ STAIR,본관-5F,본관-6F,4,40
 STAIR,본관-6F,본관-7F,4,40
 STAIR,본관-7F,본관-8F,4,40
 STAIR,본관-8F,본관-9F,4,40
-STAIR,인문-B1F,인문-1F,4,40
-STAIR,인문-1F,인문-2F,4,40
-STAIR,인문-2F,인문-3F,4,40
-STAIR,인문-3F,인문-4F,4,40
 STAIR,공학-1F,공학-2F,4,40
 STAIR,공학-2F,공학-3F,4,40
 STAIR,공학-3F,공학-4F,4,40

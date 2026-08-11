@@ -50,6 +50,13 @@ STAIR_CAPACITY = "40"       # 계단 동시 통행 인원
 # 강의실이 아닌 값 — 이동 대상에서 제외한다.
 NON_ROOM_MARKERS = ("원격", "강의실없음", "미정")
 
+# 정규 강의가 아닌 과목. 정원 산출에서 제외한다.
+#
+# '상담지도(교수-학생상담)'는 지도교수 상담 배정이라 학생 이동이 발생하지 않는데,
+# 제한인원이 '없음'이라 실 수강인원(상담 명부)으로 폴백되어 층 정원을 오염시켰다.
+# 본관 7·8·9층과 스포 3층은 이 과목만 배정되어 정원 1,658명분이 근거 없이 잡혀 있었다.
+NON_LECTURE_SUBJECTS = ("상담지도",)
+
 ROOM_PATTERN = re.compile(r"^(.+?)\s+([0-9A-Za-z]+)$")
 DAY_BLOCK_PATTERN = re.compile(r"^([월화수목금토일])\s*([0-9]+(?:\s*[,\-]\s*[0-9]+)*)")
 DAY_ORDER = {"월": 1, "화": 2, "수": 3, "목": 4, "금": 5, "토": 6, "일": 7}
@@ -97,6 +104,12 @@ def parse_floor(number):
         digits = re.match(r"[Bb]([0-9])", number)
         return "B" + digits.group(1) if digits else None
     return number[0] if number[0].isdigit() else None
+
+
+def is_non_lecture(subject):
+    """정규 강의가 아닌 과목인가."""
+    text = str(subject or "")
+    return any(marker in text for marker in NON_LECTURE_SUBJECTS)
 
 
 def split_rooms(text):
@@ -197,9 +210,21 @@ def load_room_capacity():
         if total is not None:
             enrolled[key] = total
 
-    capacity = defaultdict(int)      # (건물, 호수) -> 정원
+    capacity = defaultdict(int)          # (건물, 호수) -> 정원
+    seen_floors = set()                  # (건물, 층) — 정원 0이어도 층은 존재한다
     courses = read_records(TIMETABLE_XLSX)
     for course in courses:
+        rooms = split_rooms(course.get("강의실"))
+        if not rooms:
+            stats.bump("강의실 없음/원격")
+            continue
+        for building, _number, floor in rooms:
+            seen_floors.add((building, floor))
+
+        if is_non_lecture(course.get("교과목명")):
+            stats.bump("비강의 과목(상담지도) 정원 제외")
+            continue
+
         key = (str(course["교과목번호"]).strip(), str(course["분반"]).strip())
         seats = to_int(course.get("제한인원"))
         if seats is None:
@@ -208,17 +233,13 @@ def load_room_capacity():
                        else "정원 산출 불가 (0 처리)")
             seats = seats or 0
 
-        rooms = split_rooms(course.get("강의실"))
-        if not rooms:
-            stats.bump("강의실 없음/원격")
-            continue
         for building, number, _floor in rooms:
             key2 = (building, number)
             capacity[key2] = max(capacity[key2], seats)
 
     print(f"  실 강의 {len(courses):,}건 / 수강인원 {len(enrolled):,}건 → 강의실 {len(capacity):,}개")
     stats.report("강의실 정원 산출")
-    return capacity
+    return capacity, seen_floors
 
 
 # ---------------------------------------------------------------- 산출물 작성
@@ -232,9 +253,15 @@ def write_csv(name, header, rows):
     print(f"  {os.path.relpath(path, ROOT)}  {len(rows):,}행")
 
 
-def build_campus(room_capacity):
-    """강의실 목록 → 건물 / 층 / 계단 간선."""
+def build_campus(room_capacity, seen_floors):
+    """강의실 목록 → 건물 / 층 / 계단 간선.
+
+    강의가 없어 정원이 0인 층도 노드로 남긴다. 물리적으로 존재하는 층이고,
+    빼버리면 그 위아래 층을 잇는 계단이 끊기거나 실제로 없는 직결 계단이 생긴다.
+    """
     floors = defaultdict(lambda: {"capacity": 0, "rooms": 0})
+    for key in seen_floors:
+        floors[key]
     for (building, number), seats in room_capacity.items():
         floor = parse_floor(number)
         entry = floors[(building, floor)]
@@ -337,6 +364,11 @@ def build_students_and_timetable(periods):
 # ---------------------------------------------------------------- 진입점
 
 def main():
+    # 콘솔 기본 인코딩(cp949)으로는 한글·기호 출력이 깨지거나 예외가 난다.
+    try:
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    except AttributeError:
+        pass
     os.makedirs(OUT, exist_ok=True)
 
     print("교시 매핑 읽는 중...")
@@ -344,10 +376,10 @@ def main():
     print(f"  {len(periods)}교시 정의됨 ({min(periods)}~{max(periods)}교시)")
 
     print("\n실 강의 데이터에서 강의실 정원 산출 중...")
-    room_capacity = load_room_capacity()
+    room_capacity, seen_floors = load_room_capacity()
 
     print("\n건물 / 층 / 계단 구성 중...")
-    buildings, floors, rooms, links = build_campus(room_capacity)
+    buildings, floors, rooms, links = build_campus(room_capacity, seen_floors)
     print(f"  건물 {len(buildings)}개 / 층 노드 {len(floors)}개 / 계단 간선 {len(links)}개")
 
     print("\n합성 학생 시간표 추출 중...")
