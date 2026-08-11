@@ -56,7 +56,12 @@ src/campusflow/
 ├─ algorithm/       RouteFinder — 거리 가중 Dijkstra + 출발지별 경로 캐시
 ├─ simulation/      SimulationEngine  Occupancy  SimulationSnapshot  CongestionAnalyzer
 ├─ io/              DataLoader (CSV 읽기), ReportGenerator (CSV 쓰기)
-└─ gui/             CampusFlowFrame (컨트롤·로그), CampusMapPanel (층 스택 렌더링)
+└─ gui/             Theme (색·서체)
+    CampusFlowFrame   창 셸 — 뷰 전환, 요일 탭, 재생 컨트롤
+    TimelinePanel     1분 단위 스크러버 (면적=수업+대기, 선=이동)
+    CampusMapPanel    건물 뷰 — 캠퍼스 지도, 이동 곡선
+    FloorStackPanel   층 뷰 — 건물 그리드 / 층 상세
+    StatsPanel        우측 요약
 ```
 
 의존 방향은 `gui → simulation → algorithm → model`, `io → model` **단방향**이다. 이 방향을 역행하는 import를 넣지 말 것.
@@ -102,10 +107,12 @@ src/campusflow/
 
 ### 캠퍼스 배치
 
-건물 위치와 보행로는 **선문대 장애학생 안전보행지도**에서 읽었다 (`docs/ARCHITECTURE.md §5.5`). 좌표는 지도 이미지 픽셀 기준이고 **미터 환산 축척은 미확정**이다.
+건물 위치와 보행로는 **선문대 장애학생 안전보행지도**에서 읽어 `data/campus_places.csv` / `data/campus_walks.csv` 에 넣었다. **손으로 관리하는 파일이며 산출물이 아니다.** 좌표는 지도 이미지 픽셀 기준이고 **미터 환산 축척은 미확정**이다.
+
+Swing(`CampusMapPanel`)과 목업이 **같은 파일을 읽는다.** 어느 한쪽에 좌표를 하드코딩하지 말 것 — 배치가 갈라진다.
 
 - 데이터의 건물명 ↔ 지도상 명칭이 다르다: `본관`=대학본관, `학군`=학군단(ROTC), `야외`=운동장(서), `산학`=산학협력관(지도의 `글로컬산학협력관`이 **아님**).
-- 생활관·편의시설·셔틀 정류장·교문은 **아직 그래프 노드가 아니다.** 목업에 좌표만 들어가 있다.
+- 생활관·편의시설·셔틀 정류장·교문은 좌표만 있고 **아직 그래프 노드가 아니다.** 화면에는 그려지지만 클릭할 수 없다 (이슈 #14).
 
 ### 도구
 
@@ -147,7 +154,8 @@ python tools/build_spec.py      # data/generated → docs/design-spec.html (설�
 | 수업 후 머무는 시간 (5분) | `SimulationEngine.LINGER_MINUTES` |
 | 틱 간격 (5분) | `CampusFlowFrame.STEP_MINUTES` |
 | 타이머 주기 (1초) | `CampusFlowFrame`의 `Timer` 생성자 |
-| 지도 색상 · 크기 | `CampusMapPanel` 상수, `toColor()` |
+| 화면 색·서체 | `gui/Theme` — 값이 `docs/mockup.html` 과 같아야 한다 |
+| 재생 배속 | `CampusFlowFrame.SPEEDS` |
 | 계단 거리·용량·개수 | `tools/extract.py`의 `STAIR_DISTANCE` / `STAIR_CAPACITY` / `STAIRS_PER_BUILDING` |
 
 설정 외부화는 아직 안 되어 있다 (`docs/ARCHITECTURE.md §6` 3단계).
@@ -167,6 +175,8 @@ python tools/build_spec.py      # data/generated → docs/design-spec.html (설�
 **엘리베이터는 2차 구현이다.** 1차 개발 범위에 넣지 말 것.
 
 **시뮬레이션에 난수를 넣지 말 것.** 출발 시각 분산은 학번 해시에서 결정적으로 뽑는다. 난수를 쓰면 순수성이 깨져 되감기와 임의 시점 조회가 무너진다.
+
+**하루 추이 계산은 배경 스레드에서.** 810분을 1분 단위로 훑으면 2초 가까이 걸린다. `CampusFlowFrame`이 `SwingWorker`로 계산하고 요일별로 캐시한다. EDT에서 직접 돌리지 말 것.
 
 **Swing은 EDT에서만.** `Main`이 `SwingUtilities.invokeLater()`로 시작한다. 백그라운드 작업을 추가한다면 UI 갱신은 EDT로 되돌릴 것.
 

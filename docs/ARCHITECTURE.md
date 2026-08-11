@@ -68,8 +68,12 @@
 | | `CongestionAnalyzer` | 인원 ÷ 정원 → 레벨 변환, 병목 추출 |
 | `io` | `DataLoader` | `data/generated`의 CSV 6종 → `CampusData` |
 | | `ReportGenerator` | 시점 혼잡도를 `reports/result_*.csv`로 저장 (CSV 이스케이프 포함) |
-| `gui` | `CampusFlowFrame` | 컨트롤 버튼, 상태 라벨, 로그 패널, 1초 `Timer` |
-| | `CampusMapPanel` | 건물별 층 스택 렌더링 (층 점유율 + 계단 통행량) |
+| `gui` | `CampusFlowFrame` | 창 셸 — 뷰 전환, 요일 탭, 재생 컨트롤 |
+| | `TimelinePanel` | 1분 단위 스크러버. 면적은 수업+대기, 선은 이동 |
+| | `CampusMapPanel` | 건물 뷰 — 캠퍼스 지도, 건물 간 이동 곡선 |
+| | `FloorStackPanel` | 층 뷰 — 건물 그리드와 층 상세 |
+| | `StatsPanel` | 우측 요약 |
+| | `Theme` | 색과 서체. 값은 목업과 같다 |
 
 ---
 
@@ -488,7 +492,7 @@ SIM26-01-1-0001,월,09:00,10:50,인문-3F,343,고고학의 이해
 | 3 | `model`에 `Floor` 도입, `Campus`를 층 그래프로 전환 | 완료 |
 | 4 | `DataLoader` 신규 스키마 대응, 전수(8,096명) 로딩 | 완료 |
 | 5 | 성능 — 경로 캐싱, `TimeTable` 벌크 로드 | 완료 |
-| 6 | GUI — 건물 뷰 / 층 뷰 전환 (`docs/mockup.html` 이식) | 남음 |
+| 6 | GUI — 건물 뷰 / 층 뷰 전환 (`docs/mockup.html` 이식) | 완료 |
 
 3~5단계를 한 번에 처리했다. 모델을 다시 쓰는 김에 가변 상태 제거(§6 1단계)도 같이 했다 — 나중에 하면 같은 코드를 두 번 갈아엎게 된다.
 

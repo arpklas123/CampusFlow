@@ -59,17 +59,33 @@ IDE(Eclipse, IntelliJ)에서 `campusflow.Main`을 실행할 때는 **실행 구�
 
 ## 사용법
 
+### 두 개의 뷰
+
+| 뷰 | 내용 |
+|---|---|
+| **건물 뷰** | 캠퍼스 지도. 건물 원의 색이 혼잡도, 크기가 정원. 건물 사이 곡선은 그 순간 이동 중인 인원, 건물 위 옅은 원(`↕n`)은 그 건물 안에서 층을 옮기는 인원. 건물을 클릭하면 층 뷰로 넘어간다 |
+| **층 뷰** | 건물별 층 스택. 굵은 막대가 층 점유율, 그 사이 가는 막대가 계단 통행량. 건물을 고르면 그 건물만 크게 본다 |
+
+수업과 이동을 별도 화면으로 나누지 않는다. 같은 순간에 어떤 학생은 강의실에 있고 어떤 학생은 계단에 있다.
+
+### 타임라인
+
+1분 단위 스크러버다. 클릭하거나 드래그해서 아무 시각으로나 갈 수 있다.
+
+- **면적** — 캠퍼스 내 인원 (수업 + 대기)
+- **선** — 이동 인원. 쉬는시간마다 솟는다
+
+### 컨트롤
+
 | 버튼 | 동작 |
 |---|---|
-| 시작 | 1초마다 자동으로 10분씩 진행 |
-| 일시정지 | 자동 진행 중지 |
-| 다음 시간(+10분) | 한 틱 수동 진행 |
+| 요일 탭 | 월~토 직접 선택 |
+| ◀ / ▶ | 1분씩 이동 |
+| 재생 · 배속 | 1× / 4× / 12× |
 | 결과 저장 | 현재 시점 혼잡도를 `reports/result_{요일}_{HH-mm}.csv`로 저장 |
 
-월~토를 순환하며, 하루 범위는 데이터에서 계산한다 (현재 **08:50~22:20**, 야간 수업 포함).
-
-화면 중앙에는 건물별 층 스택이 뜬다. 층 막대는 점유율, 층 사이 가는 막대는 계단 통행량이다.
-우측에는 수업/이동 인원, 층 혼잡도 집계, 병목 구간, 이동 로그가 표시된다.
+하루 범위는 데이터에서 계산한다 (현재 **08:50~22:20**, 야간 수업 포함).
+우측 패널에는 캠퍼스 내 인원, 수업·대기·이동 인원, 층 혼잡도 집계, 계단 통행, 혼잡 상위 층이 표시된다.
 
 ## 검증
 
@@ -261,10 +277,13 @@ CampusFlow/
 │  ├─ algorithm/             RouteFinder (Dijkstra + 경로 캐시)
 │  ├─ simulation/            SimulationEngine Occupancy SimulationSnapshot CongestionAnalyzer
 │  ├─ io/                    DataLoader (CSV 읽기), ReportGenerator (CSV 쓰기)
-│  └─ gui/                   CampusFlowFrame, CampusMapPanel (층 스택)
+│  └─ gui/                   CampusFlowFrame TimelinePanel
+│                             CampusMapPanel FloorStackPanel StatsPanel Theme
 ├─ data/
 │  ├─ generated/             런타임 입력 CSV 6종 (tools/extract.py 산출물)
 │  ├─ periods.csv            교시 매핑 (수기 관리)
+│  ├─ campus_places.csv      캠퍼스 배치 (수기 관리)
+│  ├─ campus_walks.csv       보행로 (수기 관리)
 │  └─ *.xlsx                 원본 데이터셋
 ├─ tools/                    xlsx → CSV 추출, 목업 생성
 ├─ docs/ARCHITECTURE.md      아키텍처 설계 문서
