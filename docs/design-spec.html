@@ -353,10 +353,16 @@ io ─────────────────────────�
         <thead><tr><th>학생 상태</th><th>계상 위치</th></tr></thead>
         <tbody>
           <tr><td>수업 중</td><td>강의가 열리는 <strong>층</strong></td></tr>
-          <tr><td>이동 중</td><td>경로상 <strong>간선</strong>. 지나가는 층에는 세지 않는다</td></tr>
-          <tr><td>그 외</td><td>어디에도 세지 않는다 (캠퍼스에 없거나 대기 중)</td></tr>
+          <tr><td>출발 전</td><td>직전 수업이 열렸던 <strong>층</strong> — 끝나자마자 사라지지 않는다</td></tr>
+          <tr><td>이동 중</td><td>그 순간 지나고 있는 <strong>간선 하나</strong></td></tr>
+          <tr><td>도착 후</td><td>다음 수업이 열릴 <strong>층</strong> — 시작 전까지 기다린다</td></tr>
+          <tr><td>그 외</td><td>세지 않는다 (등교 전 · 하루 끝 · 공강 중)</td></tr>
         </tbody>
-        <caption>이동 시작 시점은 직전 수업 종료와 다음 수업 10분 전 중 늦은 쪽이다.</caption>
+        <caption>
+          앞의 넷이 이어져 있어야 층 인원이 끊기지 않는다. 수업 중일 때만 세면
+          쉬는시간마다 층이 텅 비었다가 정각에 갑자기 차오른다.
+          공강이 길면 수업 후 5분쯤 머물다 자리를 뜬다.
+        </caption>
       </table>
     </div>
   </section>
@@ -499,19 +505,26 @@ io ─────────────────────────�
 
     <p>
       <strong><a href="mockup.html">mockup.html</a></strong>이 구현 목표 화면이다.
-      실 데이터로 동작하는 프로토타입이며 브라우저로 바로 열어볼 수 있다.
+      <strong>수치는 시뮬레이션 엔진이 직접 계산한 값</strong>이며, 목업은 그리기만 한다.
+      목업이 자체 모델로 따로 계산하면 구현과 어긋난다.
     </p>
 
-    <h3>6.1 두 개의 전환축</h3>
+    <h3>6.1 하나의 타임라인</h3>
+    <p>
+      수업과 이동을 별도 모드로 나누지 않는다. 같은 순간에 어떤 학생은 강의실에 있고
+      어떤 학생은 계단에 있다 — 두 상태가 번갈아 오는 것이 아니라 공존한다.
+      타임라인은 1분 단위로 흐르고 둘을 함께 보여준다.
+    </p>
     <div class="tablewrap">
       <table>
-        <thead><tr><th>축</th><th>상태</th><th>목적</th></tr></thead>
+        <thead><tr><th>표현</th><th>의미</th></tr></thead>
         <tbody>
-          <tr><td>집계 단위</td><td>건물 뷰 / 층 뷰</td><td>같은 시점을 두 granularity로 비교</td></tr>
-          <tr><td>시점 성격</td><td>수업 중 / 쉬는시간 이동</td><td>점유와 이동을 분리해서 본다</td></tr>
+          <tr><td>면적</td><td>캠퍼스 내 인원 (수업 + 대기)</td></tr>
+          <tr><td>선</td><td>이동 인원 — 쉬는시간마다 솟는다</td></tr>
         </tbody>
       </table>
     </div>
+    <p>전환축은 <strong>집계 단위 하나뿐</strong>이다 — 건물 뷰와 층 뷰로 같은 시점을 비교한다.</p>
 
     <h3>6.2 구성</h3>
     <div class="tablewrap">

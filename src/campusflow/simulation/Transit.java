@@ -13,13 +13,15 @@ import java.util.List;
  * 지금은 실제로 그 간선 위에 있는 순간에만 계상한다.
  */
 public class Transit {
+    private final Floor origin;
     private final List<Link> links;
     private final double[] cumulative;      // 각 간선 끝까지의 누적 거리(m)
     private final double totalDistance;
     private final double departure;         // 출발 시각(분)
     private final double duration;          // 총 소요 시간(분)
 
-    public Transit(List<Link> links, double departure, double speedMetersPerSecond) {
+    public Transit(Floor origin, List<Link> links, double departure, double speedMetersPerSecond) {
+        this.origin = origin;
         this.links = links;
         this.cumulative = new double[links.size()];
         double sum = 0.0;
@@ -31,6 +33,10 @@ public class Transit {
         this.departure = departure;
         double metersPerMinute = Math.max(0.1, speedMetersPerSecond) * 60.0;
         this.duration = sum / metersPerMinute;
+    }
+
+    public Floor getOrigin() {
+        return origin;
     }
 
     public double getDeparture() {
@@ -75,16 +81,14 @@ public class Transit {
         return links.get(links.size() - 1);
     }
 
-    /** 도착 층. 경로가 비어 있으면 null. */
+    /** 도착 층. 출발 층에서 경로를 따라 끝까지 간 지점이다. */
     public Floor getDestination() {
-        if (links.isEmpty()) return null;
-        Link last = links.get(links.size() - 1);
-        Link previous = links.size() > 1 ? links.get(links.size() - 2) : null;
-        if (previous == null) {
-            return last.getTo();
+        Floor at = origin;
+        for (Link link : links) {
+            Floor next = link.getOther(at);
+            if (next == null) return at;
+            at = next;
         }
-        // 마지막 간선에서 직전 간선과 공유하지 않는 쪽이 도착지다.
-        Floor shared = previous.getOther(last.getFrom()) != null ? last.getFrom() : last.getTo();
-        return last.getOther(shared);
+        return at;
     }
 }

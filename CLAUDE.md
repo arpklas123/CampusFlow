@@ -111,8 +111,12 @@ src/campusflow/
 
 ```bash
 python tools/extract.py         # xlsx 3종 → data/generated/ CSV 6종
-python tools/build_mockup.py    # data/generated → docs/mockup.html (화면 설계 목업)
+java -cp out campusflow.Export  # 엔진 → build/simdata.json (1분 단위 전체)
+python tools/build_mockup.py    # simdata.json → docs/mockup.html (화면 설계 목업)
+python tools/build_spec.py      # data/generated → docs/design-spec.html (설계서)
 ```
+
+**목업은 수치를 계산하지 않는다.** `campusflow.Export`가 엔진으로 뽑은 값을 끼워넣기만 한다. 목업에 자체 계산 로직을 넣지 말 것 — 그렇게 했다가 엔진과 수치가 어긋난 적이 있다.
 
 `docs/mockup.html`은 **구현 목표 화면**이다. GUI 작업 전에 반드시 브라우저로 열어볼 것. 직접 편집하지 말고 `tools/mockup_template.html`을 고친 뒤 재생성한다.
 
@@ -140,12 +144,17 @@ python tools/build_mockup.py    # data/generated → docs/mockup.html (화면 �
 | 혼잡도 임계값 (0.50 / 0.80) | `CongestionAnalyzer` |
 | 이동 시작 가능 시점 (수업 10분 전) | `SimulationEngine.MOVE_WINDOW_MINUTES` |
 | 출발 분산 폭 (3분) | `SimulationEngine.DEPARTURE_SPREAD_MINUTES` |
+| 수업 후 머무는 시간 (5분) | `SimulationEngine.LINGER_MINUTES` |
 | 틱 간격 (5분) | `CampusFlowFrame.STEP_MINUTES` |
 | 타이머 주기 (1초) | `CampusFlowFrame`의 `Timer` 생성자 |
 | 지도 색상 · 크기 | `CampusMapPanel` 상수, `toColor()` |
 | 계단 거리·용량·개수 | `tools/extract.py`의 `STAIR_DISTANCE` / `STAIR_CAPACITY` / `STAIRS_PER_BUILDING` |
 
 설정 외부화는 아직 안 되어 있다 (`docs/ARCHITECTURE.md §6` 3단계).
+
+**인원 배치는 다섯 갈래다.** 수업 중(강의 층) / 출발 전(직전 강의 층) / 이동 중(간선) / 도착 후 대기(다음 강의 층) / 그 외(미계상). 앞의 넷이 이어져 있어야 층 인원이 쉬는시간에 끊기지 않는다. **수업 중일 때만 세는 식으로 되돌리지 말 것.**
+
+**층 점유율이 100%를 넘을 수 있다.** 대기 인원은 복도에 있는데 분모는 좌석 수다. 오류가 아니라 복도 혼잡 신호다. 이걸 버그로 보고 상한을 씌우지 말 것.
 
 **정원 0인 층이 있다.** 본관 7·8·9층과 스포 3층은 상담 배정만 있어 정원이 0이다. 노드로는 남아 있으니 `capacity == 0`을 정상 값으로 다룰 것 — 나누기 전에 반드시 확인한다. `CongestionAnalyzer.getRatio()`가 이미 방어한다.
 

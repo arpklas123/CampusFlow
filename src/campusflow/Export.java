@@ -1,0 +1,222 @@
+package campusflow;
+
+import campusflow.io.DataLoader;
+import campusflow.io.DataLoader.CampusData;
+import campusflow.model.Building;
+import campusflow.model.Campus;
+import campusflow.model.Days;
+import campusflow.model.Floor;
+import campusflow.model.Link;
+import campusflow.model.Schedule;
+import campusflow.simulation.Occupancy;
+import campusflow.simulation.SimulationEngine;
+import campusflow.simulation.SimulationSnapshot;
+
+import java.io.BufferedWriter;
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.io.OutputStreamWriter;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * 화면 설계 목업이 쓸 시뮬레이션 데이터를 JSON으로 내보낸다.
+ *
+ * 목업이 자체 모델로 수치를 따로 계산하면 엔진과 어긋난다. 실제로 어긋났었다.
+ * 그래서 엔진이 직접 계산한 값을 내보내고 목업은 그리기만 한다.
+ *
+ * <pre>java -cp out campusflow.Export [출력경로]</pre>
+ *
+ * 하루를 1분 단위로 훑는다. 층 인원은 교시 경계에서만 바뀌므로 값이 변할 때만 기록하고,
+ * 간선 인원은 이동이 있는 순간에만 기록한다. 덕분에 810분 × 6일을 담아도 파일이 작다.
+ */
+public class Export {
+    private static final String DEFAULT_OUTPUT = "build/simdata.json";
+
+    public static void main(String[] args) throws IOException {
+        File output = new File(args.length > 0 ? args[0] : DEFAULT_OUTPUT);
+        CampusData data = new DataLoader().load(new File(DataLoader.DEFAULT_DIRECTORY));
+        Campus campus = data.getCampus();
+        SimulationEngine engine = new SimulationEngine(campus, data.getStudents());
+
+        List<Floor> floors = campus.getFloors();
+        List<Link> links = campus.getLinks();
+        Map<Floor, Integer> floorIndex = new HashMap<Floor, Integer>();
+        for (int i = 0; i < floors.size(); i++) {
+            floorIndex.put(floors.get(i), i);
+        }
+        List<Building> buildings = campus.getBuildings();
+        Map<String, Integer> buildingIndex = new HashMap<String, Integer>();
+        for (int i = 0; i < buildings.size(); i++) {
+            buildingIndex.put(buildings.get(i).getName(), i);
+        }
+
+        StringBuilder json = new StringBuilder(1 << 20);
+        json.append("{");
+        appendFloors(json, floors, floorIndex);
+        appendBuildings(json, buildings, floorIndex);
+        appendLinks(json, links, floorIndex);
+
+        json.append(",\"dayStart\":").append(engine.getDayStartMinutes());
+        json.append(",\"dayEnd\":").append(engine.getDayEndMinutes());
+        json.append(",\"days\":[");
+        for (int i = 0; i < Days.all().size(); i++) {
+            if (i > 0) json.append(",");
+            json.append("\"").append(Days.all().get(i)).append("\"");
+        }
+        json.append("]");
+
+        appendFrames(json, engine, campus, floors, links, floorIndex, buildingIndex);
+        json.append("}");
+
+        File parent = output.getParentFile();
+        if (parent != null && !parent.exists() && !parent.mkdirs()) {
+            throw new IOException("출력 폴더를 만들 수 없습니다: " + parent.getPath());
+        }
+        BufferedWriter writer = new BufferedWriter(
+                new OutputStreamWriter(new FileOutputStream(output), StandardCharsets.UTF_8));
+        try {
+            writer.write(json.toString());
+        } finally {
+            writer.close();
+        }
+        System.out.println(output.getPath() + "  " + (json.length() / 1024) + " KB");
+    }
+
+    private static void appendFloors(StringBuilder json, List<Floor> floors,
+                                     Map<Floor, Integer> index) {
+        json.append("\"floors\":[");
+        for (int i = 0; i < floors.size(); i++) {
+            Floor floor = floors.get(i);
+            if (i > 0) json.append(",");
+            json.append("{\"id\":\"").append(floor.getId())
+                    .append("\",\"b\":\"").append(floor.getBuilding().getName())
+                    .append("\",\"f\":\"").append(floor.getLabel())
+                    .append("\",\"cap\":").append(floor.getCapacity())
+                    .append(",\"rooms\":").append(floor.getRoomCount()).append("}");
+        }
+        json.append("]");
+    }
+
+    private static void appendBuildings(StringBuilder json, List<Building> buildings,
+                                        Map<Floor, Integer> index) {
+        json.append(",\"buildings\":[");
+        for (int i = 0; i < buildings.size(); i++) {
+            Building building = buildings.get(i);
+            if (i > 0) json.append(",");
+            json.append("{\"n\":\"").append(building.getName())
+                    .append("\",\"cap\":").append(building.getCapacity()).append(",\"fl\":[");
+            List<Floor> own = building.getFloors();
+            for (int j = 0; j < own.size(); j++) {
+                if (j > 0) json.append(",");
+                json.append(index.get(own.get(j)));
+            }
+            json.append("]}");
+        }
+        json.append("]");
+    }
+
+    private static void appendLinks(StringBuilder json, List<Link> links,
+                                    Map<Floor, Integer> index) {
+        json.append(",\"links\":[");
+        for (int i = 0; i < links.size(); i++) {
+            Link link = links.get(i);
+            if (i > 0) json.append(",");
+            json.append("{\"a\":").append(index.get(link.getFrom()))
+                    .append(",\"b\":").append(index.get(link.getTo()))
+                    .append(",\"cap\":").append(link.getCapacity())
+                    .append(",\"t\":\"").append(link.getType().name()).append("\"}");
+        }
+        json.append("]");
+    }
+
+    /**
+     * 요일별 프레임. 층 인원은 바뀔 때만, 간선 인원과 이동 흐름은 있을 때만 기록한다.
+     */
+    private static void appendFrames(StringBuilder json, SimulationEngine engine, Campus campus,
+                                     List<Floor> floors, List<Link> links,
+                                     Map<Floor, Integer> floorIndex,
+                                     Map<String, Integer> buildingIndex) {
+        json.append(",\"frames\":{");
+        boolean firstDay = true;
+        for (String day : Days.all()) {
+            if (!firstDay) json.append(",");
+            firstDay = false;
+            json.append("\"").append(day).append("\":{");
+
+            StringBuilder occ = new StringBuilder();
+            StringBuilder move = new StringBuilder();
+            StringBuilder flow = new StringBuilder();
+            StringBuilder stat = new StringBuilder();
+            int[] previousFloorCounts = null;
+
+            for (int minute = engine.getDayStartMinutes(); minute <= engine.getDayEndMinutes(); minute++) {
+                SimulationSnapshot snapshot = engine.snapshotAt(day, minute);
+                Occupancy occupancy = snapshot.getOccupancy();
+
+                int[] counts = new int[floors.size()];
+                for (int i = 0; i < floors.size(); i++) {
+                    counts[i] = occupancy.getFloorCount(floors.get(i));
+                }
+                if (previousFloorCounts == null || !java.util.Arrays.equals(counts, previousFloorCounts)) {
+                    if (occ.length() > 0) occ.append(",");
+                    occ.append("\"").append(minute).append("\":[");
+                    for (int i = 0; i < counts.length; i++) {
+                        if (i > 0) occ.append(",");
+                        occ.append(counts[i]);
+                    }
+                    occ.append("]");
+                    previousFloorCounts = counts;
+                }
+
+                StringBuilder onLinks = new StringBuilder();
+                for (int i = 0; i < links.size(); i++) {
+                    int count = occupancy.getLinkCount(links.get(i));
+                    if (count > 0) {
+                        if (onLinks.length() > 0) onLinks.append(",");
+                        onLinks.append("[").append(i).append(",").append(count).append("]");
+                    }
+                }
+                if (onLinks.length() > 0) {
+                    if (move.length() > 0) move.append(",");
+                    move.append("\"").append(minute).append("\":[").append(onLinks).append("]");
+                }
+
+                StringBuilder pairs = new StringBuilder();
+                for (Map.Entry<String, Integer> entry : snapshot.getBuildingFlows().entrySet()) {
+                    String[] parts = entry.getKey().split("\\|");
+                    Integer from = buildingIndex.get(parts[0]);
+                    Integer to = buildingIndex.get(parts[1]);
+                    if (from == null || to == null) continue;
+                    if (pairs.length() > 0) pairs.append(",");
+                    pairs.append("[").append(from).append(",").append(to)
+                            .append(",").append(entry.getValue()).append("]");
+                }
+                if (pairs.length() > 0) {
+                    if (flow.length() > 0) flow.append(",");
+                    flow.append("\"").append(minute).append("\":[").append(pairs).append("]");
+                }
+
+                if (snapshot.getInClassCount() > 0 || snapshot.getMovingCount() > 0
+                        || snapshot.getWaitingCount() > 0) {
+                    if (stat.length() > 0) stat.append(",");
+                    stat.append("\"").append(minute).append("\":[")
+                            .append(snapshot.getInClassCount()).append(",")
+                            .append(snapshot.getMovingCount()).append(",")
+                            .append(snapshot.getWaitingCount()).append("]");
+                }
+            }
+
+            json.append("\"occ\":{").append(occ).append("}");
+            json.append(",\"move\":{").append(move).append("}");
+            json.append(",\"flow\":{").append(flow).append("}");
+            json.append(",\"stat\":{").append(stat).append("}");
+            json.append("}");
+        }
+        json.append("}");
+    }
+}

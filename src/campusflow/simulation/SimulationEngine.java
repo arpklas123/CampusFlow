@@ -9,7 +9,9 @@ import campusflow.model.Schedule;
 import campusflow.model.Student;
 
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 /**
  * 시뮬레이션 엔진.
@@ -22,9 +24,14 @@ import java.util.List;
  * 기억하기 위한 커서일 뿐, 계산에 영향을 주는 상태가 아니다.
  *
  * 인원 배치 규칙:
- *   수업 중        강의가 열리는 층에 계상
- *   이동 중        그 순간 실제로 지나고 있는 간선 하나에만 계상
- *   그 외          어디에도 세지 않는다 (캠퍼스에 없거나 대기 중)
+ *   수업 중        강의가 열리는 층
+ *   출발 전        직전 수업이 열렸던 층 — 끝나자마자 사라지지 않는다
+ *   이동 중        그 순간 실제로 지나고 있는 간선 하나
+ *   도착 후        다음 수업이 열릴 층 — 수업 시작 전까지 기다린다
+ *   그 외          어디에도 세지 않는다 (등교 전이거나 하루 일과가 끝난 뒤)
+ *
+ * 앞의 네 가지가 이어져 있어야 층 인원이 끊기지 않는다. 수업 중일 때만 세면
+ * 쉬는시간마다 층이 텅 비었다가 정각에 갑자기 차오른다.
  */
 public class SimulationEngine {
     /** 다음 수업 전 이동을 시작할 수 있는 가장 이른 시점(분). 쉬는시간 길이에 맞춘 값이다. */
@@ -40,6 +47,15 @@ public class SimulationEngine {
      * 근거 자료가 없는 행동 가정이다. 실측으로 교체해야 한다.
      */
     private static final double DEPARTURE_SPREAD_MINUTES = 3.0;
+
+    /**
+     * 수업이 끝난 뒤 그 층에 남아 있는 시간(분).
+     *
+     * 짐 챙기고 나오는 정도의 시간이다. 다음 수업이 바로 이어지면 그대로 이동으로 넘어가지만,
+     * 공강이 길면 이 시간이 지난 뒤 자리를 뜬다 — 도서관이나 식당으로 가지 강의실에
+     * 한 시간씩 눌러앉지는 않는다. 그 사이에는 어느 노드에도 세지 않는다.
+     */
+    private static final double LINGER_MINUTES = 5.0;
 
     /** 이동 로그는 화면 표시용이라 앞부분만 만든다. */
     private static final int MAX_MOVEMENT_LOGS = 50;
@@ -80,8 +96,10 @@ public class SimulationEngine {
     public SimulationSnapshot snapshotAt(String day, int timeMinutes) {
         Occupancy occupancy = new Occupancy();
         List<String> logs = new ArrayList<String>();
+        Map<String, Integer> flows = new LinkedHashMap<String, Integer>();
         int inClass = 0;
         int moving = 0;
+        int waiting = 0;
 
         for (Student student : students) {
             Schedule active = student.getTimeTable().findActiveAt(day, timeMinutes);
@@ -93,28 +111,91 @@ public class SimulationEngine {
 
             Schedule next = student.getTimeTable().findNextAfter(day, timeMinutes);
             if (next == null) {
+                continue;                       // 하루 일과가 끝났다 — 캠퍼스를 떠난 것으로 본다
+            }
+
+            Schedule previous = student.getTimeTable().findLastEndedBy(day, timeMinutes);
+            Floor origin = previous != null ? previous.getFloor() : student.getStartFloor();
+            if (origin == null) {
                 continue;
             }
 
-            Transit transit = planTransit(student, day, timeMinutes, next);
-            if (transit == null || !transit.isInTransitAt(timeMinutes)) {
+            double earliest = earliestDeparture(previous, next);
+            Transit transit = planTransit(student, origin, next, earliest);
+            double departure = transit != null ? transit.getDeparture() : next.getStartMinutes();
+
+            if (timeMinutes < departure && !isAtOrigin(previous, timeMinutes, earliest)) {
+                continue;                       // 등교 전이거나, 공강이라 자리를 뜬 상태
+            }
+
+            if (transit == null) {
+                occupancy.addToFloor(origin, 1);  // 이동할 필요가 없다 — 같은 층에 머문다
+                waiting++;
                 continue;
             }
 
-            moving++;
-            Link link = transit.getLinkAt(timeMinutes);
-            if (link != null) {
-                occupancy.addToLink(link, 1);
-            }
-            if (logs.size() < MAX_MOVEMENT_LOGS) {
-                logs.add(student.getName() + ": " + next.getSubject() + " → "
-                        + next.getFloor().getId()
-                        + " (" + (link != null ? link.getName() : "-") + ")");
+            if (timeMinutes < transit.getDeparture()) {
+                occupancy.addToFloor(origin, 1);  // 아직 출발 전
+                waiting++;
+            } else if (timeMinutes < transit.getArrival()) {
+                moving++;
+                Link link = transit.getLinkAt(timeMinutes);
+                if (link != null) {
+                    occupancy.addToLink(link, 1);
+                    countFlow(flows, origin, next.getFloor());
+                }
+                if (logs.size() < MAX_MOVEMENT_LOGS) {
+                    logs.add(student.getName() + ": " + next.getSubject() + " → "
+                            + next.getFloor().getId()
+                            + " (" + (link != null ? link.getName() : "-") + ")");
+                }
+            } else {
+                occupancy.addToFloor(next.getFloor(), 1);  // 도착해서 수업 시작을 기다린다
+                waiting++;
             }
         }
 
         List<Link> bottlenecks = congestionAnalyzer.findBottlenecks(campus.getLinks(), occupancy);
-        return new SimulationSnapshot(day, timeMinutes, occupancy, bottlenecks, logs, inClass, moving);
+        return new SimulationSnapshot(day, timeMinutes, occupancy, bottlenecks, logs,
+                inClass, moving, waiting, flows);
+    }
+
+    /**
+     * 이동을 시작할 수 있는 가장 이른 시각.
+     *
+     * 직전 수업 종료와 "다음 수업 시작 {@value #MOVE_WINDOW_MINUTES}분 전" 중 늦은 쪽이다.
+     * 공강이 길면 수업 직전에야 움직인다. 그날 첫 수업이면 이 시각이 곧 등교 시각이 된다.
+     */
+    private double earliestDeparture(Schedule previous, Schedule next) {
+        double earliest = next.getStartMinutes() - MOVE_WINDOW_MINUTES;
+        if (previous != null) {
+            earliest = Math.max(earliest, previous.getEndMinutes());
+        }
+        return earliest;
+    }
+
+    /**
+     * 출발 전에 아직 출발지 층에 있는가.
+     *
+     * 쉬는시간이 짧으면 수업이 끝난 그 층에 그대로 머물다 이동한다.
+     * 공강이 길면 {@value #LINGER_MINUTES}분쯤 머물다 자리를 뜨고, 다시 움직일 때가
+     * 되어서야 나타난다. 그 사이에는 어느 노드에도 세지 않는다.
+     *
+     * 그날 첫 수업이면 등교 시각 전까지는 캠퍼스에 없다.
+     */
+    private boolean isAtOrigin(Schedule previous, int timeMinutes, double earliest) {
+        if (previous == null) {
+            return timeMinutes >= earliest;
+        }
+        return timeMinutes <= previous.getEndMinutes() + LINGER_MINUTES
+                || timeMinutes >= earliest;
+    }
+
+    private void countFlow(Map<String, Integer> flows, Floor origin, Floor destination) {
+        if (origin == null || destination == null) return;
+        String key = origin.getBuilding().getName() + "|" + destination.getBuilding().getName();
+        Integer current = flows.get(key);
+        flows.put(key, (current == null ? 0 : current) + 1);
     }
 
     /** 화면 커서 기준 스냅샷. */
@@ -138,19 +219,14 @@ public class SimulationEngine {
     }
 
     /**
-     * 다음 수업으로 가는 이동 계획. 경로가 없거나 이미 도착지에 있으면 null.
+     * 다음 수업으로 가는 이동 계획. 이미 도착지 층에 있거나 경로가 없으면 null.
      *
-     * 출발 가능한 가장 이른 시점은 직전 수업 종료와 "다음 수업 시작
-     * {@value #MOVE_WINDOW_MINUTES}분 전" 중 늦은 쪽이다. 공강이 길면 수업 직전에야 움직인다.
-     *
-     * 거기서부터 {@value #DEPARTURE_SPREAD_MINUTES}분에 걸쳐 학생마다 출발이 흩어진다.
-     * 흩어지는 폭은 학번에서 결정적으로 뽑으므로 난수를 쓰지 않는다 — 순수성이 깨지면
-     * 같은 시각을 두 번 계산했을 때 결과가 달라진다.
+     * 출발 가능 시점부터 {@value #DEPARTURE_SPREAD_MINUTES}분에 걸쳐 학생마다 출발이
+     * 흩어진다. 흩어지는 폭은 학번에서 결정적으로 뽑으므로 난수를 쓰지 않는다 —
+     * 순수성이 깨지면 같은 시각을 두 번 계산했을 때 결과가 달라진다.
      */
-    private Transit planTransit(Student student, String day, int timeMinutes, Schedule next) {
-        Schedule previous = student.getTimeTable().findLastEndedBy(day, timeMinutes);
-        Floor origin = previous != null ? previous.getFloor() : student.getStartFloor();
-        if (origin == null || origin.equals(next.getFloor())) {
+    private Transit planTransit(Student student, Floor origin, Schedule next, double earliest) {
+        if (origin.equals(next.getFloor())) {
             return null;
         }
 
@@ -160,17 +236,13 @@ public class SimulationEngine {
             return null;
         }
 
-        double earliest = next.getStartMinutes() - MOVE_WINDOW_MINUTES;
-        if (previous != null) {
-            earliest = Math.max(earliest, previous.getEndMinutes());
-        }
-
-        Transit immediate = new Transit(links, earliest, student.getWalkingSpeed());
+        Transit immediate = new Transit(origin, links, earliest, student.getWalkingSpeed());
         // 수업 시작 전에 도착해야 하므로 늦출 수 있는 한계가 있다.
         double latest = next.getStartMinutes() - immediate.getDuration();
         double window = Math.min(DEPARTURE_SPREAD_MINUTES, Math.max(0.0, latest - earliest));
 
-        return new Transit(links, earliest + window * offsetOf(student), student.getWalkingSpeed());
+        return new Transit(origin, links, earliest + window * offsetOf(student),
+                student.getWalkingSpeed());
     }
 
     /**

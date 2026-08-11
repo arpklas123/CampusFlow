@@ -5,7 +5,9 @@ import campusflow.model.Schedule;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 /**
  * 한 시점의 계산 결과. 만들어진 뒤에는 바뀌지 않는다.
@@ -21,10 +23,13 @@ public class SimulationSnapshot {
     private final List<String> movementLogs;
     private final int inClassCount;
     private final int movingCount;
+    private final int waitingCount;
+    private final Map<String, Integer> buildingFlows;
 
     public SimulationSnapshot(String day, int timeMinutes, Occupancy occupancy,
                               List<Link> bottlenecks, List<String> movementLogs,
-                              int inClassCount, int movingCount) {
+                              int inClassCount, int movingCount, int waitingCount,
+                              Map<String, Integer> buildingFlows) {
         this.day = day;
         this.timeMinutes = timeMinutes;
         this.occupancy = occupancy;
@@ -32,6 +37,9 @@ public class SimulationSnapshot {
         this.movementLogs = Collections.unmodifiableList(new ArrayList<String>(movementLogs));
         this.inClassCount = inClassCount;
         this.movingCount = movingCount;
+        this.waitingCount = waitingCount;
+        this.buildingFlows = Collections.unmodifiableMap(
+                new LinkedHashMap<String, Integer>(buildingFlows));
     }
 
     public String getDay() {
@@ -62,6 +70,26 @@ public class SimulationSnapshot {
     /** 이동 중인 인원. */
     public int getMovingCount() {
         return movingCount;
+    }
+
+    /**
+     * 수업 전후로 층에 머무는 인원.
+     *
+     * 직전 수업이 끝났지만 아직 출발하지 않았거나, 도착해서 다음 수업을 기다리는 상태다.
+     * 이 인원까지 세어야 층 인원이 쉬는시간에 끊기지 않는다.
+     */
+    public int getWaitingCount() {
+        return waitingCount;
+    }
+
+    /**
+     * 이 시점에 이동 중인 인원의 출발지 → 목적지 집계.
+     *
+     * 키는 {@code "출발건물|도착건물"} 이며, 건물 안에서만 움직이는 경우 둘이 같다.
+     * 지도에 이동 흐름을 그릴 때 쓴다.
+     */
+    public Map<String, Integer> getBuildingFlows() {
+        return buildingFlows;
     }
 
     public String getTimeText() {
