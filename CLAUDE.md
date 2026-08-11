@@ -127,7 +127,7 @@ python tools/build_mockup.py    # data/generated → docs/mockup.html (화면 �
 | 거리 축척 (픽셀 → 미터) | 배치·보행로는 확보. 축척이 없어 `WALK` 간선을 못 만든다. **그래서 층 그래프는 건물별 11개 조각으로 분리되어 있고 건물 간 경로 탐색은 빈 경로를 돌려준다** | #8 |
 | 계단 용량의 정의 | `links.csv`의 40은 '동시 점유' 기준. 통과량 기준으로 볼지 결정 필요 | #9 |
 | 생활관·정류장을 출발 노드로 | 등교가 하루 최대 이동인데 출발지가 임시값이다 | #14 |
-| 이동 시간 분산 | 이동이 쉬는시간 전체가 아니라 한 틱에 몰린다 | #11 |
+| 계단 수 · 엘리베이터 | 건물당 계단 1개로 가정. 실제로는 여러 개 | #9 |
 
 작업은 **커밋을 잘게 나눈다.** 한 번에 전부 바꾸지 말 것.
 
@@ -138,8 +138,9 @@ python tools/build_mockup.py    # data/generated → docs/mockup.html (화면 �
 | 값 | 위치 |
 |---|---|
 | 혼잡도 임계값 (0.50 / 0.80) | `CongestionAnalyzer` |
-| 이동 시작 시점 (수업 10분 전) | `SimulationEngine.MOVE_WINDOW_MINUTES` |
-| 틱 간격 (10분) | `CampusFlowFrame.STEP_MINUTES` |
+| 이동 시작 가능 시점 (수업 10분 전) | `SimulationEngine.MOVE_WINDOW_MINUTES` |
+| 출발 분산 폭 (3분) | `SimulationEngine.DEPARTURE_SPREAD_MINUTES` |
+| 틱 간격 (5분) | `CampusFlowFrame.STEP_MINUTES` |
 | 타이머 주기 (1초) | `CampusFlowFrame`의 `Timer` 생성자 |
 | 지도 색상 · 크기 | `CampusMapPanel` 상수, `toColor()` |
 | 계단 거리·용량 | `tools/extract.py`의 `STAIR_DISTANCE` / `STAIR_CAPACITY` |
@@ -149,6 +150,10 @@ python tools/build_mockup.py    # data/generated → docs/mockup.html (화면 �
 **정원 0인 층이 있다.** 본관 7·8·9층과 스포 3층은 상담 배정만 있어 정원이 0이다. 노드로는 남아 있으니 `capacity == 0`을 정상 값으로 다룰 것 — 나누기 전에 반드시 확인한다. `CongestionAnalyzer.getRatio()`가 이미 방어한다.
 
 **건물 간 경로는 아직 없다.** `RouteFinder.findRoute()`가 서로 다른 건물 사이에서 빈 리스트를 돌려주는 것은 정상이다. 예외로 처리하지 말 것.
+
+**이동 수치는 하한값이다.** 학생의 하루 출발 지점이 대용값이라 **등교 이동의 절반이 발생하지 않는다** (학생·요일 조합의 51.3%가 그날 첫 수업이 `startFloor`와 같은 층). 이동 관련 수치를 다룰 때 이걸 완전한 값으로 착각하지 말 것. 이슈 #14.
+
+**시뮬레이션에 난수를 넣지 말 것.** 출발 시각 분산은 학번 해시에서 결정적으로 뽑는다. 난수를 쓰면 순수성이 깨져 되감기와 임의 시점 조회가 무너진다.
 
 **Swing은 EDT에서만.** `Main`이 `SwingUtilities.invokeLater()`로 시작한다. 백그라운드 작업을 추가한다면 UI 갱신은 EDT로 되돌릴 것.
 

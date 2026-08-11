@@ -44,8 +44,13 @@ public class CampusFlowFrame extends JFrame {
     private static final Color PRIMARY = new Color(47, 111, 237);
     private static final Color PRIMARY_HOVER = new Color(36, 92, 205);
 
-    /** 한 틱에 진행하는 캠퍼스 시간(분). 교시 경계를 지나치지 않도록 짧게 둔다. */
-    private static final int STEP_MINUTES = 10;
+    /**
+     * 한 틱에 진행하는 캠퍼스 시간(분).
+     *
+     * 이동은 쉬는시간 앞쪽 몇 분에 몰려 일어나고 한 번에 1분 안팎이면 끝난다.
+     * 간격이 10분이면 그 구간을 통째로 건너뛰어 이동이 화면에 잡히지 않는다.
+     */
+    private static final int STEP_MINUTES = 5;
 
     private final SimulationEngine engine;
     private final CampusMapPanel mapPanel;
