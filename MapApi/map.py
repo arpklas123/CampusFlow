@@ -6,10 +6,10 @@ import requests
 
 API_KEY = os.getenv("VWORLD_API_KEY", "83769530-2E5F-3370-A0DE-251F73ED2B63")
 SEARCH_QUERY = "선문대학교 인문관"
-BUILDING_LAYER = "lt_c_spbd"  # 브이월드 건물통합정보 WFS 레이어
+BUILDING_LAYER = "lt_c_spbd"  ## 브이월드 건물통합정보 WFS 레이어
 EARTH_RADIUS_M = 6_378_137.0
 
-
+ㅇ
 def request_json(url, params):
     response = requests.get(url, params=params, timeout=20)
     response.raise_for_status()
