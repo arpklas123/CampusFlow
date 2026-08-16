@@ -104,8 +104,17 @@ public class DataLoader {
     /** buildingId,name,x,y */
     private void loadBuildings(File file, Campus campus) throws IOException {
         for (String[] row : readCsv(file)) {
-            if (row.length < 4) continue;
-            campus.addBuilding(new Building(row[0], row[1], parseInt(row[2]), parseInt(row[3])));
+            if (row.length < 5) continue;
+            campus.addBuilding(new Building(row[0], row[1], parseKind(row[2]),
+                    parseInt(row[3]), parseInt(row[4])));
+        }
+    }
+
+    private PlaceKind parseKind(String text) {
+        try {
+            return PlaceKind.valueOf(text.trim());
+        } catch (IllegalArgumentException unknown) {
+            throw new IllegalArgumentException("알 수 없는 건물 종류입니다: " + text);
         }
     }
 

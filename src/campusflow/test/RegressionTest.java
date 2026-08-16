@@ -2,9 +2,13 @@ package campusflow.test;
 
 import campusflow.io.DataLoader;
 import campusflow.io.DataLoader.CampusData;
+import campusflow.model.Building;
 import campusflow.model.Campus;
+import campusflow.model.Floor;
 import campusflow.model.Link;
 import campusflow.model.LinkType;
+import campusflow.model.PlaceKind;
+import campusflow.model.Student;
 import campusflow.simulation.SimulationEngine;
 import campusflow.simulation.SimulationSnapshot;
 
@@ -22,10 +26,15 @@ import java.io.IOException;
  */
 public class RegressionTest implements TestSuite {
     // 2026-2학기 실 데이터 기준. 값을 바꿀 때는 이유를 커밋 메시지에 남길 것.
-    private static final int BUILDINGS = 11;
-    private static final int FLOORS = 51;
+    //
+    // 노드는 강의동만이 아니다. 생활관·정류장·교문은 출발 지점이고
+    // 편의시설·운동장은 보행로 분기점이라 전부 노드다 (이슈 #14).
+    private static final int BUILDINGS = 32;
+    private static final int LECTURE_BUILDINGS = 11;
+    private static final int FLOORS = 72;
+    private static final int LECTURE_FLOORS = 51;
     private static final int STAIR_LINKS = 40;
-    private static final int WALK_LINKS = 16;
+    private static final int WALK_LINKS = 46;
     private static final int STUDENTS = 8096;
     private static final int PEAK_IN_CLASS = 4366;      // 화 10:30
     private static final int DAY_START = 8 * 60 + 50;   // 08:50
@@ -39,9 +48,30 @@ public class RegressionTest implements TestSuite {
         CampusData data = new DataLoader().load(new File(DataLoader.DEFAULT_DIRECTORY));
         Campus campus = data.getCampus();
 
-        check.same("건물 수", BUILDINGS, campus.getBuildings().size());
+        check.same("노드 건물 수", BUILDINGS, campus.getBuildings().size());
         check.same("층 노드 수", FLOORS, campus.getFloors().size());
         check.same("학생 수", STUDENTS, data.getStudents().size());
+
+        int lectureBuildings = 0;
+        for (Building building : campus.getBuildings()) {
+            if (building.isLecture()) lectureBuildings++;
+        }
+        check.same("강의동 수", LECTURE_BUILDINGS, lectureBuildings);
+
+        int lectureFloors = 0;
+        for (Floor floor : campus.getFloors()) {
+            if (floor.getBuilding().isLecture()) lectureFloors++;
+        }
+        check.same("강의동 층 수", LECTURE_FLOORS, lectureFloors);
+
+        // 강의가 없는 노드는 층이 하나뿐이고 정원이 0이어야 한다.
+        for (Building building : campus.getBuildings()) {
+            if (building.isLecture()) continue;
+            check.same("비강의 노드는 층 하나: " + building.getName(),
+                    1, building.getFloors().size());
+            check.same("비강의 노드는 정원 0: " + building.getName(),
+                    0, building.getCapacity());
+        }
 
         int stairs = 0;
         int walks = 0;
@@ -81,5 +111,47 @@ public class RegressionTest implements TestSuite {
         check.truth("쉬는시간에 이동 인원이 잡힌다", breakTime.getMovingCount() > 0);
         check.truth("쉬는시간에도 층에 사람이 있다",
                 breakTime.getOccupancy().getTotalOnFloors() > 0);
+
+        checkOrigins(check, data);
+    }
+
+    /**
+     * 학생 출발 지점.
+     *
+     * 예전에는 '주중 가장 이른 수업이 열리는 층'이라는 대용값이라 그날 첫 수업이
+     * 그 층이면 등교 이동이 아예 발생하지 않았다. 이제 생활관이나 캠퍼스 진입
+     * 지점에서 출발한다 (이슈 #14).
+     */
+    private void checkOrigins(Assertions check, CampusData data) {
+        int dorm = 0;
+        int entrance = 0;
+        for (Student student : data.getStudents()) {
+            Floor origin = student.getStartFloor();
+            if (origin == null) {
+                check.fail("출발 층이 없다: " + student.getStudentId());
+                continue;
+            }
+            PlaceKind kind = origin.getBuilding().getKind();
+            if (kind == PlaceKind.DORM) {
+                dorm++;
+            } else if (kind == PlaceKind.GATE || kind == PlaceKind.STOP) {
+                entrance++;
+            } else {
+                check.fail("출발 지점이 생활관·교문·정류장이 아니다: "
+                        + student.getStudentId() + " → " + origin.getId()
+                        + " (" + kind.getDescription() + ")");
+                continue;
+            }
+            check.counted();
+        }
+
+        check.same("출발 지점 합계", data.getStudents().size(), dorm + entrance);
+
+        // 생활관 총 수용 2,460명 / 학생 8,096명 = 30.4%. 학번 해시로 뽑으므로
+        // 정확히 맞지는 않고 근방에 든다.
+        double share = dorm * 100.0 / data.getStudents().size();
+        check.truth("기숙사생 비율이 30% 근방 (실제 " + Math.round(share * 10) / 10.0 + "%)",
+                share > 28.0 && share < 33.0);
+        check.truth("통학생이 기숙사생보다 많다", entrance > dorm);
     }
 }

@@ -124,6 +124,9 @@ public class FloorStackPanel extends JPanel {
         int column = 0;
 
         for (Building building : campus.getBuildings()) {
+            // 생활관·정류장·교문·편의시설은 층이 하나뿐이고 강의가 없다.
+            // 층 스택으로 보여줄 것이 없으므로 강의동만 그린다.
+            if (!building.isLecture()) continue;
             int height = cardHeight(building);
             if (column == columns) {
                 column = 0;

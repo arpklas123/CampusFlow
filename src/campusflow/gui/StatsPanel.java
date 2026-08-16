@@ -166,6 +166,9 @@ public class StatsPanel extends JPanel {
         int medium = 0;
         int high = 0;
         for (Floor floor : campus.getFloors()) {
+            // 강의동만 센다. 생활관·정류장 노드는 정원이 0이라 늘 LOW 로 잡혀
+            // 같이 세면 여유 층 수가 부풀려진다.
+            if (!floor.getBuilding().isLecture()) continue;
             CongestionLevel level = analyzer.analyzeFloor(floor, occupancy);
             if (level == CongestionLevel.LOW) low++;
             else if (level == CongestionLevel.MEDIUM) medium++;

@@ -6,6 +6,7 @@ import campusflow.model.Campus;
 import campusflow.model.Floor;
 import campusflow.model.Link;
 import campusflow.model.LinkType;
+import campusflow.model.PlaceKind;
 
 import java.util.List;
 
@@ -34,9 +35,9 @@ public class RouteTest implements TestSuite {
 
     public void run(Assertions check) {
         Campus campus = new Campus();
-        Building a = new Building("BA", "A동", 0, 0);
-        Building b = new Building("BB", "B동", 0, 0);
-        Building c = new Building("BC", "C동", 0, 0);
+        Building a = new Building("BA", "A동", PlaceKind.LECTURE, 0, 0);
+        Building b = new Building("BB", "B동", PlaceKind.LECTURE, 0, 0);
+        Building c = new Building("BC", "C동", PlaceKind.LECTURE, 0, 0);
         campus.addBuilding(a);
         campus.addBuilding(b);
         campus.addBuilding(c);
