@@ -4,12 +4,21 @@ import os
 import requests
 
 
-API_KEY = os.getenv("VWORLD_API_KEY", "83769530-2E5F-3370-A0DE-251F73ED2B63")
 SEARCH_QUERY = "선문대학교 인문관"
 BUILDING_LAYER = "lt_c_spbd"  ## 브이월드 건물통합정보 WFS 레이어
 EARTH_RADIUS_M = 6_378_137.0
 
-ㅇ
+
+def require_api_key():
+    key = os.getenv("VWORLD_API_KEY")
+    if not key:
+        raise RuntimeError(
+            "환경변수 VWORLD_API_KEY가 설정되지 않았습니다. "
+            "브이월드(https://www.vworld.kr)에서 발급받은 키를 설정한 뒤 다시 실행하세요."
+        )
+    return key
+
+
 def request_json(url, params):
     response = requests.get(url, params=params, timeout=20)
     response.raise_for_status()
@@ -30,7 +39,7 @@ def search_place(query):
             "type": "PLACE",
             "format": "json",
             "errorFormat": "json",
-            "key": API_KEY,
+            "key": require_api_key(),
         },
     )
 
@@ -72,7 +81,7 @@ def fetch_buildings(lon, lat, radius_m=80):
             "SRSNAME": "EPSG:4326",
             "OUTPUT": "application/json",
             "MAXFEATURES": 50,
-            "KEY": API_KEY,
+            "KEY": require_api_key(),
             "DOMAIN": "localhost",
         },
     ).get("features", [])
