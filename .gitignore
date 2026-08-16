@@ -9,6 +9,9 @@ sources.txt
 __pycache__/
 *.pyc
 
+# 로컬 비밀값 — .env.example만 커밋한다
+.env
+
 # IDE
 .idea/
 .settings/

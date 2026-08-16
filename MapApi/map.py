@@ -8,14 +8,31 @@ import urllib.request
 SEARCH_QUERY = "선문대학교 인문관"
 BUILDING_LAYER = "lt_c_spbd"  ## 브이월드 건물통합정보 WFS 레이어
 EARTH_RADIUS_M = 6_378_137.0
+ENV_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), ".env")
+
+
+def load_env_file(path=None):
+    """.env가 있으면 읽어 환경변수로 채운다. 이미 설정된 값은 덮지 않는다."""
+    path = path or ENV_FILE
+    if not os.path.exists(path):
+        return
+    with open(path, encoding="utf-8") as handle:
+        for line in handle:
+            line = line.strip()
+            if not line or line.startswith("#") or "=" not in line:
+                continue
+            name, value = line.split("=", 1)
+            os.environ.setdefault(name.strip(), value.strip().strip("\"'"))
 
 
 def require_api_key():
+    load_env_file()
     key = os.getenv("VWORLD_API_KEY")
     if not key:
         raise RuntimeError(
-            "환경변수 VWORLD_API_KEY가 설정되지 않았습니다. "
-            "브이월드(https://www.vworld.kr)에서 발급받은 키를 설정한 뒤 다시 실행하세요."
+            "브이월드 API 키가 없습니다. MapApi/.env.example을 MapApi/.env로 복사한 뒤 "
+            "발급받은 키를 채우거나, 환경변수 VWORLD_API_KEY를 직접 설정하세요. "
+            "키 발급은 https://www.vworld.kr 에서 받습니다."
         )
     return key
 
