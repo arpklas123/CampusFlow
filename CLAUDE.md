@@ -123,7 +123,10 @@ python tools/extract.py         # xlsx 3종 → data/generated/ CSV 6종
 java -cp out campusflow.Export  # 엔진 → build/simdata.json (1분 단위 전체)
 python tools/build_mockup.py    # simdata.json → docs/mockup.html (화면 설계 목업)
 python tools/build_spec.py      # data/generated → docs/design-spec.html (설계서)
+python tools/peek_xlsx.py       # xlsx 원본을 콘솔에서 확인 (인자 없으면 시트 목록)
 ```
+
+**xlsx 원본은 편집기로 열지 말 것.** zip 압축이라 바이너리가 쏟아진다. 내용을 봐야 하면 `tools/peek_xlsx.py`를 쓴다 — 시트 목록, 표 형태 미리보기, `--csv` 로 뽑아내기까지 된다.
 
 **목업은 수치를 계산하지 않는다.** `campusflow.Export`가 엔진으로 뽑은 값을 끼워넣기만 한다. 목업에 자체 계산 로직을 넣지 말 것 — 그렇게 했다가 엔진과 수치가 어긋난 적이 있다.
 
