@@ -4,6 +4,7 @@ import campusflow.model.Campus;
 import campusflow.model.CongestionLevel;
 import campusflow.model.Floor;
 import campusflow.model.Link;
+import campusflow.model.LinkType;
 import campusflow.simulation.CongestionAnalyzer;
 import campusflow.simulation.Occupancy;
 import campusflow.simulation.SimulationSnapshot;
@@ -81,7 +82,7 @@ public class StatsPanel extends JPanel {
 
         JPanel bottom = new JPanel(new BorderLayout(0, 6));
         bottom.setOpaque(false);
-        bottom.add(sectionTitle("계단 통행 / 혼잡 상위 층"), BorderLayout.NORTH);
+        bottom.add(sectionTitle("통행 / 혼잡 상위 층"), BorderLayout.NORTH);
         bottom.add(scroll, BorderLayout.CENTER);
 
         add(top, BorderLayout.NORTH);
@@ -185,29 +186,52 @@ public class StatsPanel extends JPanel {
     private String buildDetails(SimulationSnapshot snapshot, Occupancy occupancy) {
         StringBuilder builder = new StringBuilder();
 
-        List<Link> active = new ArrayList<Link>();
+        // 계단과 보도를 나눈다. 등교 시간대에는 보도 통행량이 계단을 압도해서
+        // 한 목록에 두면 계단 병목이 밀려난다. 보도는 용량이 미정이라(이슈 #8)
+        // 점유율로 정렬할 수 없어 인원 수로 세운다.
+        List<Link> stairs = new ArrayList<Link>();
+        List<Link> walks = new ArrayList<Link>();
         for (Link link : campus.getLinks()) {
-            if (occupancy.getLinkCount(link) > 0) {
-                active.add(link);
+            if (occupancy.getLinkCount(link) <= 0) continue;
+            if (link.getType() == LinkType.STAIR) {
+                stairs.add(link);
+            } else {
+                walks.add(link);
             }
         }
-        sortByLinkRatio(active, occupancy);
+        sortByLinkRatio(stairs, occupancy);
+        sortByLinkCount(walks, occupancy);
 
         builder.append("■ 계단 통행");
-        if (active.isEmpty()) {
+        if (stairs.isEmpty()) {
             builder.append("\n  이동 중인 구간 없음\n");
         } else {
-            builder.append(" (").append(active.size()).append("개 구간)\n");
-            for (int i = 0; i < Math.min(10, active.size()); i++) {
-                Link link = active.get(i);
+            builder.append(" (").append(stairs.size()).append("개 구간)\n");
+            for (int i = 0; i < Math.min(8, stairs.size()); i++) {
+                Link link = stairs.get(i);
                 builder.append(String.format("  %-16s %3d/%-3d %3d%%%n",
                         link.getName(), occupancy.getLinkCount(link), link.getCapacity(),
                         Math.round(analyzer.getLinkRatio(link, occupancy) * 100)));
             }
         }
 
+        builder.append("\n■ 보도 통행");
+        if (walks.isEmpty()) {
+            builder.append("\n  이동 중인 구간 없음\n");
+        } else {
+            builder.append(" (").append(walks.size()).append("개 구간 · 용량 미정)\n");
+            for (int i = 0; i < Math.min(8, walks.size()); i++) {
+                Link link = walks.get(i);
+                builder.append(String.format("  %-22s %4d명%n",
+                        link.getName(), occupancy.getLinkCount(link)));
+            }
+        }
+
+        // 강의동만 본다. 생활관·정류장 노드는 정원이 0이라 점유율이 늘 0이고,
+        // 섞이면 실제로 붐비는 강의실 층이 목록에서 밀려난다.
         List<Floor> busy = new ArrayList<Floor>();
         for (Floor floor : campus.getFloors()) {
+            if (!floor.getBuilding().isLecture()) continue;
             if (occupancy.getFloorCount(floor) > 0) {
                 busy.add(floor);
             }
@@ -241,6 +265,16 @@ public class StatsPanel extends JPanel {
             public int compare(Link a, Link b) {
                 return Double.compare(analyzer.getLinkRatio(b, occupancy),
                         analyzer.getLinkRatio(a, occupancy));
+            }
+        });
+    }
+
+    /** 보도는 용량이 미정이라 점유율이 늘 0이다. 인원 수로 세운다 (이슈 #8). */
+    private void sortByLinkCount(List<Link> links, final Occupancy occupancy) {
+        Collections.sort(links, new Comparator<Link>() {
+            @Override
+            public int compare(Link a, Link b) {
+                return occupancy.getLinkCount(b) - occupancy.getLinkCount(a);
             }
         });
     }

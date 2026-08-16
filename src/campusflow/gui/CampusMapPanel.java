@@ -22,6 +22,9 @@ import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
 import java.awt.geom.Path2D;
 import java.awt.geom.RoundRectangle2D;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 
@@ -41,6 +44,9 @@ public class CampusMapPanel extends JPanel {
     }
 
     private static final int MARGIN = 46;
+
+    /** 그리는 이동 곡선 수. 통행량 상위만 남긴다 — 목업(inter.slice(0,20))과 같다. */
+    private static final int MAX_FLOW_ARCS = 20;
 
     private final Campus campus;
     private final CampusLayout layout;
@@ -217,12 +223,26 @@ public class CampusMapPanel extends JPanel {
         }
         g.setFont(Theme.mono(Font.BOLD, 10f));
 
-        for (Map.Entry<String, Integer> entry : flows.entrySet()) {
+        // 등교 시간대에는 출발 지점이 13곳이라 조합이 100개를 넘는다. 전부 그리면
+        // 곡선이 얽혀 아무것도 읽히지 않으므로 통행량 상위만 그린다. 목업과 같은 수다.
+        List<Map.Entry<String, Integer>> ordered =
+                new ArrayList<Map.Entry<String, Integer>>(flows.entrySet());
+        Collections.sort(ordered, new Comparator<Map.Entry<String, Integer>>() {
+            @Override
+            public int compare(Map.Entry<String, Integer> a, Map.Entry<String, Integer> b) {
+                return b.getValue() - a.getValue();
+            }
+        });
+
+        int drawn = 0;
+        for (Map.Entry<String, Integer> entry : ordered) {
+            if (drawn >= MAX_FLOW_ARCS) break;
             String[] parts = entry.getKey().split("\\|");
             if (parts.length != 2 || parts[0].equals(parts[1])) continue;
             CampusLayout.Place from = layout.findByBuilding(parts[0]);
             CampusLayout.Place to = layout.findByBuilding(parts[1]);
             if (from == null || to == null) continue;
+            drawn++;
 
             int count = entry.getValue();
             double x1 = px(from.getX());
@@ -252,6 +272,9 @@ public class CampusMapPanel extends JPanel {
         Map<String, Integer> flows = snapshot.getBuildingFlows();
 
         for (Building building : campus.getBuildings()) {
+            // 생활관·정류장·교문 등은 배치 자료에서 작은 표식으로 따로 그린다.
+            // 여기서 또 그리면 원과 표식이 겹친다.
+            if (!building.isLecture()) continue;
             CampusLayout.Place place = layout.findByBuilding(building.getName());
             if (place == null) continue;
 
@@ -335,6 +358,8 @@ public class CampusMapPanel extends JPanel {
     private Building findBuildingAt(int screenX, int screenY) {
         if (layout.isEmpty()) return null;
         for (Building building : campus.getBuildings()) {
+            // 층 뷰로 넘어갈 것이 없는 노드는 클릭 대상이 아니다.
+            if (!building.isLecture()) continue;
             CampusLayout.Place place = layout.findByBuilding(building.getName());
             if (place == null) continue;
             int r = radiusOf(building);
