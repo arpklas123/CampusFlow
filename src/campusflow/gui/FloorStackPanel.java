@@ -1,0 +1,347 @@
+package campusflow.gui;
+
+import campusflow.model.Building;
+import campusflow.model.Campus;
+import campusflow.model.Floor;
+import campusflow.model.Link;
+import campusflow.simulation.CongestionAnalyzer;
+import campusflow.simulation.Occupancy;
+import campusflow.simulation.SimulationSnapshot;
+
+import javax.swing.JPanel;
+import java.awt.BasicStroke;
+import java.awt.Color;
+import java.awt.Dimension;
+import java.awt.Font;
+import java.awt.FontMetrics;
+import java.awt.Graphics;
+import java.awt.Graphics2D;
+import java.awt.Rectangle;
+import java.awt.RenderingHints;
+import java.awt.event.MouseAdapter;
+import java.awt.event.MouseEvent;
+import java.awt.geom.RoundRectangle2D;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * 층 단위 화면. 건물마다 층을 아래에서 위로 쌓는다.
+ *
+ * 굵은 막대가 층 점유율, 그 사이 가는 막대가 계단 통행량이다. 둘을 한 스택에 번갈아
+ * 쌓아 별도 화면으로 나누지 않는다 — 층에 사람이 차는 것과 계단으로 사람이 지나는 것은
+ * 같은 순간에 일어나는 일이기 때문이다.
+ *
+ * 건물 하나를 고르면 그 건물만 크게 본다.
+ */
+public class FloorStackPanel extends JPanel {
+    private static final int CARD_WIDTH = 236;
+    private static final int CARD_GAP = 12;
+    private static final int PADDING = 14;
+    private static final int HEADER = 30;
+    private static final int FLOOR_ROW = 16;
+    private static final int STAIR_ROW = 6;
+    private static final int LABEL_WIDTH = 30;
+    private static final int VALUE_WIDTH = 60;
+
+    // 상세 보기 치수
+    private static final int DETAIL_FLOOR_ROW = 34;
+    private static final int DETAIL_STAIR_ROW = 16;
+    private static final int DETAIL_LABEL = 54;
+    private static final int DETAIL_VALUE = 96;
+
+    private final Campus campus;
+    private final CongestionAnalyzer analyzer;
+    private final Map<Rectangle, Building> hitBoxes = new HashMap<Rectangle, Building>();
+
+    private SimulationSnapshot snapshot;
+    private Building focused;
+
+    public FloorStackPanel(Campus campus, CongestionAnalyzer analyzer) {
+        this.campus = campus;
+        this.analyzer = analyzer;
+        setPreferredSize(new Dimension(760, 560));
+        setBackground(Theme.GROUND);
+        setOpaque(true);
+
+        addMouseListener(new MouseAdapter() {
+            @Override
+            public void mouseClicked(MouseEvent event) {
+                if (focused != null) return;
+                for (Map.Entry<Rectangle, Building> entry : hitBoxes.entrySet()) {
+                    if (entry.getKey().contains(event.getPoint())) {
+                        setFocused(entry.getValue());
+                        return;
+                    }
+                }
+            }
+        });
+    }
+
+    public void setSnapshot(SimulationSnapshot snapshot) {
+        this.snapshot = snapshot;
+        repaint();
+    }
+
+    public void setFocused(Building building) {
+        this.focused = building;
+        revalidate();
+        repaint();
+    }
+
+    public Building getFocused() {
+        return focused;
+    }
+
+    @Override
+    protected void paintComponent(Graphics graphics) {
+        super.paintComponent(graphics);
+        Graphics2D g = (Graphics2D) graphics.create();
+        g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+        g.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
+        hitBoxes.clear();
+
+        if (snapshot == null) {
+            g.dispose();
+            return;
+        }
+        if (focused != null) {
+            drawDetail(g);
+        } else {
+            drawGrid(g);
+        }
+        g.dispose();
+    }
+
+    // ────────────────────────────── 전체 건물
+
+    private void drawGrid(Graphics2D g) {
+        int columns = Math.max(1, (getWidth() - PADDING) / (CARD_WIDTH + CARD_GAP));
+        int x = PADDING;
+        int y = PADDING;
+        int rowHeight = 0;
+        int column = 0;
+
+        for (Building building : campus.getBuildings()) {
+            int height = cardHeight(building);
+            if (column == columns) {
+                column = 0;
+                x = PADDING;
+                y += rowHeight + CARD_GAP;
+                rowHeight = 0;
+            }
+            drawCard(g, building, x, y, height);
+            hitBoxes.put(new Rectangle(x, y, CARD_WIDTH, height), building);
+            x += CARD_WIDTH + CARD_GAP;
+            rowHeight = Math.max(rowHeight, height);
+            column++;
+        }
+        syncHeight(y + rowHeight + PADDING);
+    }
+
+    private int cardHeight(Building building) {
+        int floors = building.getFloors().size();
+        return HEADER + floors * FLOOR_ROW + Math.max(0, floors - 1) * STAIR_ROW + 12;
+    }
+
+    private void drawCard(Graphics2D g, Building building, int x, int y, int height) {
+        Occupancy occupancy = snapshot.getOccupancy();
+
+        g.setColor(Theme.PANEL);
+        g.fill(new RoundRectangle2D.Double(x, y, CARD_WIDTH, height, 10, 10));
+        g.setColor(Theme.RULE);
+        g.setStroke(new BasicStroke(1f));
+        g.draw(new RoundRectangle2D.Double(x, y, CARD_WIDTH, height, 10, 10));
+
+        g.setFont(Theme.sans(Font.BOLD, 13f));
+        g.setColor(Theme.INK);
+        g.drawString(building.getName(), x + 12, y + 20);
+
+        String summary = occupancy.getBuildingCount(building) + "/" + building.getCapacity();
+        g.setFont(Theme.mono(Font.PLAIN, 11f));
+        g.setColor(Theme.MUTED);
+        FontMetrics fm = g.getFontMetrics();
+        g.drawString(summary, x + CARD_WIDTH - 12 - fm.stringWidth(summary), y + 20);
+
+        List<Floor> floors = building.getFloors();
+        int row = y + HEADER;
+        for (int i = floors.size() - 1; i >= 0; i--) {
+            drawFloorRow(g, floors.get(i), occupancy, x, row);
+            row += FLOOR_ROW;
+            if (i > 0) {
+                drawStairRow(g, campus.findLink(floors.get(i - 1), floors.get(i)), occupancy, x, row);
+                row += STAIR_ROW;
+            }
+        }
+    }
+
+    private void drawFloorRow(Graphics2D g, Floor floor, Occupancy occupancy, int x, int y) {
+        int count = occupancy.getFloorCount(floor);
+        double ratio = analyzer.getFloorRatio(floor, occupancy);
+
+        g.setFont(Theme.mono(Font.PLAIN, 10f));
+        g.setColor(floor.isGround() ? Theme.ACCENT : Theme.FAINT);
+        String label = floor.getLabel() + "F";
+        FontMetrics fm = g.getFontMetrics();
+        g.drawString(label, x + 8 + LABEL_WIDTH - fm.stringWidth(label), y + 11);
+
+        int barX = x + 12 + LABEL_WIDTH;
+        int barWidth = CARD_WIDTH - LABEL_WIDTH - VALUE_WIDTH - 28;
+        g.setColor(Theme.SUNKEN);
+        g.fillRoundRect(barX, y + 2, barWidth, 11, 3, 3);
+
+        if (count > 0) {
+            int filled = Math.max(2, (int) Math.round(barWidth * Math.min(1.0, ratio)));
+            g.setColor(Theme.of(analyzer.toLevel(ratio)));
+            g.fillRoundRect(barX, y + 2, filled, 11, 3, 3);
+        } else if (floor.getCapacity() == 0) {
+            g.setColor(Theme.IDLE);
+            g.fillRoundRect(barX, y + 2, barWidth, 11, 3, 3);
+        }
+
+        String value = count + "/" + floor.getCapacity();
+        g.setColor(Theme.MUTED);
+        g.drawString(value, x + CARD_WIDTH - 12 - g.getFontMetrics().stringWidth(value), y + 11);
+    }
+
+    private void drawStairRow(Graphics2D g, Link stair, Occupancy occupancy, int x, int y) {
+        if (stair == null) return;
+        int barX = x + 12 + LABEL_WIDTH + 20;
+        int barWidth = CARD_WIDTH - LABEL_WIDTH - VALUE_WIDTH - 68;
+
+        g.setColor(Theme.SUNKEN);
+        g.fillRoundRect(barX, y + 1, barWidth, 4, 2, 2);
+
+        int count = occupancy.getLinkCount(stair);
+        if (count > 0) {
+            double ratio = analyzer.getLinkRatio(stair, occupancy);
+            int filled = Math.max(3, (int) Math.round(barWidth * Math.min(1.0, ratio)));
+            g.setColor(ratio >= 0.5 ? Theme.of(analyzer.toLevel(ratio)) : Theme.ACCENT);
+            g.fillRoundRect(barX, y + 1, filled, 4, 2, 2);
+
+            g.setFont(Theme.mono(Font.PLAIN, 9f));
+            g.setColor(Theme.ACCENT_DEEP);
+            String value = String.valueOf(count);
+            g.drawString(value, x + CARD_WIDTH - 12 - g.getFontMetrics().stringWidth(value), y + 6);
+        }
+    }
+
+    // ────────────────────────────── 건물 하나
+
+    private void drawDetail(Graphics2D g) {
+        Occupancy occupancy = snapshot.getOccupancy();
+        List<Floor> floors = focused.getFloors();
+        int width = Math.min(getWidth() - PADDING * 2, 720);
+        int height = HEADER + 14 + floors.size() * DETAIL_FLOOR_ROW
+                + Math.max(0, floors.size() - 1) * DETAIL_STAIR_ROW + 16;
+
+        int x = PADDING;
+        int y = PADDING;
+        g.setColor(Theme.PANEL);
+        g.fill(new RoundRectangle2D.Double(x, y, width, height, 12, 12));
+        g.setColor(Theme.RULE);
+        g.setStroke(new BasicStroke(1f));
+        g.draw(new RoundRectangle2D.Double(x, y, width, height, 12, 12));
+
+        g.setFont(Theme.sans(Font.BOLD, 15f));
+        g.setColor(Theme.INK);
+        g.drawString(focused.getName(), x + 16, y + 24);
+
+        String summary = focused.getFloors().size() + "개 층 · 정원 " + focused.getCapacity()
+                + " · 현재 " + occupancy.getBuildingCount(focused) + "명";
+        g.setFont(Theme.mono(Font.PLAIN, 11f));
+        g.setColor(Theme.MUTED);
+        FontMetrics fm = g.getFontMetrics();
+        g.drawString(summary, x + width - 16 - fm.stringWidth(summary), y + 24);
+
+        int row = y + HEADER + 10;
+        for (int i = floors.size() - 1; i >= 0; i--) {
+            drawDetailFloor(g, floors.get(i), occupancy, x, row, width);
+            row += DETAIL_FLOOR_ROW;
+            if (i > 0) {
+                drawDetailStair(g, campus.findLink(floors.get(i - 1), floors.get(i)),
+                        occupancy, x, row, width);
+                row += DETAIL_STAIR_ROW;
+            }
+        }
+        syncHeight(y + height + PADDING);
+    }
+
+    private void drawDetailFloor(Graphics2D g, Floor floor, Occupancy occupancy,
+                                 int x, int y, int width) {
+        int count = occupancy.getFloorCount(floor);
+        double ratio = analyzer.getFloorRatio(floor, occupancy);
+
+        g.setFont(Theme.mono(Font.BOLD, 13f));
+        g.setColor(floor.isGround() ? Theme.ACCENT : Theme.MUTED);
+        String label = floor.getLabel() + "F";
+        FontMetrics fm = g.getFontMetrics();
+        g.drawString(label, x + 16 + DETAIL_LABEL - fm.stringWidth(label), y + 19);
+
+        int barX = x + 24 + DETAIL_LABEL;
+        int barWidth = width - DETAIL_LABEL - DETAIL_VALUE - 56;
+        g.setColor(Theme.SUNKEN);
+        g.fillRoundRect(barX, y, barWidth, 26, 4, 4);
+        g.setColor(Theme.RULE_SOFT);
+        g.drawRoundRect(barX, y, barWidth, 26, 4, 4);
+
+        if (count > 0) {
+            int filled = Math.max(2, (int) Math.round(barWidth * Math.min(1.0, ratio)));
+            g.setColor(Theme.of(analyzer.toLevel(ratio)));
+            g.fillRoundRect(barX, y, filled, 26, 4, 4);
+        } else if (floor.getCapacity() == 0) {
+            g.setColor(Theme.IDLE);
+            g.fillRoundRect(barX, y, barWidth, 26, 4, 4);
+        }
+
+        g.setFont(Theme.mono(Font.PLAIN, 11f));
+        g.setColor(Theme.INK);
+        String inside = count > 0
+                ? count + "명 · " + Math.round(ratio * 100) + "%"
+                : (floor.getCapacity() > 0 ? "수업 없음" : "강의실 없음");
+        g.drawString(inside, barX + 8, y + 17);
+
+        g.setColor(Theme.MUTED);
+        String meta = "정원 " + floor.getCapacity() + " · 강의실 " + floor.getRoomCount();
+        fm = g.getFontMetrics();
+        g.drawString(meta, x + width - 16 - fm.stringWidth(meta), y + 17);
+    }
+
+    private void drawDetailStair(Graphics2D g, Link stair, Occupancy occupancy,
+                                 int x, int y, int width) {
+        if (stair == null) return;
+        g.setFont(Theme.mono(Font.PLAIN, 10f));
+        g.setColor(Theme.FAINT);
+        FontMetrics fm = g.getFontMetrics();
+        g.drawString("계단", x + 16 + DETAIL_LABEL - fm.stringWidth("계단"), y + 11);
+
+        int barX = x + 24 + DETAIL_LABEL + 12;
+        int barWidth = width - DETAIL_LABEL - DETAIL_VALUE - 80;
+        g.setColor(Theme.SUNKEN);
+        g.fillRoundRect(barX, y + 3, barWidth, 9, 5, 5);
+        g.setColor(Theme.RULE_SOFT);
+        g.drawRoundRect(barX, y + 3, barWidth, 9, 5, 5);
+
+        int count = occupancy.getLinkCount(stair);
+        if (count > 0) {
+            double ratio = analyzer.getLinkRatio(stair, occupancy);
+            int filled = Math.max(3, (int) Math.round(barWidth * Math.min(1.0, ratio)));
+            g.setColor(ratio >= 0.5 ? Theme.of(analyzer.toLevel(ratio)) : Theme.ACCENT);
+            g.fillRoundRect(barX, y + 3, filled, 9, 5, 5);
+        }
+
+        g.setColor(count > 0 ? Theme.ACCENT_DEEP : Theme.FAINT);
+        String value = count + "/" + stair.getCapacity();
+        fm = g.getFontMetrics();
+        g.drawString(value, x + width - 16 - fm.stringWidth(value), y + 11);
+    }
+
+    /** 내용 높이에 맞춰 스크롤 영역을 갱신한다. */
+    private void syncHeight(int height) {
+        if (getPreferredSize().height != height) {
+            setPreferredSize(new Dimension(getPreferredSize().width, height));
+            revalidate();
+        }
+    }
+}

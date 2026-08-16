@@ -2,9 +2,11 @@ package campusflow.io;
 
 import campusflow.model.Building;
 import campusflow.model.Campus;
+import campusflow.model.CampusLayout;
 import campusflow.model.Floor;
 import campusflow.model.Link;
 import campusflow.model.LinkType;
+import campusflow.model.PlaceKind;
 import campusflow.model.Schedule;
 import campusflow.model.Student;
 
@@ -29,13 +31,18 @@ import java.util.Map;
 public class DataLoader {
     public static final String DEFAULT_DIRECTORY = "data/generated";
 
+    /** 지도 배치 파일은 손으로 관리하므로 산출물 폴더가 아니라 data/ 에 있다. */
+    public static final String LAYOUT_DIRECTORY = "data";
+
     public static class CampusData {
         private final Campus campus;
         private final List<Student> students;
+        private final CampusLayout layout;
 
-        public CampusData(Campus campus, List<Student> students) {
+        public CampusData(Campus campus, List<Student> students, CampusLayout layout) {
             this.campus = campus;
             this.students = Collections.unmodifiableList(students);
+            this.layout = layout;
         }
 
         public Campus getCampus() {
@@ -44,6 +51,11 @@ public class DataLoader {
 
         public List<Student> getStudents() {
             return students;
+        }
+
+        /** 지도 배치. 파일이 없으면 비어 있다 — 지도 화면만 못 그릴 뿐 시뮬레이션은 돌아간다. */
+        public CampusLayout getLayout() {
+            return layout;
         }
     }
 
@@ -60,7 +72,33 @@ public class DataLoader {
         for (Student student : students) {
             student.getTimeTable().sort();
         }
-        return new CampusData(campus, students);
+        return new CampusData(campus, students, loadLayout(new File(LAYOUT_DIRECTORY)));
+    }
+
+    /**
+     * 지도 배치를 읽는다.
+     *
+     * 없어도 시뮬레이션은 돌아가므로 예외를 던지지 않고 빈 배치를 돌려준다.
+     */
+    public CampusLayout loadLayout(File directory) throws IOException {
+        CampusLayout layout = new CampusLayout();
+        File places = new File(directory, "campus_places.csv");
+        if (!places.exists()) {
+            return layout;
+        }
+        for (String[] row : readCsv(places)) {
+            if (row.length < 5) continue;
+            layout.addPlace(new CampusLayout.Place(row[0], PlaceKind.valueOf(row[1]),
+                    row[2], parseInt(row[3]), parseInt(row[4])));
+        }
+        File walks = new File(directory, "campus_walks.csv");
+        if (walks.exists()) {
+            for (String[] row : readCsv(walks)) {
+                if (row.length < 2) continue;
+                layout.addWalk(row[0], row[1]);
+            }
+        }
+        return layout;
     }
 
     /** buildingId,name,x,y */
