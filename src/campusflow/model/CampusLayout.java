@@ -110,9 +110,16 @@ public class CampusLayout {
         return Collections.unmodifiableList(walks);
     }
 
-    /** 시간표 데이터의 건물명으로 지도상 위치를 찾는다. 없으면 null. */
-    public Place findByBuilding(String buildingName) {
-        return placesByBuilding.get(buildingName);
+    /**
+     * 그래프 노드 이름으로 지도상 위치를 찾는다. 없으면 null.
+     *
+     * 강의동은 시간표 데이터의 건물명(본관·인문…)이 노드 이름이고, 생활관·정류장·
+     * 교문처럼 강의 데이터에 없는 곳은 지도상 이름이 그대로 노드 이름이다
+     * (이슈 #14). 두 경우를 모두 찾아야 등교 이동이 화면에 그려진다.
+     */
+    public Place findByBuilding(String nodeName) {
+        Place byBuilding = placesByBuilding.get(nodeName);
+        return byBuilding != null ? byBuilding : placesByName.get(nodeName);
     }
 
     public boolean isEmpty() {
