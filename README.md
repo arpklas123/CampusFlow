@@ -107,6 +107,31 @@ java -cp out campusflow.Verify
 틱 81회 계산 516ms (평균 6ms)
 ```
 
+## 테스트
+
+```bat
+run-tests.bat        :: Windows
+```
+```bash
+./run-tests.sh       # macOS/Linux
+```
+
+무의존성 원칙 때문에 JUnit을 쓸 수 없어 `main()` 기반 자체 러너다. 실패가 있으면 종료 코드 1로 끝난다. **프로젝트 루트에서 실행해야 한다** — 데이터를 읽는 묶음이 있다.
+
+```
+[통과] 시각 변환 (Schedule)                    1449개 검사    42ms
+[통과] 혼잡도 임계값 (CongestionAnalyzer)          12개 검사     9ms
+[통과] CSV 파싱 (DataLoader.splitCsvLine)      30개 검사    28ms
+[통과] 경로 탐색 (RouteFinder)                   16개 검사    65ms
+[통과] 층 판별 규칙 (rooms.csv 전수)               310개 검사    33ms
+[통과] 참조 무결성 · 그래프 연결성                   60324개 검사   445ms
+[통과] 회귀 고정값 (추출 산출물)                       16개 검사   244ms
+
+묶음 7/7 통과 · 검사 62157개 · 872ms
+```
+
+층 판별 규칙은 `tools/extract.py`(Python)에 있고 런타임 Java에는 없다. `FloorRuleTest`가 규칙을 한 번 더 적어 두고 `rooms.csv` 전수와 대조하는 구조라, 추출 쪽 규칙을 고치면 이쪽도 같이 고쳐야 한다. 어긋나면 걸리도록 일부러 그렇게 두었다.
+
 ## 데이터 파일
 
 런타임 입력은 `data/generated/`의 CSV 6종이다. 모두 **UTF-8**, 첫 줄은 헤더로 무시되며 `#`로 시작하는 줄은 주석이다.
