@@ -212,6 +212,17 @@ xlsx 3종을 읽어 `data/generated/`에 CSV 6종을 만든다. 표준 라이브
 | `students.csv` | 8,096 | 학생 |
 | `timetable.csv` | 52,002 | 수업 배정 |
 
+원본 xlsx를 직접 확인해야 하면 `tools/peek_xlsx.py`를 쓴다. xlsx는 zip 압축이라 편집기로 열면 바이너리만 보인다.
+
+```bash
+python tools/peek_xlsx.py                                   # data/ 의 xlsx 와 시트 목록
+python tools/peek_xlsx.py data/26-2_최종_시간표_수정본.xlsx   # 시트별 행·열 수와 헤더
+python tools/peek_xlsx.py <파일> <시트>                      # 앞 20행을 표로
+python tools/peek_xlsx.py <파일> <시트> --rows 0 --csv       # 전체를 CSV 로
+```
+
+시트 이름은 앞부분만 적어도 잡힌다 (`수강` → `수강배정`).
+
 교시 → 실제 시각 매핑은 `data/periods.csv`에서 관리한다. **1교시 09:30-10:20 기준, 50분 수업 + 10분 휴식으로 60분 주기**이며 0교시는 09:00-09:30이다. 교시표가 바뀌면 이 파일만 고치면 되고 코드는 손대지 않는다.
 
 수업은 09:00~22:20에 걸쳐 있고, 캠퍼스 전체 동시 수업 인원은 **화요일 10:30~11:20에 4,366명**으로 최대다.
