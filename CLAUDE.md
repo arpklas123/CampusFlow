@@ -42,7 +42,33 @@ java -cp out campusflow.Verify
 
 **코드를 고쳤으면 이걸 돌려볼 것.** 컴파일만으로는 잡히지 않는 회귀가 여기서 걸린다.
 
-정식 테스트 하네스는 아직 없다. 무의존성 원칙 때문에 JUnit을 바로 끌어올 수 없어 방식을 사용자와 합의해야 한다 (이슈 #13).
+## 테스트
+
+```bat
+run-tests.bat        :: Windows
+```
+```bash
+./run-tests.sh       # macOS/Linux
+```
+
+`campusflow.test.TestRunner`가 묶음 7개를 돌린다. 무의존성 원칙 때문에 JUnit을 못 써서 `main()` 기반 자체 러너다 (이슈 #13). 실패가 있으면 **종료 코드 1**로 끝난다.
+
+| 묶음 | 대상 |
+|---|---|
+| `ScheduleTest` | `parseTime` / `formatTime`, 하루 전 구간 왕복 |
+| `CongestionTest` | 임계값 경계 0.50 / 0.80, **용량 0 방어** |
+| `CsvTest` | `DataLoader.splitCsvLine` 인용부호·쉼표 |
+| `RouteTest` | Dijkstra 최단 경로, 경로 없음, 같은 노드, null |
+| `FloorRuleTest` | 호수 → 층 규칙을 `rooms.csv` **전수 대조** |
+| `IntegrityTest` | 참조 무결성, 그래프 연결성 |
+| `RegressionTest` | 추출 산출물 고정값, 순수성, 되감기 |
+
+주의할 점:
+
+- **데이터를 읽는 묶음이 있어 프로젝트 루트에서 실행해야 한다.**
+- 층 판별 규칙은 `tools/extract.py`(Python)에 있고 런타임 Java에는 없다. `FloorRuleTest`가 규칙을 한 번 더 적어 두고 산출물과 대조하는 구조라, **추출 쪽 규칙을 고치면 이쪽도 같이 고쳐야 한다.** 어긋나면 걸리도록 일부러 이렇게 뒀다.
+- `RegressionTest`의 고정값이 깨졌다고 무조건 버그는 아니다. 의도한 변경이면 값을 갱신하고 **이유를 커밋 메시지에 남길 것.**
+- 첫 실패에서 멈추지 않는다. 한 번 돌려 깨진 곳을 전부 보는 편이 데이터 회귀에 낫기 때문이다.
 
 ## 구조
 
@@ -56,15 +82,18 @@ src/campusflow/
 ├─ algorithm/       RouteFinder — 거리 가중 Dijkstra + 출발지별 경로 캐시
 ├─ simulation/      SimulationEngine  Occupancy  SimulationSnapshot  CongestionAnalyzer
 ├─ io/              DataLoader (CSV 읽기), ReportGenerator (CSV 쓰기)
-└─ gui/             Theme (색·서체)
-    CampusFlowFrame   창 셸 — 뷰 전환, 요일 탭, 재생 컨트롤
-    TimelinePanel     1분 단위 스크러버 (면적=수업+대기, 선=이동)
-    CampusMapPanel    건물 뷰 — 캠퍼스 지도, 이동 곡선
-    FloorStackPanel   층 뷰 — 건물 그리드 / 층 상세
-    StatsPanel        우측 요약
+├─ gui/             Theme (색·서체)
+│   CampusFlowFrame   창 셸 — 뷰 전환, 요일 탭, 재생 컨트롤
+│   TimelinePanel     1분 단위 스크러버 (면적=수업+대기, 선=이동)
+│   CampusMapPanel    건물 뷰 — 캠퍼스 지도, 이동 곡선
+│   FloorStackPanel   층 뷰 — 건물 그리드 / 층 상세
+│   StatsPanel        우측 요약
+└─ test/            TestRunner 진입점, TestSuite/Assertions 규약
+    ScheduleTest  CongestionTest  CsvTest  RouteTest
+    FloorRuleTest  IntegrityTest  RegressionTest
 ```
 
-의존 방향은 `gui → simulation → algorithm → model`, `io → model` **단방향**이다. 이 방향을 역행하는 import를 넣지 말 것.
+의존 방향은 `gui → simulation → algorithm → model`, `io → model` **단방향**이다. 이 방향을 역행하는 import를 넣지 말 것. `test`는 예외로 전부에 의존하지만 **아무것도 `test`에 의존하지 않는다** — 잎으로만 둘 것.
 
 **노드는 `Floor`다.** `Building`은 층을 담는 그릇이자 지도 좌표의 보유자일 뿐 시뮬레이션 노드가 아니다. 건물 단위 수치가 필요하면 소속 층을 합산해서 얻는다.
 

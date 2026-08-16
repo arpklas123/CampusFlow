@@ -201,7 +201,12 @@ public class DataLoader {
         return rows;
     }
 
-    private String[] splitCsvLine(String line) {
+    /**
+     * CSV 한 줄을 칸으로 나눈다. 인용부호 안의 쉼표는 구분자로 보지 않는다.
+     *
+     * 상태를 쓰지 않는 순수 함수라 {@code static} 이다. 회귀 테스트에서 직접 부른다.
+     */
+    public static String[] splitCsvLine(String line) {
         List<String> tokens = new ArrayList<String>();
         StringBuilder current = new StringBuilder();
         boolean quoted = false;
