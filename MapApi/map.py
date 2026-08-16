@@ -1,7 +1,8 @@
+import json
 import math
 import os
-
-import requests
+import urllib.parse
+import urllib.request
 
 
 SEARCH_QUERY = "선문대학교 인문관"
@@ -20,9 +21,9 @@ def require_api_key():
 
 
 def request_json(url, params):
-    response = requests.get(url, params=params, timeout=20)
-    response.raise_for_status()
-    return response.json()
+    query = urllib.parse.urlencode(params)
+    with urllib.request.urlopen(f"{url}?{query}", timeout=20) as response:
+        return json.loads(response.read().decode("utf-8"))
 
 
 def search_place(query):
