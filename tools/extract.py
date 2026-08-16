@@ -309,7 +309,10 @@ def load_campus_layout():
     """캠퍼스 배치와 보행로. 좌표는 지도 이미지 픽셀 기준이다."""
     places = {}
     for name, kind, building, x, y in read_layout_csv(CAMPUS_PLACES_CSV):
+        # 강의동은 시간표 데이터의 건물명(본관·인문…)이 노드 이름이다. 나머지는
+        # 강의 데이터에 나오지 않으므로 지도상 이름을 그대로 노드 이름으로 쓴다.
         places[name] = {"kind": kind, "building": building,
+                        "node": building if kind == "LECTURE" else name,
                         "x": float(x), "y": float(y)}
 
     walks = defaultdict(list)
@@ -326,102 +329,24 @@ def load_campus_layout():
     return places, walks, edges
 
 
-def reachable_lectures(source, walks, lecture_places):
-    """source 에서 다른 강의동을 거치지 않고 닿는 강의동들. (장소, 거리) 목록.
+def build_walk_links(places, walks):
+    """보행로를 WALK 간선으로 그대로 옮긴다.
 
-    보행로 그래프에는 정류장·교문·편의시설처럼 아직 시뮬레이션 노드가 아닌 지점이
-    섞여 있다(이슈 #14). 그런 지점은 경유지로만 쓰고 강의동에 닿으면 멈춘다.
+    캠퍼스의 모든 장소가 그래프 노드이므로 경유지를 접을 필요가 없다. 지도의
+    적색 동선 하나가 간선 하나가 되고, 여러 건물이 같은 보도를 쓰면 그 간선을
+    함께 쓴다 — 통행이 실제로 겹치는 곳에서 겹친다.
     """
-    best = {source: 0.0}
-    queue = [(0.0, source)]
-    found = []
-    while queue:
-        distance, place = heapq.heappop(queue)
-        if distance > best.get(place, float("inf")):
-            continue                        # 더 짧은 경로가 이미 처리됨
-        if place != source and place in lecture_places:
-            found.append((place, distance))
-            continue                        # 건물을 지나쳐 더 뻗지 않는다
-        for neighbour, step in walks[place]:
-            candidate = distance + step
-            if candidate < best.get(neighbour, float("inf")):
-                best[neighbour] = candidate
-                heapq.heappush(queue, (candidate, neighbour))
-    return found
-
-
-def build_walk_links(places, walks, building_names):
-    """건물 1층끼리 잇는 WALK 간선. 거리는 경유지를 따라간 보행로 길이다."""
-    place_of_building = {}
-    for name, place in places.items():
-        if place["kind"] == "LECTURE" and place["building"]:
-            place_of_building[place["building"]] = name
-
-    missing = [name for name in building_names if name not in place_of_building]
-    if missing:
-        raise SystemExit(f"배치 정보가 없는 건물: {', '.join(missing)}")
-
-    lecture_places = set(place_of_building.values())
-    shortest = {}
-    for building in building_names:
-        source = place_of_building[building]
-        for target, distance in reachable_lectures(source, walks, lecture_places):
-            pair = tuple(sorted((source, target)))
-            if pair not in shortest or distance < shortest[pair]:
-                shortest[pair] = distance
-
-    shortest = prune_redundant_walks(shortest)
-
-    building_of_place = {name: place["building"] for name, place in places.items()}
     rows = []
-    for (source, target), distance in shortest.items():
-        rows.append(["WALK",
-                     floor_id(building_of_place[source], "1"),
-                     floor_id(building_of_place[target], "1"),
-                     str(round(distance)), WALK_CAPACITY])
+    for source in sorted(walks):
+        for target, distance in walks[source]:
+            if source >= target:
+                continue                # 무방향 간선을 한 번만
+            rows.append(["WALK",
+                         floor_id(places[source]["node"], "1"),
+                         floor_id(places[target]["node"], "1"),
+                         str(round(distance)), WALK_CAPACITY])
     rows.sort(key=lambda row: (row[1], row[2]))
     return rows
-
-
-def prune_redundant_walks(pairs):
-    """다른 건물을 거쳐 같거나 더 짧게 갈 수 있는 간선을 뺀다.
-
-    강의동을 거치지 않고 이어진다는 이유만으로 캠퍼스를 빙 도는 간선이 생긴다
-    (산학↔원화 1,140m 등). 같은 보도를 두 번 표현하는 셈이고 최단 경로에는 쓰이지
-    않는다. 긴 것부터 보면서, 그 간선을 빼고도 같거나 더 짧게 닿으면 버린다.
-    남는 거리는 모두 그대로다 — 최단 경로 길이는 바뀌지 않는다.
-    """
-    kept = dict(pairs)
-    for pair in sorted(pairs, key=lambda p: -pairs[p]):
-        source, target = pair
-        candidate = dict(kept)
-        del candidate[pair]
-        if walk_distance(candidate, source, target) <= kept[pair]:
-            kept = candidate
-    return kept
-
-
-def walk_distance(pairs, source, target):
-    """건물 간선만으로 이룬 그래프에서의 최단 거리. 닿지 못하면 무한대."""
-    graph = defaultdict(list)
-    for (a, b), distance in pairs.items():
-        graph[a].append((b, distance))
-        graph[b].append((a, distance))
-
-    best = {source: 0.0}
-    queue = [(0.0, source)]
-    while queue:
-        distance, place = heapq.heappop(queue)
-        if place == target:
-            return distance
-        if distance > best.get(place, float("inf")):
-            continue
-        for neighbour, step in graph[place]:
-            candidate = distance + step
-            if candidate < best.get(neighbour, float("inf")):
-                best[neighbour] = candidate
-                heapq.heappush(queue, (candidate, neighbour))
-    return float("inf")
 
 
 def write_csv(name, header, rows):
@@ -453,12 +378,16 @@ def build_campus(room_capacity, seen_floors, places, walks):
     building_ids = {name: f"B{i + 1:02d}" for i, name in enumerate(building_names)}
 
     # 건물 좌표는 안전보행지도 픽셀 기준이다. 화면이 이 좌표계를 그대로 쓴다.
-    place_of_building = {place["building"]: place for place in places.values()
-                         if place["kind"] == "LECTURE" and place["building"]}
+    place_of_node = {place["node"]: place for place in places.values()}
+    missing = [name for name in building_names if name not in place_of_node]
+    if missing:
+        raise SystemExit(f"배치 정보가 없는 건물: {', '.join(missing)}")
+
     building_rows = []
     for name in building_names:
-        place = place_of_building[name]
-        building_rows.append([building_ids[name], name, round(place["x"]), round(place["y"])])
+        place = place_of_node[name]
+        building_rows.append([building_ids[name], name, place["kind"],
+                              round(place["x"]), round(place["y"])])
 
     floor_rows = []
     room_rows = []
@@ -475,7 +404,19 @@ def build_campus(room_capacity, seen_floors, places, walks):
             link_rows.append(["STAIR", floor_id(name, lower), floor_id(name, upper),
                               STAIR_DISTANCE, STAIR_CAPACITY * stairs])
 
-    link_rows.extend(build_walk_links(places, walks, building_names))
+    # 강의가 없는 장소도 노드로 만든다. 생활관·정류장·교문은 학생이 출발하는
+    # 지점이고, 편의시설·운동장은 보행로가 갈라지는 분기점이라 노드가 없으면
+    # 통행이 어디서 겹치는지 알 수 없다. 층은 하나뿐이고 정원은 0이다.
+    for place in sorted(places.values(), key=lambda p: (p["kind"], p["node"])):
+        if place["kind"] == "LECTURE":
+            continue
+        name = place["node"]
+        building_ids[name] = f"P{len(building_ids) - len(building_names) + 1:02d}"
+        building_rows.append([building_ids[name], name, place["kind"],
+                              round(place["x"]), round(place["y"])])
+        floor_rows.append([floor_id(name, "1"), building_ids[name], "1", 0, 0])
+
+    link_rows.extend(build_walk_links(places, walks))
 
     for (building, number), seats in sorted(room_capacity.items()):
         room_rows.append([floor_id(building, parse_floor(number)), building, number, seats])
@@ -576,19 +517,21 @@ def main():
     buildings, floors, rooms, links = build_campus(room_capacity, seen_floors, places, walks)
     stair_links = [row for row in links if row[0] == "STAIR"]
     walk_links = [row for row in links if row[0] == "WALK"]
-    print(f"  건물 {len(buildings)}개 / 층 노드 {len(floors)}개")
+    lecture_nodes = [row for row in buildings if row[2] == "LECTURE"]
+    print(f"  노드 건물 {len(buildings)}개 (강의동 {len(lecture_nodes)}) / 층 노드 {len(floors)}개")
     print(f"  계단 간선 {len(stair_links)}개 / 보도 간선 {len(walk_links)}개")
     for name, count in sorted(STAIRS_PER_BUILDING.items()):
         print(f"  {name} 계단 {count}개 → 구간 통행 용량 {STAIR_CAPACITY * count}명")
-    print("  보도 간선 거리 (건물 1층 사이, 경유지 포함)")
-    for row in sorted(walk_links, key=lambda r: int(r[3])):
-        print(f"    {row[1]:<8} ↔ {row[2]:<8} {row[3]:>4}m")
+    by_kind = defaultdict(int)
+    for row in buildings:
+        by_kind[row[2]] += 1
+    print("  종류별 " + " · ".join(f"{k} {v}" for k, v in sorted(by_kind.items())))
 
     print("\n합성 학생 시간표 추출 중...")
     students, timetable = build_students_and_timetable(periods)
 
     print("\n산출물 작성 중...")
-    write_csv("buildings.csv", ["buildingId", "name", "x", "y"], buildings)
+    write_csv("buildings.csv", ["buildingId", "name", "kind", "x", "y"], buildings)
     write_csv("floors.csv", ["floorId", "buildingId", "floor", "capacity", "roomCount"], floors)
     write_csv("rooms.csv", ["floorId", "building", "room", "capacity"], rooms)
     write_csv("links.csv", ["type", "from", "to", "distance", "capacity"], links)
