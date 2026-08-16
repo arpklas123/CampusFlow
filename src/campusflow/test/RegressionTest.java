@@ -7,6 +7,8 @@ import campusflow.model.Campus;
 import campusflow.model.Floor;
 import campusflow.model.Link;
 import campusflow.model.LinkType;
+import campusflow.model.PlaceKind;
+import campusflow.model.Student;
 import campusflow.simulation.SimulationEngine;
 import campusflow.simulation.SimulationSnapshot;
 
@@ -109,5 +111,47 @@ public class RegressionTest implements TestSuite {
         check.truth("쉬는시간에 이동 인원이 잡힌다", breakTime.getMovingCount() > 0);
         check.truth("쉬는시간에도 층에 사람이 있다",
                 breakTime.getOccupancy().getTotalOnFloors() > 0);
+
+        checkOrigins(check, data);
+    }
+
+    /**
+     * 학생 출발 지점.
+     *
+     * 예전에는 '주중 가장 이른 수업이 열리는 층'이라는 대용값이라 그날 첫 수업이
+     * 그 층이면 등교 이동이 아예 발생하지 않았다. 이제 생활관이나 캠퍼스 진입
+     * 지점에서 출발한다 (이슈 #14).
+     */
+    private void checkOrigins(Assertions check, CampusData data) {
+        int dorm = 0;
+        int entrance = 0;
+        for (Student student : data.getStudents()) {
+            Floor origin = student.getStartFloor();
+            if (origin == null) {
+                check.fail("출발 층이 없다: " + student.getStudentId());
+                continue;
+            }
+            PlaceKind kind = origin.getBuilding().getKind();
+            if (kind == PlaceKind.DORM) {
+                dorm++;
+            } else if (kind == PlaceKind.GATE || kind == PlaceKind.STOP) {
+                entrance++;
+            } else {
+                check.fail("출발 지점이 생활관·교문·정류장이 아니다: "
+                        + student.getStudentId() + " → " + origin.getId()
+                        + " (" + kind.getDescription() + ")");
+                continue;
+            }
+            check.counted();
+        }
+
+        check.same("출발 지점 합계", data.getStudents().size(), dorm + entrance);
+
+        // 생활관 총 수용 2,460명 / 학생 8,096명 = 30.4%. 학번 해시로 뽑으므로
+        // 정확히 맞지는 않고 근방에 든다.
+        double share = dorm * 100.0 / data.getStudents().size();
+        check.truth("기숙사생 비율이 30% 근방 (실제 " + Math.round(share * 10) / 10.0 + "%)",
+                share > 28.0 && share < 33.0);
+        check.truth("통학생이 기숙사생보다 많다", entrance > dorm);
     }
 }

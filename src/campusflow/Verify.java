@@ -6,6 +6,7 @@ import campusflow.model.Building;
 import campusflow.model.Campus;
 import campusflow.model.Floor;
 import campusflow.model.Link;
+import campusflow.model.LinkType;
 import campusflow.model.Schedule;
 import campusflow.simulation.CongestionAnalyzer;
 import campusflow.simulation.Occupancy;
@@ -112,32 +113,42 @@ public class Verify {
 
         out.println("\n=== 간선별 주간 최대 동시 점유 (1분 단위 전수 조사) ===");
         out.println("  최대 동시 이동 " + maxMoving + "명 (" + maxMovingAt + ")");
-        out.println("  ※ 등교 이동은 절반가량이 빠져 있다 — 학생의 하루 출발 지점이");
-        out.println("     '주중 가장 이른 수업이 열리는 층'이라는 대용값이라, 그날 첫 수업이");
-        out.println("     그 층이면 이동이 발생하지 않는다. 생활관·정류장 노드 도입 대기 중.");
-        // 용량 0 은 '미정'이다 (보도 간선 — 이슈 #8). 초과 판정에서 빼고 표시도 달리한다.
+
+        // 용량 0 은 '미정'이다 (보도 간선 — 이슈 #8). 초과 판정에서 뺀다.
         int over = 0;
-        int unknown = 0;
+        int measured = 0;
         for (Link link : ordered) {
-            if (link.getCapacity() <= 0) {
-                unknown++;
-            } else if (peak.get(link) > link.getCapacity()) {
-                over++;
-            }
+            if (link.getCapacity() <= 0) continue;
+            measured++;
+            if (peak.get(link) > link.getCapacity()) over++;
         }
-        out.println("  정원 초과 간선 " + over + "/" + (ordered.size() - unknown) + "개"
-                + (unknown > 0 ? "  (용량 미정 " + unknown + "개 제외)" : ""));
-        for (int i = 0; i < Math.min(6, ordered.size()); i++) {
-            Link link = ordered.get(i);
+        out.println("  정원 초과 간선 " + over + "/" + measured + "개"
+                + "  (용량 미정 " + (ordered.size() - measured) + "개 제외)");
+
+        // 보도와 계단을 나눠 본다. 등교 동선이 들어오면서 보도 통행량이 계단을
+        // 압도해, 한 목록으로 두면 계단 병목이 묻힌다.
+        printTop(out, ordered, peak, peakAt, LinkType.STAIR, "계단", 6);
+        printTop(out, ordered, peak, peakAt, LinkType.WALK, "보도", 6);
+    }
+
+    private static void printTop(PrintStream out, java.util.List<Link> ordered,
+                                 java.util.Map<Link, Integer> peak,
+                                 java.util.Map<Link, String> peakAt,
+                                 LinkType type, String label, int limit) {
+        out.println("  [" + label + "]");
+        int shown = 0;
+        for (Link link : ordered) {
+            if (link.getType() != type) continue;
             int count = peak.get(link);
             if (link.getCapacity() <= 0) {
-                out.println(String.format("  %-18s %4d/  -   미정  %s",
+                out.println(String.format("    %-24s %4d/  -    미정  %s",
                         link.getName(), count, peakAt.get(link)));
             } else {
-                out.println(String.format("  %-18s %4d/%-4d %4d%%  %s",
+                out.println(String.format("    %-24s %4d/%-4d %4d%%  %s",
                         link.getName(), count, link.getCapacity(),
                         Math.round(count * 100.0 / link.getCapacity()), peakAt.get(link)));
             }
+            if (++shown >= limit) break;
         }
     }
 
