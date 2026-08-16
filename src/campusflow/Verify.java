@@ -58,6 +58,7 @@ public class Verify {
         report(out, engine, campus, "화", 10 * 60 + 30);
         report(out, engine, campus, "목", 9 * 60 + 25);   // 1교시 직전 쉬는시간
 
+        checkConnectivity(out, engine, campus);
         sweepStairs(out, engine, campus);
 
         long tickStart = System.currentTimeMillis();
@@ -114,17 +115,81 @@ public class Verify {
         out.println("  ※ 등교 이동은 절반가량이 빠져 있다 — 학생의 하루 출발 지점이");
         out.println("     '주중 가장 이른 수업이 열리는 층'이라는 대용값이라, 그날 첫 수업이");
         out.println("     그 층이면 이동이 발생하지 않는다. 생활관·정류장 노드 도입 대기 중.");
+        // 용량 0 은 '미정'이다 (보도 간선 — 이슈 #8). 초과 판정에서 빼고 표시도 달리한다.
         int over = 0;
+        int unknown = 0;
         for (Link link : ordered) {
-            if (peak.get(link) > link.getCapacity()) over++;
+            if (link.getCapacity() <= 0) {
+                unknown++;
+            } else if (peak.get(link) > link.getCapacity()) {
+                over++;
+            }
         }
-        out.println("  정원 초과 간선 " + over + "/" + ordered.size() + "개");
+        out.println("  정원 초과 간선 " + over + "/" + (ordered.size() - unknown) + "개"
+                + (unknown > 0 ? "  (용량 미정 " + unknown + "개 제외)" : ""));
         for (int i = 0; i < Math.min(6, ordered.size()); i++) {
             Link link = ordered.get(i);
             int count = peak.get(link);
-            out.println(String.format("  %-18s %4d/%d  %4d%%  %s",
-                    link.getName(), count, link.getCapacity(),
-                    Math.round(count * 100.0 / link.getCapacity()), peakAt.get(link)));
+            if (link.getCapacity() <= 0) {
+                out.println(String.format("  %-18s %4d/  -   미정  %s",
+                        link.getName(), count, peakAt.get(link)));
+            } else {
+                out.println(String.format("  %-18s %4d/%-4d %4d%%  %s",
+                        link.getName(), count, link.getCapacity(),
+                        Math.round(count * 100.0 / link.getCapacity()), peakAt.get(link)));
+            }
+        }
+    }
+
+    /**
+     * 층 그래프가 하나로 이어져 있는지, 건물 간 경로가 실제로 나오는지 확인한다.
+     *
+     * 보도 간선이 들어오기 전에는 건물별 11개 조각으로 끊겨 있어 건물 간 경로가
+     * 빈 리스트였다 (이슈 #8).
+     */
+    private static void checkConnectivity(PrintStream out, SimulationEngine engine,
+                                          Campus campus) {
+        out.println("\n=== 그래프 연결성 ===");
+
+        java.util.List<Floor> floors = campus.getFloors();
+        java.util.Set<Floor> reached = new java.util.HashSet<Floor>();
+        java.util.Deque<Floor> pending = new java.util.ArrayDeque<Floor>();
+        pending.add(floors.get(0));
+        reached.add(floors.get(0));
+        while (!pending.isEmpty()) {
+            Floor current = pending.removeFirst();
+            for (Link link : campus.getAdjacentLinks(current)) {
+                Floor next = link.getFrom().equals(current) ? link.getTo() : link.getFrom();
+                if (reached.add(next)) pending.addLast(next);
+            }
+        }
+        out.println("  연결 요소 크기 " + reached.size() + "/" + floors.size()
+                + (reached.size() == floors.size() ? "  — 하나로 이어짐" : "  — 끊긴 층 있음!"));
+
+        String[][] samples = {
+                { "본관-3F", "공학-5F" },
+                { "인문-B1F", "보건-4F" },
+                { "체육-2F", "원화-6F" },
+        };
+        for (int i = 0; i < samples.length; i++) {
+            Floor from = campus.getFloor(samples[i][0]);
+            Floor to = campus.getFloor(samples[i][1]);
+            if (from == null || to == null) continue;
+            java.util.List<Link> route = engine.getRouteFinder().toLinks(
+                    engine.getRouteFinder().findRoute(from, to));
+            if (route.isEmpty()) {
+                out.println("  " + samples[i][0] + " → " + samples[i][1] + "   경로 없음!");
+                continue;
+            }
+            double distance = 0;
+            StringBuilder steps = new StringBuilder();
+            for (Link link : route) {
+                distance += link.getDistance();
+                if (steps.length() > 0) steps.append(" · ");
+                steps.append(link.getType().getDescription());
+            }
+            out.println(String.format("  %-9s → %-9s %d구간 %4.0fm   %s",
+                    samples[i][0], samples[i][1], route.size(), distance, steps));
         }
     }
 

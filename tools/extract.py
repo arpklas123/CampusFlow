@@ -24,6 +24,8 @@ xlsx 원본 → 시뮬레이터용 CSV 추출.
 """
 
 import csv
+import heapq
+import math
 import os
 import re
 import sys
@@ -61,6 +63,34 @@ STAIR_CAPACITY = 40         # 계단 1개당 동시 통행 인원
 # 간선을 늘리는 대신 통행 용량에 계단 수를 곱한다.
 STAIRS_PER_BUILDING = {"본관": 2}
 DEFAULT_STAIRS = 1
+
+# 캠퍼스 배치와 보행로. 손으로 관리하는 파일이며 산출물이 아니다.
+CAMPUS_PLACES_CSV = os.path.join(DATA, "campus_places.csv")
+CAMPUS_WALKS_CSV = os.path.join(DATA, "campus_walks.csv")
+
+# 지도 픽셀 → 미터 축척.
+#
+# 안전보행지도의 건물 픽셀 좌표와 브이월드 POI 의 실제 위경도를 짝지어
+# 2D 유사변환(축척·회전·평행이동)을 최소제곱으로 적합해 얻었다. 대응점 8쌍에
+# 파라미터 4개라 과결정이다. 스포·학군·야외는 브이월드 POI DB 에 없어 빠졌다.
+#
+# 대응점을 하나씩 빼고 재적합하면 축척이 1.0838~1.1273 m/px 안에 들어온다.
+# 폭 3.93% — 300m 구간에서 약 12m, 도보 9초 차이다. 개별 건물 잔차는 RMS 16.5m
+# (최대 33.1m, 산학)로 지도 자체의 왜곡이지 매칭 오류는 아니다.
+#
+# 재확인:  python MapApi/campus_scale.py
+PIXEL_TO_METER = 1.1063
+
+# 보행로 통행 용량은 아직 근거가 없다.
+#
+# 안전보행지도의 적색 동선은 보행 전용로인데 국가 데이터에 없다 — 브이월드
+# 보도구간 레이어(lt_c_a4subsidiarysection)는 캠퍼스를 덮지 않고, 도로중심선의
+# 도로폭(rvwd)은 차도 기준이라 그대로 쓸 수 없다.
+#
+# 0 은 '용량 미정'이다. CongestionAnalyzer.getRatio() 가 capacity <= 0 을 0.0 으로
+# 돌려주므로 보도는 병목 판정에서 빠진다. 거리는 정상이라 경로 탐색과 이동 시간은
+# 그대로 계산된다. 이슈 #8.
+WALK_CAPACITY = 0
 
 # 강의실이 아닌 값 — 이동 대상에서 제외한다.
 NON_ROOM_MARKERS = ("원격", "강의실없음", "미정")
@@ -259,6 +289,141 @@ def load_room_capacity():
 
 # ---------------------------------------------------------------- 산출물 작성
 
+def read_layout_csv(path):
+    """주석(#)과 헤더를 걷어낸 행 목록. 캠퍼스 배치 파일용."""
+    rows = []
+    with open(path, encoding="utf-8") as handle:
+        header_seen = False
+        for line in handle:
+            line = line.strip()
+            if not line or line.startswith("#"):
+                continue
+            if not header_seen:
+                header_seen = True
+                continue
+            rows.append(line.split(","))
+    return rows
+
+
+def load_campus_layout():
+    """캠퍼스 배치와 보행로. 좌표는 지도 이미지 픽셀 기준이다."""
+    places = {}
+    for name, kind, building, x, y in read_layout_csv(CAMPUS_PLACES_CSV):
+        places[name] = {"kind": kind, "building": building,
+                        "x": float(x), "y": float(y)}
+
+    walks = defaultdict(list)
+    edges = 0
+    for source, target in read_layout_csv(CAMPUS_WALKS_CSV):
+        for name in (source, target):
+            if name not in places:
+                raise SystemExit(f"보행로가 모르는 장소를 가리킨다: {name}")
+        distance = math.hypot(places[source]["x"] - places[target]["x"],
+                              places[source]["y"] - places[target]["y"]) * PIXEL_TO_METER
+        walks[source].append((target, distance))
+        walks[target].append((source, distance))
+        edges += 1
+    return places, walks, edges
+
+
+def reachable_lectures(source, walks, lecture_places):
+    """source 에서 다른 강의동을 거치지 않고 닿는 강의동들. (장소, 거리) 목록.
+
+    보행로 그래프에는 정류장·교문·편의시설처럼 아직 시뮬레이션 노드가 아닌 지점이
+    섞여 있다(이슈 #14). 그런 지점은 경유지로만 쓰고 강의동에 닿으면 멈춘다.
+    """
+    best = {source: 0.0}
+    queue = [(0.0, source)]
+    found = []
+    while queue:
+        distance, place = heapq.heappop(queue)
+        if distance > best.get(place, float("inf")):
+            continue                        # 더 짧은 경로가 이미 처리됨
+        if place != source and place in lecture_places:
+            found.append((place, distance))
+            continue                        # 건물을 지나쳐 더 뻗지 않는다
+        for neighbour, step in walks[place]:
+            candidate = distance + step
+            if candidate < best.get(neighbour, float("inf")):
+                best[neighbour] = candidate
+                heapq.heappush(queue, (candidate, neighbour))
+    return found
+
+
+def build_walk_links(places, walks, building_names):
+    """건물 1층끼리 잇는 WALK 간선. 거리는 경유지를 따라간 보행로 길이다."""
+    place_of_building = {}
+    for name, place in places.items():
+        if place["kind"] == "LECTURE" and place["building"]:
+            place_of_building[place["building"]] = name
+
+    missing = [name for name in building_names if name not in place_of_building]
+    if missing:
+        raise SystemExit(f"배치 정보가 없는 건물: {', '.join(missing)}")
+
+    lecture_places = set(place_of_building.values())
+    shortest = {}
+    for building in building_names:
+        source = place_of_building[building]
+        for target, distance in reachable_lectures(source, walks, lecture_places):
+            pair = tuple(sorted((source, target)))
+            if pair not in shortest or distance < shortest[pair]:
+                shortest[pair] = distance
+
+    shortest = prune_redundant_walks(shortest)
+
+    building_of_place = {name: place["building"] for name, place in places.items()}
+    rows = []
+    for (source, target), distance in shortest.items():
+        rows.append(["WALK",
+                     floor_id(building_of_place[source], "1"),
+                     floor_id(building_of_place[target], "1"),
+                     str(round(distance)), WALK_CAPACITY])
+    rows.sort(key=lambda row: (row[1], row[2]))
+    return rows
+
+
+def prune_redundant_walks(pairs):
+    """다른 건물을 거쳐 같거나 더 짧게 갈 수 있는 간선을 뺀다.
+
+    강의동을 거치지 않고 이어진다는 이유만으로 캠퍼스를 빙 도는 간선이 생긴다
+    (산학↔원화 1,140m 등). 같은 보도를 두 번 표현하는 셈이고 최단 경로에는 쓰이지
+    않는다. 긴 것부터 보면서, 그 간선을 빼고도 같거나 더 짧게 닿으면 버린다.
+    남는 거리는 모두 그대로다 — 최단 경로 길이는 바뀌지 않는다.
+    """
+    kept = dict(pairs)
+    for pair in sorted(pairs, key=lambda p: -pairs[p]):
+        source, target = pair
+        candidate = dict(kept)
+        del candidate[pair]
+        if walk_distance(candidate, source, target) <= kept[pair]:
+            kept = candidate
+    return kept
+
+
+def walk_distance(pairs, source, target):
+    """건물 간선만으로 이룬 그래프에서의 최단 거리. 닿지 못하면 무한대."""
+    graph = defaultdict(list)
+    for (a, b), distance in pairs.items():
+        graph[a].append((b, distance))
+        graph[b].append((a, distance))
+
+    best = {source: 0.0}
+    queue = [(0.0, source)]
+    while queue:
+        distance, place = heapq.heappop(queue)
+        if place == target:
+            return distance
+        if distance > best.get(place, float("inf")):
+            continue
+        for neighbour, step in graph[place]:
+            candidate = distance + step
+            if candidate < best.get(neighbour, float("inf")):
+                best[neighbour] = candidate
+                heapq.heappush(queue, (candidate, neighbour))
+    return float("inf")
+
+
 def write_csv(name, header, rows):
     path = os.path.join(OUT, name)
     with open(path, "w", encoding="utf-8", newline="") as handle:
@@ -268,7 +433,7 @@ def write_csv(name, header, rows):
     print(f"  {os.path.relpath(path, ROOT)}  {len(rows):,}행")
 
 
-def build_campus(room_capacity, seen_floors):
+def build_campus(room_capacity, seen_floors, places, walks):
     """강의실 목록 → 건물 / 층 / 계단 간선.
 
     강의가 없어 정원이 0인 층도 노드로 남긴다. 물리적으로 존재하는 층이고,
@@ -287,8 +452,13 @@ def build_campus(room_capacity, seen_floors):
                             key=lambda b: -sum(v["capacity"] for (bb, _), v in floors.items() if bb == b))
     building_ids = {name: f"B{i + 1:02d}" for i, name in enumerate(building_names)}
 
-    # 건물 — 좌표는 후속 결정 사항이라 0으로 둔다.
-    building_rows = [[building_ids[name], name, 0, 0] for name in building_names]
+    # 건물 좌표는 안전보행지도 픽셀 기준이다. 화면이 이 좌표계를 그대로 쓴다.
+    place_of_building = {place["building"]: place for place in places.values()
+                         if place["kind"] == "LECTURE" and place["building"]}
+    building_rows = []
+    for name in building_names:
+        place = place_of_building[name]
+        building_rows.append([building_ids[name], name, round(place["x"]), round(place["y"])])
 
     floor_rows = []
     room_rows = []
@@ -304,6 +474,8 @@ def build_campus(room_capacity, seen_floors):
         for lower, upper in zip(levels, levels[1:]):
             link_rows.append(["STAIR", floor_id(name, lower), floor_id(name, upper),
                               STAIR_DISTANCE, STAIR_CAPACITY * stairs])
+
+    link_rows.extend(build_walk_links(places, walks, building_names))
 
     for (building, number), seats in sorted(room_capacity.items()):
         room_rows.append([floor_id(building, parse_floor(number)), building, number, seats])
@@ -394,11 +566,23 @@ def main():
     print("\n실 강의 데이터에서 강의실 정원 산출 중...")
     room_capacity, seen_floors = load_room_capacity()
 
-    print("\n건물 / 층 / 계단 구성 중...")
-    buildings, floors, rooms, links = build_campus(room_capacity, seen_floors)
-    print(f"  건물 {len(buildings)}개 / 층 노드 {len(floors)}개 / 계단 간선 {len(links)}개")
+    print("\n캠퍼스 배치 읽는 중...")
+    places, walks, walk_edges = load_campus_layout()
+    lecture_count = sum(1 for p in places.values() if p["kind"] == "LECTURE")
+    print(f"  장소 {len(places)}곳 (강의동 {lecture_count}) / 보행로 {walk_edges}구간")
+    print(f"  축척 {PIXEL_TO_METER} m/px — MapApi/campus_scale.py 적합값")
+
+    print("\n건물 / 층 / 간선 구성 중...")
+    buildings, floors, rooms, links = build_campus(room_capacity, seen_floors, places, walks)
+    stair_links = [row for row in links if row[0] == "STAIR"]
+    walk_links = [row for row in links if row[0] == "WALK"]
+    print(f"  건물 {len(buildings)}개 / 층 노드 {len(floors)}개")
+    print(f"  계단 간선 {len(stair_links)}개 / 보도 간선 {len(walk_links)}개")
     for name, count in sorted(STAIRS_PER_BUILDING.items()):
         print(f"  {name} 계단 {count}개 → 구간 통행 용량 {STAIR_CAPACITY * count}명")
+    print("  보도 간선 거리 (건물 1층 사이, 경유지 포함)")
+    for row in sorted(walk_links, key=lambda r: int(r[3])):
+        print(f"    {row[1]:<8} ↔ {row[2]:<8} {row[3]:>4}m")
 
     print("\n합성 학생 시간표 추출 중...")
     students, timetable = build_students_and_timetable(periods)
@@ -422,7 +606,9 @@ def main():
         detail = " ".join(f"{lv}:{c}" for lv, c, _ in levels)
         print(f"  {name:6s} 정원 {total:5,d}  층 {len(levels):2d}개   {detail}")
 
-    print("\n  건물 좌표(x, y)와 건물 간 WALK 간선은 후속 작업이라 비어 있습니다.")
+    print("\n  건물 좌표는 안전보행지도 픽셀 기준입니다.")
+    print("  WALK 간선의 capacity 0 은 '용량 미정'입니다 — 거리는 정상이라 경로와")
+    print("  이동 시간은 계산되지만 보도 병목은 판정에서 빠집니다 (이슈 #8).")
 
 
 if __name__ == "__main__":
