@@ -101,12 +101,14 @@ java -cp out campusflow.Verify
 
 ```
 로딩 514ms
-  건물 11 / 층 51 / 간선 40 / 학생 8096
+  건물 32 / 층 72 / 간선 86 / 학생 8096
   시간대 08:50 ~ 22:20
 순수성 검사(월 14:30 두 번 계산): 동일
 되감기 검사: 동일
 틱 81회 계산 516ms (평균 6ms)
 ```
+
+규모 수치는 `data/generated`와 `RegressionTest`의 고정값에 맞춘 것이고, **소요 시간은 예시라 환경에 따라 다르다.**
 
 ## 테스트
 
@@ -130,6 +132,8 @@ run-tests.bat        :: Windows
 
 묶음 7/7 통과 · 검사 62157개 · 872ms
 ```
+
+검사 개수와 소요 시간은 **예시다.** 데이터 규모가 바뀌면 `IntegrityTest`처럼 전수 대조하는 묶음의 검사 수가 함께 변한다.
 
 층 판별 규칙은 `tools/extract.py`(Python)에 있고 런타임 Java에는 없다. `FloorRuleTest`가 규칙을 한 번 더 적어 두고 `rooms.csv` 전수와 대조하는 구조라, 추출 쪽 규칙을 고치면 이쪽도 같이 고쳐야 한다. 어긋나면 걸리도록 일부러 그렇게 두었다.
 
@@ -180,11 +184,11 @@ STAIR,본관-2F,본관-3F,20,80
 WALK,본관-1F,원화-1F,184,0
 ```
 
-`STAIR`는 건물 내 인접 층, `WALK`는 건물 간 1층 연결이다. 계단 40개 + 보도 16개.
+`STAIR`는 건물 내 인접 층, `WALK`는 건물 간 1층 연결이다. 계단 40개 + 보도 46개 = 86개.
 
 `WALK`의 `capacity` **0은 '용량 미정'**이다. 안전보행지도의 적색 동선은 보행 전용로인데 국가 데이터에 없다 — 브이월드 보도구간 레이어는 캠퍼스를 덮지 않고, 도로중심선의 도로폭은 차도 기준이라 그대로 쓸 수 없다. `CongestionAnalyzer.getRatio()`가 `capacity <= 0`을 `0.0`으로 돌려주므로 **보도는 병목 판정에서 빠진다.** 거리는 정상이라 경로 탐색과 이동 시간은 그대로 계산된다.
 
-`WALK` 거리는 정류장·교문·편의시설 같은 경유지를 따라간 보행로 길이다. 그 지점들은 아직 시뮬레이션 노드가 아니라 경유지로만 쓰인다 (이슈 #14).
+`WALK` 거리는 정류장·교문·편의시설 같은 지점을 따라간 보행로 길이다. **그 지점들도 전부 시뮬레이션 노드다** — 생활관·정류장·교문은 학생이 출발하는 곳이고, 편의시설·운동장은 보행로가 갈라지는 분기점이라 노드가 없으면 통행이 어디서 겹치는지 알 수 없다 (이슈 #14).
 
 ### 거리 축척
 
@@ -257,7 +261,7 @@ period,startTime,endTime
 | `26-2_수강인원현황.xlsx` | 강좌별 실 수강인원 1,675건 |
 | `synthetic_student_timetables.xlsx` | 합성 학생 8,096명 / 수강배정 49,142건 (실 수강인원과 차이 0) |
 
-이 데이터를 층 단위로 연결하는 작업이 진행 중이다. 아래 참고.
+층 단위 연결은 끝났다 — `tools/extract.py`가 이 xlsx들을 읽어 `data/generated`의 CSV 6종을 만들고, 런타임은 그 CSV만 읽는다. 순수 JDK로는 xlsx를 못 읽기 때문이며, **Apache POI를 본체에 넣지 않는다.** 아래 참고.
 
 ## 층 단위 세분화
 
@@ -366,15 +370,28 @@ CampusFlow/
 │  ├─ campus_places.csv      캠퍼스 배치 (수기 관리)
 │  ├─ campus_walks.csv       보행로 (수기 관리)
 │  └─ *.xlsx                 원본 데이터셋
+│  └─ test/                  TestRunner + 검사 묶음 7개
+├─ data/
+│  └─ dorms.csv              생활관 수용 인원 (수기 관리)
 ├─ tools/                    xlsx → CSV 추출, 목업 생성
 ├─ docs/ARCHITECTURE.md      아키텍처 설계 문서
+├─ docs/DEFECTS.md           1차 구현 결함 목록
 ├─ docs/mockup.html          화면 설계 목업
 ├─ run.bat / run.sh          빌드 + 실행 스크립트
+├─ run-tests.bat / .sh       테스트 스크립트
 └─ CLAUDE.md                 Claude Code 작업 가이드
 ```
 
-의존 방향은 `gui → simulation → algorithm → model`, `io → model` 단방향이다.
+의존 방향은 `gui → simulation → algorithm → model`, `io → model` 단방향이다. `test`는 예외로 전부에 의존하지만 아무것도 `test`에 의존하지 않는다.
 
 가변 상태는 `Occupancy` 하나뿐이다. 모델은 전부 불변이고 인원을 들고 있지 않다.
 
-설계 배경, 데이터 흐름, 현재 구조의 한계와 개선 로드맵은 **[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)** 에 정리되어 있다.
+## 문서
+
+| 문서 | 내용 |
+|---|---|
+| **[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)** | 설계 배경, 데이터 흐름, 층 단위 설계, 남은 과제와 로드맵 |
+| **[docs/DEFECTS.md](docs/DEFECTS.md)** | 1차 구현 전수 검토에서 나온 결함 9건 — 증상·원인·제안과 조치 순서 |
+| **[docs/mockup.html](docs/mockup.html)** | 구현 목표 화면. GUI 작업 전에 브라우저로 열어볼 것 |
+
+두 문서의 역할이 다르다. `ARCHITECTURE.md`가 **알고 미룬 것**을 적는다면 `DEFECTS.md`는 **모르고 남은 것**을 적는다.

@@ -101,6 +101,8 @@ src/campusflow/
 
 상세한 데이터 흐름과 설계 배경은 `docs/ARCHITECTURE.md`에 있다. 구조를 바꾸는 작업을 할 때는 먼저 읽을 것.
 
+**알려진 결함은 `docs/DEFECTS.md`에 있다.** 1차 구현 전수 검토에서 나온 9건이며 아직 미수정이다. `ARCHITECTURE.md`가 *알고 미룬 것*을 적는다면 이쪽은 *모르고 남은 것*을 적는다. 건드리는 파일이 목록에 있으면 먼저 확인할 것 — 특히 `RouteFinder`(스레드 경쟁) · `DataLoader`/`ReportGenerator`(CSV 왕복·조용한 행 폐기) · `SimulationEngine`(장거리 통학 잘림).
+
 ## 코드 컨벤션
 
 기존 코드 스타일을 따를 것:
@@ -132,7 +134,7 @@ src/campusflow/
 - **`synthetic_student_timetables.xlsx`는 이미 완성된 산출물이다.** 재생성하지 말 것. `수강배정` 시트에 `수업시간`·`강의실`이 실 시간표와 조인된 상태로 들어있다.
 - **교시 → 시각 매핑은 `data/periods.csv`로 외부화돼 있다. 코드에 상수로 박지 말 것.** 1교시 09:30-10:20 기준, 50분 수업 + 10분 휴식(60분 주기). 0교시는 09:00-09:30.
 - **하루 시간대는 데이터에서 계산한다.** `SimulationEngine`이 로드된 시간표의 최소 시작·최대 종료로 08:50~22:20을 잡는다. 상수로 박지 말 것.
-- 실 데이터 규모는 층 노드 51개 / 간선 56개(계단 40 + 보도 16) / 학생 8,096명 / 수업 배정 52,002행. 로딩 약 0.5초, 틱당 계산 약 3ms.
+- 실 데이터 규모는 건물 노드 32개 / 층 노드 72개(강의동 51 + 비강의 21) / 간선 86개(계단 40 + 보도 46) / 학생 8,096명 / 수업 배정 52,002행. 고정값은 `RegressionTest`가 들고 있다.
 
 ### 캠퍼스 배치
 
@@ -143,7 +145,7 @@ src/campusflow/
 Swing(`CampusMapPanel`)과 목업이 **같은 파일을 읽는다.** 어느 한쪽에 좌표를 하드코딩하지 말 것 — 배치가 갈라진다.
 
 - 데이터의 건물명 ↔ 지도상 명칭이 다르다: `본관`=대학본관, `학군`=학군단(ROTC), `야외`=운동장(서), `산학`=산학협력관(지도의 `글로컬산학협력관`이 **아님**).
-- 생활관·편의시설·셔틀 정류장·교문은 좌표만 있고 **아직 그래프 노드가 아니다.** 화면에는 그려지지만 클릭할 수 없다 (이슈 #14).
+- 생활관·편의시설·셔틀 정류장·교문도 **전부 그래프 노드다** (이슈 #14). 다만 층 뷰로 내려갈 것이 없어 지도에서 클릭 대상은 아니다 — `CampusMapPanel.findBuildingAt()`이 `isLecture()`로 거른다.
 
 ### 도구
 
@@ -188,8 +190,8 @@ python tools/peek_xlsx.py       # xlsx 원본을 콘솔에서 확인 (인자 없
 | 이동 시작 가능 시점 (수업 10분 전) | `SimulationEngine.MOVE_WINDOW_MINUTES` |
 | 출발 분산 폭 (3분) | `SimulationEngine.DEPARTURE_SPREAD_MINUTES` |
 | 수업 후 머무는 시간 (5분) | `SimulationEngine.LINGER_MINUTES` |
-| 틱 간격 (5분) | `CampusFlowFrame.STEP_MINUTES` |
-| 타이머 주기 (1초) | `CampusFlowFrame`의 `Timer` 생성자 |
+| 틱 간격 (1분) | `CampusFlowFrame.STEP_MINUTES` |
+| 타이머 주기 (200ms ÷ 배속) | `CampusFlowFrame`의 `Timer` 생성자 |
 | 화면 색·서체 | `gui/Theme` — 값이 `docs/mockup.html` 과 같아야 한다 |
 | 재생 배속 | `CampusFlowFrame.SPEEDS` |
 | 계단 거리·용량·개수 | `tools/extract.py`의 `STAIR_DISTANCE` / `STAIR_CAPACITY` / `STAIRS_PER_BUILDING` |
@@ -205,7 +207,7 @@ python tools/peek_xlsx.py       # xlsx 원본을 콘솔에서 확인 (인자 없
 
 **정원 0인 층이 있다.** 본관 7·8·9층과 스포 3층은 상담 배정만 있어 정원이 0이다. 노드로는 남아 있으니 `capacity == 0`을 정상 값으로 다룰 것 — 나누기 전에 반드시 확인한다. `CongestionAnalyzer.getRatio()`가 이미 방어한다.
 
-**층 그래프는 하나로 이어져 있다.** 층 51개 전부가 한 연결 요소다. `본관-3F → 공학-5F`가 계단 → 도보 → 계단으로 나온다. `campusflow.Verify`가 이걸 확인한다.
+**층 그래프는 하나로 이어져 있다.** 층 72개 전부가 한 연결 요소다. `본관-3F → 공학-5F`가 계단 → 도보 → 계단으로 나온다. `campusflow.Verify`가 이걸 확인한다.
 
 **보도 간선의 `capacity`는 0이다 — '용량 미정'이라는 뜻.** 정원 0인 층과 같은 취급이라 `getRatio()`가 `0.0`을 돌려주고 병목 판정에서 빠진다. 나누기 전에 반드시 확인할 것 — `Verify`가 이걸 안 하다가 `9223372036854775807%`를 찍은 적이 있다. 임의로 값을 채워 넣지 말 것 (#8).
 
