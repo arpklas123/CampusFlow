@@ -26,7 +26,14 @@ import java.util.concurrent.atomic.AtomicReference;
  *
  * <p><b>경쟁을 유발해서 잡지 않는다.</b> 32스레드 200라운드로 재현율이 1.5%라
  * 영구 검사로 쓸 수 없다. 대신 <b>경쟁이 성립할 수 없는 성질</b>을 단언한다 —
- * 로딩이 끝나면 캐시가 완비되어 이후 쓰기가 없어야 한다. 이건 결정적이다.
+ * 조회가 내부 상태를 바꾸지 않으면 동시 쓰기 자체가 없다. 이건 결정적이다.
+ *
+ * <p><b>이건 설계 결정이다.</b> {@code synchronized} 로 지연 캐시를 감싸는 것도
+ * 스레드 안전하지만, 그러면 조회가 여전히 쓰기를 일으키므로 이 검사에 걸린다.
+ * {@code CLAUDE.md} 가 <i>"가변 상태는 Occupancy 하나뿐"</i> 이라고 못박고 있고
+ * {@code RouteFinder} 캐시가 그 규약의 유일한 예외였다. 예외를 없애는 쪽으로 정한다 —
+ * 락을 걸어 예외를 유지하는 것보다 기존 설계 의도에 맞는다. 다르게 가려면 이 검사부터
+ * 바꿔야 하며, 그때는 왜 규약을 바꾸는지 커밋에 남길 것.
  */
 public class ConcurrencyTest implements TestSuite {
     private static final int THREADS = 16;
@@ -40,39 +47,39 @@ public class ConcurrencyTest implements TestSuite {
         CampusData data = new DataLoader().load(new File(DataLoader.DEFAULT_DIRECTORY));
         Campus campus = data.getCampus();
 
-        cacheIsCompleteAfterConstruction(check, campus);
+        lookupDoesNotMutate(check, campus);
         concurrentLookupsAgree(check, campus);
     }
 
     /**
-     * 생성이 끝나면 캐시가 전 출발 층에 대해 채워져 있어야 한다.
+     * <b>조회는 내부 상태를 바꾸지 않는다.</b>
      *
      * 지연 채움이면 조회 때마다 {@code HashMap} 에 쓰기가 일어나고, 두 스레드가
      * 겹치면 리사이즈 중 항목이 사라져 {@code resolve()} 가 {@code null} 을 돌려준다.
-     * 미리 채워 두면 이후는 읽기뿐이라 경쟁 자체가 성립하지 않는다.
+     * 조회에 쓰기가 없으면 그 경로 자체가 사라진다.
      *
-     * 층이 72개뿐이라 워밍업 비용이 사실상 없고, "로딩이 끝나면 캠퍼스는 불변"이라는
-     * 기존 설계 의도와도 맞는다.
+     * 캐시 크기가 특정 값이어야 한다고 하지 않는다 — 미리 채워 두든, 캐시를 아예
+     * 두지 않든 상관없다. <b>읽기가 쓰기를 일으키지 않는 것</b>만 본다.
      */
-    @SuppressWarnings("unchecked")
-    private void cacheIsCompleteAfterConstruction(Assertions check, Campus campus)
-            throws Exception {
+    private void lookupDoesNotMutate(Assertions check, Campus campus) throws Exception {
         RouteFinder finder = new RouteFinder(campus);
-        int expected = campus.getFloors().size();
-
-        Map<Floor, ?> previous = readCache(finder, "previousByOrigin");
-        Map<Floor, ?> distances = readCache(finder, "distanceByOrigin");
-
-        check.same("생성 직후 경로 캐시가 전 출발 층에 대해 채워져 있다",
-                expected, previous.size());
-        check.same("생성 직후 거리 캐시가 전 출발 층에 대해 채워져 있다",
-                expected, distances.size());
-
-        // 조회가 캐시를 더 건드리지 않아야 한다 = 이후 쓰기 없음
         List<Floor> floors = campus.getFloors();
-        finder.findRoute(floors.get(0), floors.get(floors.size() - 1));
-        check.same("조회 후에도 경로 캐시 크기가 그대로다",
-                expected, readCache(finder, "previousByOrigin").size());
+
+        int previousBefore = readCache(finder, "previousByOrigin").size();
+        int distanceBefore = readCache(finder, "distanceByOrigin").size();
+
+        // 서로 다른 출발지로 여러 번 조회한다 — 지연 캐시라면 여기서 자란다
+        for (int i = 0; i < Math.min(8, floors.size()); i++) {
+            Floor origin = floors.get(i);
+            Floor target = floors.get((i * 7 + 13) % floors.size());
+            finder.findRoute(origin, target);
+            finder.getDistance(origin, target);
+        }
+
+        check.same("조회가 경로 캐시를 바꾸지 않는다",
+                previousBefore, readCache(finder, "previousByOrigin").size());
+        check.same("조회가 거리 캐시를 바꾸지 않는다",
+                distanceBefore, readCache(finder, "distanceByOrigin").size());
     }
 
     @SuppressWarnings("unchecked")
