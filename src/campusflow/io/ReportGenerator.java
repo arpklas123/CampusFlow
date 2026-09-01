@@ -76,8 +76,11 @@ public class ReportGenerator {
      * CSV 이스케이프.
      *
      * 교과목명과 강의실 이름에 쉼표가 들어갈 수 있어 반드시 거쳐야 한다.
+     *
+     * 상태를 쓰지 않는 순수 함수라 {@code static} 이다. {@link DataLoader#splitCsvLine}
+     * 과 짝이 맞아야 하므로 왕복 검사에서 직접 부른다.
      */
-    private String escape(String value) {
+    public static String escape(String value) {
         if (value == null) return "";
         boolean needsQuotes = value.indexOf(',') >= 0
                 || value.indexOf('"') >= 0
