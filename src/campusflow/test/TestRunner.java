@@ -31,6 +31,8 @@ public class TestRunner {
         suites.add(new FloorRuleTest());
         suites.add(new IntegrityTest());
         suites.add(new RegressionTest());
+        suites.add(new InvariantTest());
+        suites.add(new ConcurrencyTest());
 
         int totalChecks = 0;
         int failedSuites = 0;
