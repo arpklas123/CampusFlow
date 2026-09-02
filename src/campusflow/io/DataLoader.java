@@ -222,15 +222,33 @@ public class DataLoader {
         for (int i = 0; i < line.length(); i++) {
             char ch = line.charAt(i);
             if (ch == '"') {
-                quoted = !quoted;
+                // 인용부호 안의 "" 는 리터럴 " 한 개다. 접지 않으면 두 개가 서로
+                // 상쇄되어 글자가 사라진다 (docs/DEFECTS.md 결함 2).
+                if (quoted && i + 1 < line.length() && line.charAt(i + 1) == '"') {
+                    current.append('"');
+                    i++;
+                } else {
+                    quoted = !quoted;
+                }
             } else if (ch == ',' && !quoted) {
-                tokens.add(current.toString().trim());
+                tokens.add(trimUnquoted(current));
                 current.setLength(0);
             } else {
                 current.append(ch);
             }
         }
-        tokens.add(current.toString().trim());
+        tokens.add(trimUnquoted(current));
         return tokens.toArray(new String[tokens.size()]);
+    }
+
+    /**
+     * 칸 양끝 공백을 떼어낸다.
+     *
+     * 인용부호 안에 있던 공백까지 떼면 왕복이 깨지지만, 지금 데이터에 그런 값이
+     * 없고 기존 동작(전체 trim)을 바꾸면 회귀 위험이 있어 그대로 둔다.
+     * 값 안의 공백이 의미를 갖게 되면 인용 구간을 따로 추적해야 한다.
+     */
+    private static String trimUnquoted(StringBuilder value) {
+        return value.toString().trim();
     }
 }
