@@ -8,6 +8,7 @@ package campusflow.model;
  *
  * 식별자는 {@code "본관-3F"} 형식이며 지하는 {@code "인문-B1F"}, {@code "자연-B2F"} 처럼 쓴다.
  * 층 표기 {@code label}은 지상이면 {@code "3"}, 지하면 {@code "B1"} 이다.
+ * Campus에 등록된 인스턴스 자체를 맵 키로 사용한다. ID가 같아도 별개 객체는 대체할 수 없다.
  */
 public class Floor {
     private final String id;
@@ -15,8 +16,18 @@ public class Floor {
     private final String label;
     private final int capacity;
     private final int roomCount;
+    private final int level;
 
     public Floor(String id, Building building, String label, int capacity, int roomCount) {
+        try {
+            if (label == null || !label.matches("B?[1-9][0-9]*")) {
+                throw new NumberFormatException();
+            }
+            this.level = label.startsWith("B")
+                    ? -Integer.parseInt(label.substring(1)) : Integer.parseInt(label);
+        } catch (NumberFormatException invalid) {
+            throw new IllegalArgumentException("층 표기가 올바르지 않습니다: " + label, invalid);
+        }
         this.id = id;
         this.building = building;
         this.label = label;
@@ -56,10 +67,7 @@ public class Floor {
 
     /** 지하는 음수, 지상은 양수. 정렬과 층수 차이 계산에 쓴다. */
     public int getLevel() {
-        if (isUnderground()) {
-            return -Integer.parseInt(label.substring(1));
-        }
-        return Integer.parseInt(label);
+        return level;
     }
 
     /** 화면 표기용. "3층", "지하1층". */

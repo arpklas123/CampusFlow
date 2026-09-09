@@ -44,22 +44,22 @@ public class FloorRuleTest implements TestSuite {
 
         int mismatched = 0;
         for (String[] row : rooms) {
+            check.counted();
             String floorId = row[0];
             String building = row[1];
             String room = row[2];
             String expected = building + "-" + floorOf(room) + "F";
             if (expected.equals(floorId)) {
-                check.counted();
                 continue;
             }
             mismatched++;
             if (mismatched <= SHOWN_FAILURES) {
-                check.fail("층 판별 어긋남 — " + building + " " + room
+                check.recordFailure("층 판별 어긋남 — " + building + " " + room
                         + " 기대 " + expected + " 실제 " + floorId);
             }
         }
         if (mismatched > SHOWN_FAILURES) {
-            check.fail("… 층 판별 어긋남 " + (mismatched - SHOWN_FAILURES) + "건 더 있음");
+            check.recordFailure("… 층 판별 어긋남 " + (mismatched - SHOWN_FAILURES) + "건 더 있음");
         }
     }
 

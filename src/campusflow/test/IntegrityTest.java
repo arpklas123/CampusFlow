@@ -49,17 +49,16 @@ public class IntegrityTest implements TestSuite {
         // 학생 출발 층
         int missingStart = 0;
         for (Student student : data.getStudents()) {
+            check.counted();
             if (student.getStartFloor() == null || !known.contains(student.getStartFloor())) {
                 missingStart++;
                 if (missingStart <= SHOWN_FAILURES) {
-                    check.fail("학생 출발 층이 캠퍼스에 없다: " + student.getStudentId());
+                    check.recordFailure("학생 출발 층이 캠퍼스에 없다: " + student.getStudentId());
                 }
-            } else {
-                check.counted();
             }
         }
         if (missingStart > SHOWN_FAILURES) {
-            check.fail("… 출발 층 없는 학생 " + (missingStart - SHOWN_FAILURES) + "명 더");
+            check.recordFailure("… 출발 층 없는 학생 " + (missingStart - SHOWN_FAILURES) + "명 더");
         }
 
         // 수업 배정
@@ -70,22 +69,22 @@ public class IntegrityTest implements TestSuite {
             if (timeTable == null) continue;
             for (Schedule schedule : timeTable.getSchedules()) {
                 checkedSchedules++;
+                check.counted();
                 boolean valid = schedule.getFloor() != null
                         && known.contains(schedule.getFloor())
                         && schedule.getStartMinutes() < schedule.getEndMinutes();
                 if (valid) {
-                    check.counted();
                     continue;
                 }
                 badSchedules++;
                 if (badSchedules <= SHOWN_FAILURES) {
-                    check.fail("수업 배정이 잘못됨 — " + student.getStudentId() + " "
+                    check.recordFailure("수업 배정이 잘못됨 — " + student.getStudentId() + " "
                             + schedule.getDay() + " " + schedule.getDisplayText());
                 }
             }
         }
         if (badSchedules > SHOWN_FAILURES) {
-            check.fail("… 잘못된 수업 배정 " + (badSchedules - SHOWN_FAILURES) + "건 더");
+            check.recordFailure("… 잘못된 수업 배정 " + (badSchedules - SHOWN_FAILURES) + "건 더");
         }
         check.truth("수업 배정을 실제로 검사했다", checkedSchedules > 0);
 

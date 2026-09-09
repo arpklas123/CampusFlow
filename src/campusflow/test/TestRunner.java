@@ -34,6 +34,9 @@ public class TestRunner {
         suites.add(new LoaderFailureTest());
         suites.add(new InvariantTest());
         suites.add(new ConcurrencyTest());
+        suites.add(new BoundaryTest());
+        suites.add(new ModelSafetyTest());
+        suites.add(new GuiStateTest());
 
         int totalChecks = 0;
         int failedSuites = 0;

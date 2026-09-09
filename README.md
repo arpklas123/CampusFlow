@@ -130,7 +130,7 @@ run-tests.bat        :: Windows
 [통과] 참조 무결성 · 그래프 연결성                   60324개 검사   445ms
 [통과] 회귀 고정값 (추출 산출물)                       16개 검사   244ms
 
-묶음 7/7 통과 · 검사 62157개 · 872ms
+묶음 13/13 통과 · 검사 71139개 · 5264ms
 ```
 
 검사 개수와 소요 시간은 **예시다.** 데이터 규모가 바뀌면 `IntegrityTest`처럼 전수 대조하는 묶음의 검사 수가 함께 변한다.
@@ -370,7 +370,7 @@ CampusFlow/
 │  ├─ campus_places.csv      캠퍼스 배치 (수기 관리)
 │  ├─ campus_walks.csv       보행로 (수기 관리)
 │  └─ *.xlsx                 원본 데이터셋
-│  └─ test/                  TestRunner + 검사 묶음 7개
+│  └─ test/                  TestRunner + 검사 묶음 13개
 ├─ data/
 │  └─ dorms.csv              생활관 수용 인원 (수기 관리)
 ├─ tools/                    xlsx → CSV 추출, 목업 생성

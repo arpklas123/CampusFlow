@@ -51,10 +51,6 @@ public class Transit {
         return departure + duration;
     }
 
-    public double getTotalDistance() {
-        return totalDistance;
-    }
-
     /** 그 시각에 아직 이동 중인가. */
     public boolean isInTransitAt(double minutes) {
         return minutes >= departure && minutes < getArrival();
@@ -81,14 +77,4 @@ public class Transit {
         return links.get(links.size() - 1);
     }
 
-    /** 도착 층. 출발 층에서 경로를 따라 끝까지 간 지점이다. */
-    public Floor getDestination() {
-        Floor at = origin;
-        for (Link link : links) {
-            Floor next = link.getOther(at);
-            if (next == null) return at;
-            at = next;
-        }
-        return at;
-    }
 }

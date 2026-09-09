@@ -105,8 +105,12 @@ public class DataLoader {
     private void loadBuildings(File file, Campus campus) throws IOException {
         for (Row row : readCsv(file)) {
             row.require(5, "buildingId,name,kind,x,y");
-            campus.addBuilding(new Building(row.text(0), row.text(1), row.placeKind(2),
-                    row.integer(3, "x"), row.integer(4, "y")));
+            try {
+                campus.addBuilding(new Building(row.text(0), row.text(1), row.placeKind(2),
+                        row.integer(3, "x"), row.integer(4, "y")));
+            } catch (IllegalArgumentException invalid) {
+                throw row.fail(invalid.getMessage());
+            }
         }
     }
 
@@ -118,8 +122,12 @@ public class DataLoader {
             if (building == null) {
                 throw row.fail("층이 참조하는 건물이 없습니다: " + row.text(1));
             }
-            campus.addFloor(new Floor(row.text(0), building, row.text(2),
-                    row.integer(3, "capacity"), row.integer(4, "roomCount")));
+            try {
+                campus.addFloor(new Floor(row.text(0), building, row.text(2),
+                        row.integer(3, "capacity"), row.integer(4, "roomCount")));
+            } catch (IllegalArgumentException invalid) {
+                throw row.fail(invalid.getMessage());
+            }
         }
     }
 

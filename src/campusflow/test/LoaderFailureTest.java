@@ -75,6 +75,16 @@ public class LoaderFailureTest implements TestSuite {
 
             // 파일이 아예 없을 때
             writeValid(directory);
+            write(directory, "buildings.csv", "buildingId,name,kind,x,y\n"
+                    + "B01,가,LECTURE,10,10\nB01,나,LECTURE,20,20\n");
+            expectFailure(check, directory, "건물 ID 중복", "buildings.csv", "3행", "식별자가 중복");
+
+            writeValid(directory);
+            write(directory, "floors.csv", "floorId,buildingId,floor,capacity,roomCount\n"
+                    + "가-1F,B01,lobby,100,2\n");
+            expectFailure(check, directory, "층 표기 오류", "floors.csv", "2행", "층 표기가 올바르지");
+
+            writeValid(directory);
             new File(directory, "students.csv").delete();
             try {
                 new DataLoader().load(directory);

@@ -19,6 +19,8 @@ import java.awt.Graphics2D;
 import java.awt.Rectangle;
 import java.awt.RenderingHints;
 import java.awt.event.MouseAdapter;
+import java.awt.event.ComponentAdapter;
+import java.awt.event.ComponentEvent;
 import java.awt.event.MouseEvent;
 import java.awt.geom.RoundRectangle2D;
 import java.util.ArrayList;
@@ -64,6 +66,13 @@ public class FloorStackPanel extends JPanel {
         setPreferredSize(new Dimension(760, 560));
         setBackground(Theme.GROUND);
         setOpaque(true);
+        addComponentListener(new ComponentAdapter() {
+            @Override
+            public void componentResized(ComponentEvent event) {
+                updateContentHeight();
+            }
+        });
+        updateContentHeight();
 
         addMouseListener(new MouseAdapter() {
             @Override
@@ -86,7 +95,7 @@ public class FloorStackPanel extends JPanel {
 
     public void setFocused(Building building) {
         this.focused = building;
-        revalidate();
+        updateContentHeight();
         repaint();
     }
 
@@ -140,7 +149,6 @@ public class FloorStackPanel extends JPanel {
             rowHeight = Math.max(rowHeight, height);
             column++;
         }
-        syncHeight(y + rowHeight + PADDING);
     }
 
     private int cardHeight(Building building) {
@@ -268,7 +276,6 @@ public class FloorStackPanel extends JPanel {
                 row += DETAIL_STAIR_ROW;
             }
         }
-        syncHeight(y + height + PADDING);
     }
 
     private void drawDetailFloor(Graphics2D g, Floor floor, Occupancy occupancy,
@@ -340,8 +347,29 @@ public class FloorStackPanel extends JPanel {
         g.drawString(value, x + width - 16 - fm.stringWidth(value), y + 11);
     }
 
-    /** 내용 높이에 맞춰 스크롤 영역을 갱신한다. */
-    private void syncHeight(int height) {
+    /** 크기나 선택이 바뀔 때만 계산한다. 그리기 중에는 레이아웃을 변경하지 않는다. */
+    private void updateContentHeight() {
+        int height = PADDING * 2;
+        if (focused != null) {
+            int floors = focused.getFloors().size();
+            height += HEADER + 14 + floors * DETAIL_FLOOR_ROW
+                    + Math.max(0, floors - 1) * DETAIL_STAIR_ROW + 16;
+        } else {
+            int columns = Math.max(1, (getWidth() - PADDING) / (CARD_WIDTH + CARD_GAP));
+            int column = 0;
+            int rowHeight = 0;
+            for (Building building : campus.getBuildings()) {
+                if (!building.isLecture()) continue;
+                if (column == columns) {
+                    height += rowHeight + CARD_GAP;
+                    column = 0;
+                    rowHeight = 0;
+                }
+                rowHeight = Math.max(rowHeight, cardHeight(building));
+                column++;
+            }
+            height += rowHeight;
+        }
         if (getPreferredSize().height != height) {
             setPreferredSize(new Dimension(getPreferredSize().width, height));
             revalidate();

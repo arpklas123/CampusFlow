@@ -34,6 +34,8 @@ import java.awt.event.ActionEvent;
 import java.awt.event.ActionListener;
 import java.io.File;
 import java.util.HashMap;
+import java.util.HashSet;
+import java.util.Set;
 import java.util.List;
 import java.util.Map;
 
@@ -68,6 +70,7 @@ public class CampusFlowFrame extends JFrame {
     private final Map<String, ViewButton> dayButtons = new HashMap<String, ViewButton>();
     private final Map<String, ViewButton> viewButtons = new HashMap<String, ViewButton>();
     private final Map<String, DaySeries> seriesCache = new HashMap<String, DaySeries>();
+    private final Set<String> pendingSeries = new HashSet<String>();
 
     private final Timer timer;
     private String currentDay = Days.MONDAY;
@@ -339,7 +342,6 @@ public class CampusFlowFrame extends JFrame {
 
     private void refresh() {
         snapshot = engine.snapshotAt(currentDay, currentMinutes);
-        engine.moveTo(currentDay, currentMinutes);
 
         dayLabel.setText(currentDay);
         timeLabel.setText(Schedule.formatTime(currentMinutes));
@@ -367,6 +369,7 @@ public class CampusFlowFrame extends JFrame {
         }
         timelinePanel.setSeries(null);
         peakLabel.setText(day + "요일 추이를 계산하는 중...");
+        if (!pendingSeries.add(day)) return;
 
         new SwingWorker<DaySeries, Void>() {
             @Override
@@ -384,7 +387,11 @@ public class CampusFlowFrame extends JFrame {
                         updatePeakLabel(computed);
                     }
                 } catch (Exception exception) {
-                    peakLabel.setText("추이 계산 실패: " + exception.getMessage());
+                    if (day.equals(currentDay)) {
+                        peakLabel.setText("추이 계산 실패: " + exception.getMessage());
+                    }
+                } finally {
+                    pendingSeries.remove(day);
                 }
             }
         }.execute();

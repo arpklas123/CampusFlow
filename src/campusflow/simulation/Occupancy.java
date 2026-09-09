@@ -1,6 +1,7 @@
 package campusflow.simulation;
 
 import campusflow.model.Floor;
+import campusflow.model.Building;
 import campusflow.model.Link;
 
 import java.util.HashMap;
@@ -37,7 +38,7 @@ public class Occupancy {
     }
 
     /** 건물 전체 인원 — 소속 층의 합. */
-    public int getBuildingCount(campusflow.model.Building building) {
+    public int getBuildingCount(Building building) {
         int total = 0;
         for (Floor floor : building.getFloors()) {
             total += getFloorCount(floor);

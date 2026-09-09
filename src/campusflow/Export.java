@@ -1,5 +1,7 @@
 package campusflow;
 
+import campusflow.io.Json;
+
 import campusflow.io.DataLoader;
 import campusflow.io.DataLoader.CampusData;
 import campusflow.model.Building;
@@ -66,7 +68,7 @@ public class Export {
         json.append(",\"days\":[");
         for (int i = 0; i < Days.all().size(); i++) {
             if (i > 0) json.append(",");
-            json.append("\"").append(Days.all().get(i)).append("\"");
+            json.append(Json.quote(Days.all().get(i)));
         }
         json.append("]");
 
@@ -93,10 +95,10 @@ public class Export {
         for (int i = 0; i < floors.size(); i++) {
             Floor floor = floors.get(i);
             if (i > 0) json.append(",");
-            json.append("{\"id\":\"").append(floor.getId())
-                    .append("\",\"b\":\"").append(floor.getBuilding().getName())
-                    .append("\",\"f\":\"").append(floor.getLabel())
-                    .append("\",\"cap\":").append(floor.getCapacity())
+            json.append("{\"id\":").append(Json.quote(floor.getId()))
+                    .append(",\"b\":").append(Json.quote(floor.getBuilding().getName()))
+                    .append(",\"f\":").append(Json.quote(floor.getLabel()))
+                    .append(",\"cap\":").append(floor.getCapacity())
                     .append(",\"rooms\":").append(floor.getRoomCount()).append("}");
         }
         json.append("]");
@@ -108,8 +110,8 @@ public class Export {
         for (int i = 0; i < buildings.size(); i++) {
             Building building = buildings.get(i);
             if (i > 0) json.append(",");
-            json.append("{\"n\":\"").append(building.getName())
-                    .append("\",\"cap\":").append(building.getCapacity()).append(",\"fl\":[");
+            json.append("{\"n\":").append(Json.quote(building.getName()))
+                    .append(",\"cap\":").append(building.getCapacity()).append(",\"fl\":[");
             List<Floor> own = building.getFloors();
             for (int j = 0; j < own.size(); j++) {
                 if (j > 0) json.append(",");
@@ -129,7 +131,7 @@ public class Export {
             json.append("{\"a\":").append(index.get(link.getFrom()))
                     .append(",\"b\":").append(index.get(link.getTo()))
                     .append(",\"cap\":").append(link.getCapacity())
-                    .append(",\"t\":\"").append(link.getType().name()).append("\"}");
+                    .append(",\"t\":").append(Json.quote(link.getType().name())).append("}");
         }
         json.append("]");
     }
@@ -146,7 +148,7 @@ public class Export {
         for (String day : Days.all()) {
             if (!firstDay) json.append(",");
             firstDay = false;
-            json.append("\"").append(day).append("\":{");
+            json.append(Json.quote(day)).append(":{");
 
             StringBuilder occ = new StringBuilder();
             StringBuilder move = new StringBuilder();

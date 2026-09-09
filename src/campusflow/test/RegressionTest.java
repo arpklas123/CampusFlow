@@ -94,10 +94,10 @@ public class RegressionTest implements TestSuite {
         SimulationSnapshot peak = engine.snapshotAt("화", 10 * 60 + 30);
         check.same("최대 동시 수업 (화 10:30)", PEAK_IN_CLASS, peak.getInClassCount());
 
-        // 순수성 — 커서 위치가 조회 결과를 오염시키지 않아야 한다.
-        engine.moveTo("월", 9 * 60);
+        // 순수성 — 다른 시점 조회가 결과를 오염시키지 않아야 한다.
+        engine.snapshotAt("월", 9 * 60);
         SimulationSnapshot first = engine.snapshotAt("수", 15 * 60);
-        engine.moveTo("금", 20 * 60);
+        engine.snapshotAt("금", 20 * 60);
         SimulationSnapshot second = engine.snapshotAt("수", 15 * 60);
         check.same("순수성 — 수업 인원", first.getInClassCount(), second.getInClassCount());
         check.same("순수성 — 이동 인원", first.getMovingCount(), second.getMovingCount());
