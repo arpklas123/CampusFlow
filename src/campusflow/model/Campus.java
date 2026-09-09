@@ -12,9 +12,8 @@ import java.util.Map;
  *
  * 로딩이 끝나면 불변으로 취급한다. 인원 같은 가변 상태는 담지 않는다.
  *
- * 건물 간 {@code WALK} 간선은 거리 축척이 확정되기 전까지 비어 있다.
- * 그동안 그래프는 건물별로 분리된 조각들이며, 서로 다른 건물 사이 경로 탐색은
- * 빈 경로를 돌려준다. 호출부는 이 상황을 정상으로 다뤄야 한다.
+ * 건물 간 WALK 간선은 확정 축척으로 생성된다.
+ * 층은 ID당 한 인스턴스만 등록한다. 간선과 점유 맵은 이 등록 객체를 공유한다.
  */
 public class Campus {
     private final Map<String, Building> buildingsById = new LinkedHashMap<String, Building>();
@@ -24,23 +23,36 @@ public class Campus {
     private final Map<Floor, List<Link>> adjacency = new HashMap<Floor, List<Link>>();
 
     public void addBuilding(Building building) {
-        Building previous = buildingsByName.put(building.getName(), building);
-        if (previous != null) {
+        if (buildingsByName.containsKey(building.getName())) {
             throw new IllegalArgumentException("건물 이름이 중복됩니다: " + building.getName());
         }
+        if (buildingsById.containsKey(building.getId())) {
+            throw new IllegalArgumentException("건물 식별자가 중복됩니다: " + building.getId());
+        }
+        buildingsByName.put(building.getName(), building);
         buildingsById.put(building.getId(), building);
     }
 
     public void addFloor(Floor floor) {
-        Floor previous = floorsById.put(floor.getId(), floor);
-        if (previous != null) {
+        if (floorsById.containsKey(floor.getId())) {
             throw new IllegalArgumentException("층 식별자가 중복됩니다: " + floor.getId());
         }
+        if (buildingsById.get(floor.getBuilding().getId()) != floor.getBuilding()) {
+            throw new IllegalArgumentException("등록되지 않은 건물의 층입니다: " + floor.getId());
+        }
         floor.getBuilding().addFloor(floor);
+        floorsById.put(floor.getId(), floor);
         adjacency.put(floor, new ArrayList<Link>());
     }
 
     public void addLink(Link link) {
+        if (floorsById.get(link.getFrom().getId()) != link.getFrom()
+                || floorsById.get(link.getTo().getId()) != link.getTo()) {
+            throw new IllegalArgumentException("간선은 등록된 층 인스턴스를 참조해야 합니다.");
+        }
+        if (links.contains(link)) {
+            throw new IllegalArgumentException("이미 등록된 간선입니다: " + link.getName());
+        }
         links.add(link);
         adjacency.get(link.getFrom()).add(link);
         adjacency.get(link.getTo()).add(link);

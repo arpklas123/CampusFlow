@@ -34,25 +34,16 @@ public class Student {
         return name;
     }
 
-    public String getMajor() {
-        return major;
-    }
-
-    public int getGrade() {
-        return grade;
-    }
-
     /**
      * 하루의 출발 지점.
      *
-     * 원본에 거주지 정보가 없어 "주중 가장 이른 수업이 열리는 층"으로 채워져 있다.
-     * 생활관·정류장이 노드로 들어오면 그때 실제 출발지로 바뀐다.
+     * 원본에 거주지 정보가 없어 생활관·교문·정류장 중 결정적으로 배정한 지점이다.
      */
     public Floor getStartFloor() {
         return startFloor;
     }
 
-    /** 보행 속도(m/s). 이동 시간 계산이 들어오면 쓰인다. */
+    /** 보행 속도(m/s). 이동 시간 역산에 쓴다. */
     public double getWalkingSpeed() {
         return walkingSpeed;
     }

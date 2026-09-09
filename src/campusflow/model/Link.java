@@ -4,6 +4,7 @@ package campusflow.model;
  * 두 층을 잇는 무향 간선. 불변이다.
  *
  * 통행 인원은 {@code simulation.Occupancy}가 따로 센다.
+ * 객체 동일성으로 구분한다. 같은 두 층 사이의 별도 통로도 서로 다른 간선이다.
  */
 public class Link {
     private final LinkType type;

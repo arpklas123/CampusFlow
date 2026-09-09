@@ -2,7 +2,6 @@ package campusflow.model;
 
 import java.util.ArrayList;
 import java.util.Collections;
-import java.util.Comparator;
 import java.util.List;
 
 /**
@@ -35,12 +34,12 @@ public class Building {
     /** 층 등록. 로딩 시점에만 호출하고 이후에는 불변으로 취급한다. */
     public void addFloor(Floor floor) {
         floors.add(floor);
-        Collections.sort(floors, new Comparator<Floor>() {
-            @Override
-            public int compare(Floor a, Floor b) {
-                return Integer.compare(a.getLevel(), b.getLevel());
-            }
-        });
+        int index = floors.size() - 1;
+        while (index > 0 && floors.get(index - 1).getLevel() > floor.getLevel()) {
+            floors.set(index, floors.get(index - 1));
+            index--;
+        }
+        floors.set(index, floor);
     }
 
     public String getId() {
@@ -81,16 +80,6 @@ public class Building {
     /** 아래층부터 위층 순. */
     public List<Floor> getFloors() {
         return Collections.unmodifiableList(floors);
-    }
-
-    /** 1층. 건물 간 이동은 이 층을 경유한다. 없으면 가장 낮은 층. */
-    public Floor getGroundFloor() {
-        for (Floor floor : floors) {
-            if (floor.isGround()) {
-                return floor;
-            }
-        }
-        return floors.isEmpty() ? null : floors.get(0);
     }
 
     public int getCapacity() {

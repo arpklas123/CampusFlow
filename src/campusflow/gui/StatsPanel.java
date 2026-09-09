@@ -274,7 +274,7 @@ public class StatsPanel extends JPanel {
         Collections.sort(links, new Comparator<Link>() {
             @Override
             public int compare(Link a, Link b) {
-                return occupancy.getLinkCount(b) - occupancy.getLinkCount(a);
+                return Integer.compare(occupancy.getLinkCount(b), occupancy.getLinkCount(a));
             }
         });
     }

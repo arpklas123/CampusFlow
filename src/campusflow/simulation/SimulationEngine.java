@@ -2,7 +2,6 @@ package campusflow.simulation;
 
 import campusflow.algorithm.RouteFinder;
 import campusflow.model.Campus;
-import campusflow.model.Days;
 import campusflow.model.Floor;
 import campusflow.model.Link;
 import campusflow.model.Schedule;
@@ -22,8 +21,7 @@ import java.util.Set;
  * 결과가 나오고 학생이나 캠퍼스를 건드리지 않는다. 덕분에 시간 되감기, 임의 시점 조회,
  * 두 시점 비교가 모두 가능하다.
  *
- * {@code currentDay} / {@code currentTimeMinutes}는 화면이 "지금 몇 시를 보고 있는지"
- * 기억하기 위한 커서일 뿐, 계산에 영향을 주는 상태가 아니다.
+ * 시간 커서는 GUI가 관리한다. 엔진은 요청받은 시점만 계산한다.
  *
  * 인원 배치 규칙:
  *   수업 중        강의가 열리는 층
@@ -70,9 +68,6 @@ public class SimulationEngine {
     private final int dayStartMinutes;
     private final int dayEndMinutes;
 
-    private String currentDay = Days.MONDAY;
-    private int currentTimeMinutes;
-
     public SimulationEngine(Campus campus, List<Student> students) {
         this.campus = campus;
         this.students = students;
@@ -94,7 +89,6 @@ public class SimulationEngine {
         int lead = Math.max(MOVE_WINDOW_MINUTES, longestCommuteMinutes());
         this.dayStartMinutes = earliest == Integer.MAX_VALUE ? 9 * 60 : earliest - lead;
         this.dayEndMinutes = latest == Integer.MIN_VALUE ? 18 * 60 : latest;
-        this.currentTimeMinutes = dayStartMinutes;
     }
 
     /**
@@ -229,26 +223,6 @@ public class SimulationEngine {
         flows.put(key, (current == null ? 0 : current) + 1);
     }
 
-    /** 화면 커서 기준 스냅샷. */
-    public SimulationSnapshot snapshot() {
-        return snapshotAt(currentDay, currentTimeMinutes);
-    }
-
-    /** 커서를 앞으로 옮기고 그 시점 스냅샷을 돌려준다. 하루 끝을 넘으면 다음 요일로. */
-    public SimulationSnapshot advance(int minutes) {
-        currentTimeMinutes += minutes;
-        if (currentTimeMinutes >= dayEndMinutes) {
-            currentTimeMinutes = dayStartMinutes;
-            currentDay = Days.next(currentDay);
-        }
-        return snapshot();
-    }
-
-    public void moveTo(String day, int timeMinutes) {
-        currentDay = day;
-        currentTimeMinutes = timeMinutes;
-    }
-
     /**
      * 다음 수업으로 가는 이동 계획. 이미 도착지 층에 있거나 경로가 없으면 null.
      *
@@ -321,14 +295,6 @@ public class SimulationEngine {
 
     public RouteFinder getRouteFinder() {
         return routeFinder;
-    }
-
-    public String getCurrentDay() {
-        return currentDay;
-    }
-
-    public int getCurrentTimeMinutes() {
-        return currentTimeMinutes;
     }
 
     /** 데이터에서 계산한 하루 시작 시각. 상수로 박지 않는다. */
