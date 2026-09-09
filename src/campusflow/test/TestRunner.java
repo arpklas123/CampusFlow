@@ -31,6 +31,7 @@ public class TestRunner {
         suites.add(new FloorRuleTest());
         suites.add(new IntegrityTest());
         suites.add(new RegressionTest());
+        suites.add(new LoaderFailureTest());
         suites.add(new InvariantTest());
         suites.add(new ConcurrencyTest());
 

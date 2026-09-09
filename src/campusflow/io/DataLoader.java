@@ -86,61 +86,55 @@ public class DataLoader {
         if (!places.exists()) {
             return layout;
         }
-        for (String[] row : readCsv(places)) {
-            if (row.length < 5) continue;
-            layout.addPlace(new CampusLayout.Place(row[0], PlaceKind.valueOf(row[1]),
-                    row[2], parseInt(row[3]), parseInt(row[4])));
+        for (Row row : readCsv(places)) {
+            row.require(5, "name,kind,building,x,y");
+            layout.addPlace(new CampusLayout.Place(row.text(0), row.placeKind(1),
+                    row.text(2), row.integer(3, "x"), row.integer(4, "y")));
         }
         File walks = new File(directory, "campus_walks.csv");
         if (walks.exists()) {
-            for (String[] row : readCsv(walks)) {
-                if (row.length < 2) continue;
-                layout.addWalk(row[0], row[1]);
+            for (Row row : readCsv(walks)) {
+                row.require(2, "from,to");
+                layout.addWalk(row.text(0), row.text(1));
             }
         }
         return layout;
     }
 
-    /** buildingId,name,x,y */
+    /** buildingId,name,kind,x,y */
     private void loadBuildings(File file, Campus campus) throws IOException {
-        for (String[] row : readCsv(file)) {
-            if (row.length < 5) continue;
-            campus.addBuilding(new Building(row[0], row[1], parseKind(row[2]),
-                    parseInt(row[3]), parseInt(row[4])));
-        }
-    }
-
-    private PlaceKind parseKind(String text) {
-        try {
-            return PlaceKind.valueOf(text.trim());
-        } catch (IllegalArgumentException unknown) {
-            throw new IllegalArgumentException("알 수 없는 건물 종류입니다: " + text);
+        for (Row row : readCsv(file)) {
+            row.require(5, "buildingId,name,kind,x,y");
+            campus.addBuilding(new Building(row.text(0), row.text(1), row.placeKind(2),
+                    row.integer(3, "x"), row.integer(4, "y")));
         }
     }
 
     /** floorId,buildingId,floor,capacity,roomCount */
     private void loadFloors(File file, Campus campus) throws IOException {
-        for (String[] row : readCsv(file)) {
-            if (row.length < 5) continue;
-            Building building = campus.getBuilding(row[1]);
+        for (Row row : readCsv(file)) {
+            row.require(5, "floorId,buildingId,floor,capacity,roomCount");
+            Building building = campus.getBuilding(row.text(1));
             if (building == null) {
-                throw new IllegalArgumentException("층이 참조하는 건물이 없습니다: " + row[1]);
+                throw row.fail("층이 참조하는 건물이 없습니다: " + row.text(1));
             }
-            campus.addFloor(new Floor(row[0], building, row[2], parseInt(row[3]), parseInt(row[4])));
+            campus.addFloor(new Floor(row.text(0), building, row.text(2),
+                    row.integer(3, "capacity"), row.integer(4, "roomCount")));
         }
     }
 
     /** type,from,to,distance,capacity */
     private void loadLinks(File file, Campus campus) throws IOException {
-        for (String[] row : readCsv(file)) {
-            if (row.length < 5) continue;
-            Floor from = campus.getFloor(row[1]);
-            Floor to = campus.getFloor(row[2]);
+        for (Row row : readCsv(file)) {
+            row.require(5, "type,from,to,distance,capacity");
+            Floor from = campus.getFloor(row.text(1));
+            Floor to = campus.getFloor(row.text(2));
             if (from == null || to == null) {
-                throw new IllegalArgumentException("간선이 참조하는 층이 없습니다: " + row[1] + " - " + row[2]);
+                throw row.fail("간선이 참조하는 층이 없습니다: "
+                        + row.text(1) + " - " + row.text(2));
             }
-            campus.addLink(new Link(LinkType.valueOf(row[0]), from, to,
-                    Double.parseDouble(row[3]), parseInt(row[4])));
+            campus.addLink(new Link(row.linkType(0), from, to,
+                    row.decimal(3, "distance"), row.integer(4, "capacity")));
         }
     }
 
@@ -148,14 +142,14 @@ public class DataLoader {
     private List<Student> loadStudents(File file, Campus campus,
                                        Map<String, Student> studentsById) throws IOException {
         List<Student> students = new ArrayList<Student>();
-        for (String[] row : readCsv(file)) {
-            if (row.length < 6) continue;
-            Floor start = campus.getFloor(row[4]);
+        for (Row row : readCsv(file)) {
+            row.require(6, "studentId,name,major,grade,startFloorId,speed");
+            Floor start = campus.getFloor(row.text(4));
             if (start == null) {
-                throw new IllegalArgumentException("학생 출발 층이 없습니다: " + row[4]);
+                throw row.fail("학생 출발 층이 없습니다: " + row.text(4));
             }
-            Student student = new Student(row[0], row[1], row[2], parseInt(row[3]),
-                    start, Double.parseDouble(row[5]));
+            Student student = new Student(row.text(0), row.text(1), row.text(2),
+                    row.integer(3, "grade"), start, row.decimal(5, "speed"));
             students.add(student);
             studentsById.put(student.getStudentId(), student);
         }
@@ -165,49 +159,121 @@ public class DataLoader {
     /** studentId,day,startTime,endTime,floorId,room,subject */
     private void loadTimeTable(File file, Campus campus,
                                Map<String, Student> studentsById) throws IOException {
-        for (String[] row : readCsv(file)) {
-            if (row.length < 7) continue;
-            Student student = studentsById.get(row[0]);
-            if (student == null) continue;
-
-            Floor floor = campus.getFloor(row[4]);
-            if (floor == null) {
-                throw new IllegalArgumentException("시간표가 참조하는 층이 없습니다: " + row[4]);
+        for (Row row : readCsv(file)) {
+            row.require(7, "studentId,day,startTime,endTime,floorId,room,subject");
+            Student student = studentsById.get(row.text(0));
+            if (student == null) {
+                throw row.fail("시간표가 참조하는 학생이 없습니다: " + row.text(0));
             }
-            student.getTimeTable().add(new Schedule(row[1],
-                    Schedule.parseTime(row[2]), Schedule.parseTime(row[3]),
-                    floor, row[5], row[6]));
+
+            Floor floor = campus.getFloor(row.text(4));
+            if (floor == null) {
+                throw row.fail("시간표가 참조하는 층이 없습니다: " + row.text(4));
+            }
+            student.getTimeTable().add(new Schedule(row.text(1),
+                    Schedule.parseTime(row.text(2)), Schedule.parseTime(row.text(3)),
+                    floor, row.text(5), row.text(6)));
         }
     }
 
-    private int parseInt(String text) {
-        String trimmed = text.trim();
-        return trimmed.isEmpty() ? 0 : Integer.parseInt(trimmed);
-    }
-
-    private List<String[]> readCsv(File file) throws IOException {
+    private List<Row> readCsv(File file) throws IOException {
         if (!file.exists()) {
             throw new IOException("데이터 파일을 찾을 수 없습니다: " + file.getPath());
         }
-        List<String[]> rows = new ArrayList<String[]>();
+        List<Row> rows = new ArrayList<Row>();
         BufferedReader reader = new BufferedReader(
                 new InputStreamReader(new FileInputStream(file), StandardCharsets.UTF_8));
         try {
             String line;
+            int lineNumber = 0;
             boolean first = true;
             while ((line = reader.readLine()) != null) {
+                lineNumber++;
                 line = line.trim();
                 if (line.isEmpty() || line.startsWith("#")) continue;
                 if (first) {
                     first = false;
                     continue;
                 }
-                rows.add(splitCsvLine(line));
+                rows.add(new Row(file.getName(), lineNumber, splitCsvLine(line)));
             }
         } finally {
             reader.close();
         }
         return rows;
+    }
+
+    /**
+     * CSV 한 행. 파일명과 줄 번호를 함께 들고 다닌다.
+     *
+     * 예전에는 칸이 모자란 행을 {@code continue} 로 조용히 버렸다. links.csv 의 한
+     * 행이 손상되면 간선이 하나 사라진 그래프로 시뮬레이션이 그대로 돌았다
+     * (docs/DEFECTS.md 결함 3). 이제 어디가 잘못됐는지 한글로 짚고 멈춘다.
+     */
+    private static class Row {
+        private final String fileName;
+        private final int lineNumber;
+        private final String[] values;
+
+        private Row(String fileName, int lineNumber, String[] values) {
+            this.fileName = fileName;
+            this.lineNumber = lineNumber;
+            this.values = values;
+        }
+
+        /** 칸 수가 모자라면 어디가 몇 칸인지 짚고 멈춘다. */
+        private void require(int columns, String format) {
+            if (values.length < columns) {
+                throw fail("칸이 모자랍니다 — " + columns + "칸이어야 하는데 "
+                        + values.length + "칸입니다. 형식: " + format);
+            }
+        }
+
+        private String text(int index) {
+            return values[index];
+        }
+
+        private int integer(int index, String column) {
+            String trimmed = values[index].trim();
+            if (trimmed.isEmpty()) return 0;
+            try {
+                return Integer.parseInt(trimmed);
+            } catch (NumberFormatException notANumber) {
+                throw fail(column + " 가 정수가 아닙니다: \"" + values[index] + "\"");
+            }
+        }
+
+        private double decimal(int index, String column) {
+            String trimmed = values[index].trim();
+            if (trimmed.isEmpty()) return 0.0;
+            try {
+                return Double.parseDouble(trimmed);
+            } catch (NumberFormatException notANumber) {
+                throw fail(column + " 가 숫자가 아닙니다: \"" + values[index] + "\"");
+            }
+        }
+
+        private PlaceKind placeKind(int index) {
+            try {
+                return PlaceKind.valueOf(values[index].trim());
+            } catch (IllegalArgumentException unknown) {
+                throw fail("알 수 없는 장소 종류입니다: \"" + values[index] + "\"");
+            }
+        }
+
+        private LinkType linkType(int index) {
+            try {
+                return LinkType.valueOf(values[index].trim());
+            } catch (IllegalArgumentException unknown) {
+                throw fail("알 수 없는 간선 종류입니다: \"" + values[index] + "\"");
+            }
+        }
+
+        /** 파일명과 줄 번호를 붙인 예외. */
+        private IllegalArgumentException fail(String message) {
+            return new IllegalArgumentException(
+                    fileName + " " + lineNumber + "행: " + message);
+        }
     }
 
     /**
@@ -222,15 +288,33 @@ public class DataLoader {
         for (int i = 0; i < line.length(); i++) {
             char ch = line.charAt(i);
             if (ch == '"') {
-                quoted = !quoted;
+                // 인용부호 안의 "" 는 리터럴 " 한 개다. 접지 않으면 두 개가 서로
+                // 상쇄되어 글자가 사라진다 (docs/DEFECTS.md 결함 2).
+                if (quoted && i + 1 < line.length() && line.charAt(i + 1) == '"') {
+                    current.append('"');
+                    i++;
+                } else {
+                    quoted = !quoted;
+                }
             } else if (ch == ',' && !quoted) {
-                tokens.add(current.toString().trim());
+                tokens.add(trimUnquoted(current));
                 current.setLength(0);
             } else {
                 current.append(ch);
             }
         }
-        tokens.add(current.toString().trim());
+        tokens.add(trimUnquoted(current));
         return tokens.toArray(new String[tokens.size()]);
+    }
+
+    /**
+     * 칸 양끝 공백을 떼어낸다.
+     *
+     * 인용부호 안에 있던 공백까지 떼면 왕복이 깨지지만, 지금 데이터에 그런 값이
+     * 없고 기존 동작(전체 trim)을 바꾸면 회귀 위험이 있어 그대로 둔다.
+     * 값 안의 공백이 의미를 갖게 되면 인용 구간을 따로 추적해야 한다.
+     */
+    private static String trimUnquoted(StringBuilder value) {
+        return value.toString().trim();
     }
 }
