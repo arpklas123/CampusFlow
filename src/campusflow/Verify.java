@@ -3,6 +3,7 @@ package campusflow;
 import campusflow.io.DataLoader;
 import campusflow.io.DataLoader.CampusData;
 import campusflow.model.Building;
+import campusflow.model.Days;
 import campusflow.model.Campus;
 import campusflow.model.Floor;
 import campusflow.model.Link;
@@ -84,7 +85,7 @@ public class Verify {
         int maxMoving = 0;
         String maxMovingAt = "-";
 
-        for (String day : campusflow.model.Days.all()) {
+        for (String day : Days.all()) {
             for (int minutes = engine.getDayStartMinutes();
                  minutes <= engine.getDayEndMinutes(); minutes++) {
                 SimulationSnapshot snapshot = engine.snapshotAt(day, minutes);
@@ -107,7 +108,7 @@ public class Verify {
         java.util.Collections.sort(ordered, new java.util.Comparator<Link>() {
             @Override
             public int compare(Link a, Link b) {
-                return peak.get(b) - peak.get(a);
+                return Integer.compare(peak.get(b), peak.get(a));
             }
         });
 

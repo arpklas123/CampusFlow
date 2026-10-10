@@ -2,16 +2,17 @@ package campusflow.simulation;
 
 import campusflow.algorithm.RouteFinder;
 import campusflow.model.Campus;
-import campusflow.model.Days;
 import campusflow.model.Floor;
 import campusflow.model.Link;
 import campusflow.model.Schedule;
 import campusflow.model.Student;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * 시뮬레이션 엔진.
@@ -20,8 +21,7 @@ import java.util.Map;
  * 결과가 나오고 학생이나 캠퍼스를 건드리지 않는다. 덕분에 시간 되감기, 임의 시점 조회,
  * 두 시점 비교가 모두 가능하다.
  *
- * {@code currentDay} / {@code currentTimeMinutes}는 화면이 "지금 몇 시를 보고 있는지"
- * 기억하기 위한 커서일 뿐, 계산에 영향을 주는 상태가 아니다.
+ * 시간 커서는 GUI가 관리한다. 엔진은 요청받은 시점만 계산한다.
  *
  * 인원 배치 규칙:
  *   수업 중        강의가 열리는 층
@@ -68,9 +68,6 @@ public class SimulationEngine {
     private final int dayStartMinutes;
     private final int dayEndMinutes;
 
-    private String currentDay = Days.MONDAY;
-    private int currentTimeMinutes;
-
     public SimulationEngine(Campus campus, List<Student> students) {
         this.campus = campus;
         this.students = students;
@@ -85,9 +82,37 @@ public class SimulationEngine {
             }
         }
         // 수업이 하나도 없으면 09:00~18:00으로 둔다.
-        this.dayStartMinutes = earliest == Integer.MAX_VALUE ? 9 * 60 : earliest - MOVE_WINDOW_MINUTES;
+        //
+        // 하루 시작은 가장 이른 수업에서 이동 창만큼 당긴 시각이었다. 그런데 통근이
+        // 창보다 오래 걸리는 학생은 그보다 일찍 나서므로, 그 출발이 화면과 집계
+        // 바깥에서 일어나 버린다. 가장 오래 걸리는 등교만큼 더 당긴다.
+        int lead = Math.max(MOVE_WINDOW_MINUTES, longestCommuteMinutes());
+        this.dayStartMinutes = earliest == Integer.MAX_VALUE ? 9 * 60 : earliest - lead;
         this.dayEndMinutes = latest == Integer.MIN_VALUE ? 18 * 60 : latest;
-        this.currentTimeMinutes = dayStartMinutes;
+    }
+
+    /**
+     * 등교에 가장 오래 걸리는 학생의 소요 시간(분, 올림).
+     *
+     * 출발 지점에서 그날 첫 수업까지의 거리로 잰다. 수업 사이 이동은 직전 수업이
+     * 끝나야 움직일 수 있어 하루 시작에 영향을 주지 않는다.
+     */
+    private int longestCommuteMinutes() {
+        double longest = 0;
+        for (Student student : students) {
+            Floor origin = student.getStartFloor();
+            if (origin == null) continue;
+
+            Set<String> seen = new HashSet<String>();
+            for (Schedule schedule : student.getTimeTable().getSchedules()) {
+                if (!seen.add(schedule.getDay())) {
+                    continue;               // 그날 첫 수업만 본다 (시간표는 정렬돼 있다)
+                }
+                double distance = routeFinder.getDistance(origin, schedule.getFloor());
+                longest = Math.max(longest, distance / student.getWalkingSpeed() / 60.0);
+            }
+        }
+        return (int) Math.ceil(longest);
     }
 
     /**
@@ -121,7 +146,7 @@ public class SimulationEngine {
             }
 
             double earliest = earliestDeparture(previous, next);
-            Transit transit = planTransit(student, origin, next, earliest);
+            Transit transit = planTransit(student, origin, previous, next, earliest);
             double departure = transit != null ? transit.getDeparture() : next.getStartMinutes();
 
             if (timeMinutes < departure && !isAtOrigin(previous, timeMinutes, earliest)) {
@@ -198,26 +223,6 @@ public class SimulationEngine {
         flows.put(key, (current == null ? 0 : current) + 1);
     }
 
-    /** 화면 커서 기준 스냅샷. */
-    public SimulationSnapshot snapshot() {
-        return snapshotAt(currentDay, currentTimeMinutes);
-    }
-
-    /** 커서를 앞으로 옮기고 그 시점 스냅샷을 돌려준다. 하루 끝을 넘으면 다음 요일로. */
-    public SimulationSnapshot advance(int minutes) {
-        currentTimeMinutes += minutes;
-        if (currentTimeMinutes >= dayEndMinutes) {
-            currentTimeMinutes = dayStartMinutes;
-            currentDay = Days.next(currentDay);
-        }
-        return snapshot();
-    }
-
-    public void moveTo(String day, int timeMinutes) {
-        currentDay = day;
-        currentTimeMinutes = timeMinutes;
-    }
-
     /**
      * 다음 수업으로 가는 이동 계획. 이미 도착지 층에 있거나 경로가 없으면 null.
      *
@@ -225,24 +230,45 @@ public class SimulationEngine {
      * 흩어진다. 흩어지는 폭은 학번에서 결정적으로 뽑으므로 난수를 쓰지 않는다 —
      * 순수성이 깨지면 같은 시각을 두 번 계산했을 때 결과가 달라진다.
      */
-    private Transit planTransit(Student student, Floor origin, Schedule next, double earliest) {
+    private Transit planTransit(Student student, Floor origin, Schedule previous,
+                                Schedule next, double earliest) {
         if (origin.equals(next.getFloor())) {
             return null;
         }
 
         List<Link> links = routeFinder.toLinks(routeFinder.findRoute(origin, next.getFloor()));
         if (links.isEmpty()) {
-            // 건물 간 WALK 간선이 아직 없어 경로를 못 찾는 경우가 정상적으로 존재한다.
+            // 서로 닿지 않는 두 층 사이는 정상적으로 빈 경로가 된다.
             return null;
         }
 
-        Transit immediate = new Transit(origin, links, earliest, student.getWalkingSpeed());
-        // 수업 시작 전에 도착해야 하므로 늦출 수 있는 한계가 있다.
-        double latest = next.getStartMinutes() - immediate.getDuration();
-        double window = Math.min(DEPARTURE_SPREAD_MINUTES, Math.max(0.0, latest - earliest));
+        double speed = student.getWalkingSpeed();
+        double duration = new Transit(origin, links, earliest, speed).getDuration();
 
-        return new Transit(origin, links, earliest + window * offsetOf(student),
-                student.getWalkingSpeed());
+        // 수업 시작까지 닿으려면 늦어도 이 시각에는 출발해야 한다.
+        double required = next.getStartMinutes() - duration;
+
+        // 직전 수업이 끝나기 전에는 움직일 수 없다. 그날 첫 수업이면 제약이 없다.
+        double notBefore = previous == null
+                ? Double.NEGATIVE_INFINITY : previous.getEndMinutes();
+
+        // 소요가 이동 창보다 길면 그만큼 일찍 나선다. 예전에는 창에 갇혀 출발이
+        // 늦어졌고, 도착하지 못한 채 수업 시작 시각에 강의실로 계상됐다
+        // (docs/DEFECTS.md 결함 4).
+        double anchor = Math.max(notBefore, Math.min(earliest, required));
+
+        // 출발을 흩어뜨린다. 기준 시각보다 늦출 여유가 있으면 뒤로, 없으면 앞으로.
+        //
+        // 소요가 이동 창보다 긴 학생은 늦출 여유가 0이다. 그때 흩어뜨리지 않으면
+        // 같은 목적지로 가는 전원이 같은 순간에 출발해 같은 순간에 도착한다 —
+        // DEPARTURE_SPREAD_MINUTES 주석이 경고하는 "계단 부하가 실제보다 크게
+        // 잡히는" 상황 그대로다. 앞으로 흩어뜨리면 아무도 늦지 않으면서 분산이 산다.
+        double forward = Math.min(DEPARTURE_SPREAD_MINUTES, Math.max(0.0, required - anchor));
+        double backward = forward > 0 ? 0.0 : DEPARTURE_SPREAD_MINUTES;
+        double from = Math.max(notBefore, anchor - backward);
+        double to = anchor + forward;
+
+        return new Transit(origin, links, from + (to - from) * offsetOf(student), speed);
     }
 
     /**
@@ -269,14 +295,6 @@ public class SimulationEngine {
 
     public RouteFinder getRouteFinder() {
         return routeFinder;
-    }
-
-    public String getCurrentDay() {
-        return currentDay;
-    }
-
-    public int getCurrentTimeMinutes() {
-        return currentTimeMinutes;
     }
 
     /** 데이터에서 계산한 하루 시작 시각. 상수로 박지 않는다. */

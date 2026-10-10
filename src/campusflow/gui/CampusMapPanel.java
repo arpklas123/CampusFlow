@@ -4,6 +4,7 @@ import campusflow.model.Building;
 import campusflow.model.Campus;
 import campusflow.model.CampusLayout;
 import campusflow.model.CongestionLevel;
+import campusflow.model.PlaceKind;
 import campusflow.simulation.CongestionAnalyzer;
 import campusflow.simulation.Occupancy;
 import campusflow.simulation.SimulationSnapshot;
@@ -35,7 +36,7 @@ import java.util.Map;
  * 건물 위 옅은 원은 그 건물 안에서 층을 옮기는 인원이다.
  *
  * 배치와 보행로는 {@code data/campus_places.csv} / {@code campus_walks.csv} 에서 읽는다.
- * 거리 축척이 확정되지 않아 보행로는 아직 시뮬레이션 간선이 아니고 배경 동선으로만 그린다.
+ * 1픽셀 = 1.1063m 축척으로 생성된 WALK 간선과 같은 보행로를 그린다.
  */
 public class CampusMapPanel extends JPanel {
     /** 건물 선택을 프레임에 알린다. */
@@ -51,6 +52,7 @@ public class CampusMapPanel extends JPanel {
     private final Campus campus;
     private final CampusLayout layout;
     private final CongestionAnalyzer analyzer;
+    private final int maxCapacity;
     private BuildingListener buildingListener;
     private SimulationSnapshot snapshot;
 
@@ -63,6 +65,11 @@ public class CampusMapPanel extends JPanel {
         this.campus = campus;
         this.layout = layout;
         this.analyzer = analyzer;
+        int maximum = 1;
+        for (Building building : campus.getBuildings()) {
+            maximum = Math.max(maximum, building.getCapacity());
+        }
+        this.maxCapacity = maximum;
         setPreferredSize(new Dimension(760, 560));
         setBackground(Theme.SUNKEN);
         setOpaque(true);
@@ -131,11 +138,7 @@ public class CampusMapPanel extends JPanel {
     }
 
     private int radiusOf(Building building) {
-        int max = 1;
-        for (Building other : campus.getBuildings()) {
-            max = Math.max(max, other.getCapacity());
-        }
-        double base = 15 + Math.sqrt((double) building.getCapacity() / max) * 19;
+        double base = 15 + Math.sqrt((double) building.getCapacity() / maxCapacity) * 19;
         return (int) Math.round(base * scale);
     }
 
@@ -157,7 +160,7 @@ public class CampusMapPanel extends JPanel {
             int x = px(place.getX());
             int y = py(place.getY());
 
-            if (place.getKind() == campusflow.model.PlaceKind.STOP) {
+            if (place.getKind() == PlaceKind.STOP) {
                 int r = (int) Math.round(8 * scale);
                 g.setColor(Theme.ACCENT);
                 g.fillOval(x - r, y - r, r * 2, r * 2);
@@ -205,7 +208,7 @@ public class CampusMapPanel extends JPanel {
                     g.draw(box);
                     break;
             }
-            g.setColor(place.getKind() == campusflow.model.PlaceKind.GATE
+            g.setColor(place.getKind() == PlaceKind.GATE
                     ? Theme.ACCENT_DEEP : Theme.MUTED);
             g.drawString(place.getName(), x - fm.stringWidth(place.getName()) / 2,
                     y + fm.getAscent() / 2 - 1);
@@ -230,7 +233,7 @@ public class CampusMapPanel extends JPanel {
         Collections.sort(ordered, new Comparator<Map.Entry<String, Integer>>() {
             @Override
             public int compare(Map.Entry<String, Integer> a, Map.Entry<String, Integer> b) {
-                return b.getValue() - a.getValue();
+                return Integer.compare(b.getValue(), a.getValue());
             }
         });
 
@@ -343,7 +346,7 @@ public class CampusMapPanel extends JPanel {
     }
 
     private void drawNote(Graphics2D g) {
-        String note = "배치·보행로 = 선문대 안전보행지도 기준 · 거리 축척 미확정";
+        String note = "배치·보행로 = 선문대 안전보행지도 기준 · 1px = 1.1063m";
         g.setFont(Theme.mono(Font.PLAIN, 10f));
         FontMetrics fm = g.getFontMetrics();
         int w = fm.stringWidth(note) + 14;

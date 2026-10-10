@@ -37,7 +37,11 @@ public class RegressionTest implements TestSuite {
     private static final int WALK_LINKS = 46;
     private static final int STUDENTS = 8096;
     private static final int PEAK_IN_CLASS = 4366;      // 화 10:30
-    private static final int DAY_START = 8 * 60 + 50;   // 08:50
+    // 하루 시작은 가장 이른 수업(09:00)에서 '가장 오래 걸리는 등교'만큼 당긴 시각이다.
+    // 통근이 이동 창(10분)보다 오래 걸리는 학생이 있어 19분이 당겨진다 — 예전에는
+    // 창만큼(10분)만 당겨 08:50 이었고, 그보다 이른 출발이 집계 밖에서 일어났다
+    // (docs/DEFECTS.md 결함 4).
+    private static final int DAY_START = 8 * 60 + 41;   // 08:41
     private static final int DAY_END = 22 * 60 + 20;    // 22:20
 
     public String getName() {
@@ -90,10 +94,10 @@ public class RegressionTest implements TestSuite {
         SimulationSnapshot peak = engine.snapshotAt("화", 10 * 60 + 30);
         check.same("최대 동시 수업 (화 10:30)", PEAK_IN_CLASS, peak.getInClassCount());
 
-        // 순수성 — 커서 위치가 조회 결과를 오염시키지 않아야 한다.
-        engine.moveTo("월", 9 * 60);
+        // 순수성 — 다른 시점 조회가 결과를 오염시키지 않아야 한다.
+        engine.snapshotAt("월", 9 * 60);
         SimulationSnapshot first = engine.snapshotAt("수", 15 * 60);
-        engine.moveTo("금", 20 * 60);
+        engine.snapshotAt("금", 20 * 60);
         SimulationSnapshot second = engine.snapshotAt("수", 15 * 60);
         check.same("순수성 — 수업 인원", first.getInClassCount(), second.getInClassCount());
         check.same("순수성 — 이동 인원", first.getMovingCount(), second.getMovingCount());

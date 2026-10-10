@@ -78,7 +78,7 @@
 | | `FloorStackPanel` | 층 뷰 — 건물 그리드와 층 상세 |
 | | `StatsPanel` | 우측 요약 |
 | | `Theme` | 색과 서체. 값은 목업과 같다 |
-| `test` | `TestRunner` | 묶음 7개를 돌리는 진입점. 실패 시 종료 코드 1 |
+| `test` | `TestRunner` | 묶음 13개를 돌리는 진입점. 실패 시 종료 코드 1 |
 | | `TestSuite` / `Assertions` | 묶음 규약과 검사 수집. 첫 실패에서 멈추지 않는다 |
 
 `test`는 예외로 모든 패키지에 의존하지만 **아무것도 `test`에 의존하지 않는다** — 잎으로만 둔다.
@@ -101,7 +101,7 @@ Main
      └─ data/campus_places.csv / campus_walks.csv → CampusLayout
         └─ 지도 배치. 없으면 빈 배치로 진행한다 — 지도 화면만 못 그릴 뿐 시뮬레이션은 돈다
  └─ new SimulationEngine(campus, students)
-     └─ 시간표에서 하루 범위 계산 (08:50 ~ 22:20)
+     └─ 시간표에서 하루 범위 계산 (08:41 ~ 22:20)
  └─ new CampusFlowFrame(engine, layout).setVisible(true)
 ```
 
@@ -146,7 +146,7 @@ snapshotAt(day, minutes)
 
 `CampusFlowFrame`의 `Timer`가 `STEP_MINUTES`(1분)씩 커서를 옮긴다. 주기는 `200ms ÷ 배속`이고 배속은 1·4·12× 중에 고른다. **이동이 쉬는시간 앞쪽 몇 분에 몰려 1분 안팎에 끝나므로 틱을 1분으로 잡았다** — 간격이 5분이나 10분이면 그 구간을 통째로 건너뛰어 이동이 화면에 잡히지 않는다. 커서는 화면이 어느 시점을 보고 있는지 기억할 뿐 계산에 영향을 주지 않는다.
 
-> `SimulationEngine.advance()`도 같은 일을 하지만 **아무도 부르지 않는 죽은 코드**이고, 하루 끝 처리가 `CampusFlowFrame.step()`과 1분 어긋나 있다. `DEFECTS.md` 결함 5.
+> 시간 커서는 GUI만 관리한다. 엔진의 미사용 커서 API는 제거했다. 하루 끝 정각은 포함하고, 그 다음 분에 다음 요일로 넘어간다. `GuiStateTest`가 정방향·역방향 경계를 검사한다.
 
 ### 2.3 혼잡도 판정
 
@@ -213,7 +213,7 @@ day,time,targetType,target,count,capacity,ratio,level,bottleneck
 
 **⑥ 테스트가 없다 — 해소 (이슈 #13)**
 
-`main()` 기반 자체 러너로 방안 (b)를 채택했다. `campusflow.test`에 묶음 7개가 있고 실패 시 종료 코드 1로 끝난다. 다만 덮이지 않은 자리가 남아 있다 — `docs/DEFECTS.md` 결함 8 참고.
+`main()` 기반 자체 러너로 방안 (b)를 채택했다. `campusflow.test`에 묶음 13개가 있고 실패 시 종료 코드 1로 끝난다. 결함 8의 경계·실패 경로·집계 공백을 보강했다. `docs/DEFECTS.md`의 후속 수정 확인 참고.
 
 ### 남은 한계
 
@@ -379,7 +379,7 @@ period,startTime,endTime
 
 연강은 하나의 구간으로 묶는다. `"화1,2,3"` → 09:30~12:20. 교시가 연속하지 않으면 별도 구간으로 나눈다.
 
-이 매핑에서 수업은 **09:00~22:20**에 걸친다. 예전에는 `SimulationEngine`이 하루 끝을 18:00 상수로 박아 두어 야간 수업(9~13교시)이 범위 밖이었다. 지금은 **로드된 시간표의 최소 시작·최대 종료로 계산**해 08:50~22:20을 잡는다. 상수로 되돌리지 말 것.
+이 매핑에서 수업은 **09:00~22:20**에 걸친다. 예전에는 `SimulationEngine`이 하루 끝을 18:00 상수로 박아 두어 야간 수업(9~13교시)이 범위 밖이었다. 지금은 **로드된 시간표의 최소 시작·최대 종료로 계산**해 08:41~22:20을 잡는다 (시작은 가장 오래 걸리는 등교만큼 당긴다). 상수로 되돌리지 말 것.
 
 ### 5.7 데이터 파이프라인
 
@@ -528,7 +528,7 @@ SIM26-01-1-0001,월,09:00,10:50,인문-3F,343,고고학의 이해
 ```
 로딩 514ms
   건물 11 / 층 51 / 간선 40 / 학생 8,096
-  시간대 08:50 ~ 22:20   (데이터에서 계산. 야간 수업 포함)
+  시간대 08:41 ~ 22:20   (데이터에서 계산. 야간 수업 포함)
 순수성 검사(월 14:30 두 번 계산): 동일
 되감기 검사: 동일
 틱 81회 계산 516ms (평균 6ms)
@@ -546,7 +546,7 @@ python tools/extract.py
 
 - **거리 축척** — 1.1063 m/px로 확정됐다 (§5.5). `WALK` 46개가 들어오면서 층 그래프가 하나로 이어졌다.
 - **생활관·정류장·교문 노드** — 도입됐다. 캠퍼스 32개 장소가 전부 노드이고 학생은 여기서 등교한다.
-- **시뮬레이션 시간대 확장** — 상수를 없애고 **로드된 시간표의 최소 시작·최대 종료로 계산**한다. 현재 08:50~22:20이다.
+- **시뮬레이션 시간대 확장** — 상수를 없애고 **로드된 시간표의 최소 시작·최대 종료로 계산**한다. 현재 08:41~22:20이다.
 
 **후속 결정 대기 (미착수)**
 
@@ -640,7 +640,7 @@ simulation.stepMinutes=10
 
 프로젝트 성격상 **(b)**가 현실적이다. `campusflow.Verify`가 이미 (b)에 가까운 형태이므로 여기서 확장하면 된다.
 
-**(b)로 구현 완료.** `campusflow.test`에 묶음 7개가 있다 — `ScheduleTest` · `CongestionTest` · `CsvTest` · `RouteTest` · `FloorRuleTest` · `IntegrityTest` · `RegressionTest`. 첫 실패에서 멈추지 않고 전부 돌린 뒤 실패가 있으면 종료 코드 1로 끝난다. 데이터 회귀는 한 번에 다 보는 편이 낫기 때문이다.
+**(b)로 구현 완료.** `campusflow.test`에 묶음 13개가 있다. 기존 7개에 `LoaderFailureTest` · `InvariantTest` · `ConcurrencyTest` · `BoundaryTest` · `ModelSafetyTest` · `GuiStateTest`를 추가했다. 첫 실패에서 멈추지 않고 전부 돌린 뒤 실패가 있으면 종료 코드 1로 끝난다.
 
 **남은 공백:** `SimulationEngine`의 인원 배치 로직, `Transit.getLinkAt` 경계, `DataLoader` 실패 경로, `escape` ↔ `splitCsvLine` 왕복, `Occupancy` 단독. `docs/DEFECTS.md` 결함 8에 이유와 함께 정리돼 있다.
 

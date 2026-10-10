@@ -168,9 +168,10 @@ public class InvariantTest implements TestSuite {
                 Floor to = floors.get(j);
                 if (from.equals(to)) continue;
                 if (engine.getRouteFinder().findRoute(from, to).isEmpty()) {
+                    check.counted();
                     unreachable++;
                     if (unreachable <= SHOWN_FAILURES) {
-                        check.fail("경로가 없다 — " + from.getId() + " → " + to.getId());
+                        check.recordFailure("경로가 없다 — " + from.getId() + " → " + to.getId());
                     }
                     continue;
                 }
@@ -179,7 +180,7 @@ public class InvariantTest implements TestSuite {
             }
         }
         if (unreachable > SHOWN_FAILURES) {
-            check.fail("… 경로 없는 조합 " + (unreachable - SHOWN_FAILURES) + "건 더");
+            check.recordFailure("… 경로 없는 조합 " + (unreachable - SHOWN_FAILURES) + "건 더");
         }
     }
 }

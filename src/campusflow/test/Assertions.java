@@ -16,29 +16,35 @@ public class Assertions {
     public void same(String label, String expected, String actual) {
         total++;
         if (expected == null ? actual == null : expected.equals(actual)) return;
-        fail(label + " — 기대 \"" + expected + "\" 실제 \"" + actual + "\"");
+        recordFailure(label + " — 기대 \"" + expected + "\" 실제 \"" + actual + "\"");
     }
 
     public void same(String label, int expected, int actual) {
         total++;
         if (expected == actual) return;
-        fail(label + " — 기대 " + expected + " 실제 " + actual);
+        recordFailure(label + " — 기대 " + expected + " 실제 " + actual);
     }
 
     public void near(String label, double expected, double actual, double tolerance) {
         total++;
         if (Math.abs(expected - actual) <= tolerance) return;
-        fail(label + " — 기대 " + expected + " 실제 " + actual + " (허용 " + tolerance + ")");
+        recordFailure(label + " — 기대 " + expected + " 실제 " + actual + " (허용 " + tolerance + ")");
     }
 
     public void truth(String label, boolean condition) {
         total++;
         if (condition) return;
-        fail(label);
+        recordFailure(label);
     }
 
-    /** 실패를 직접 기록한다. 반복 검사에서 첫 몇 건만 남기고 싶을 때 쓴다. */
+    /** 실패한 검사 한 건을 센다. */
     public void fail(String message) {
+        total++;
+        recordFailure(message);
+    }
+
+    /** 이미 센 검사의 진단이나 요약만 남긴다. */
+    public void recordFailure(String message) {
         failures.add(message);
     }
 

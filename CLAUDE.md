@@ -2,6 +2,8 @@
 
 이 파일은 Claude Code가 이 저장소에서 작업할 때 참고하는 가이드다.
 
+공통 작업 지침은 `AGENTS.md`, 상세 설계는 `docs/ARCHITECTURE.md`, 결함 이력은 `docs/DEFECTS.md`를 함께 읽는다. 규칙이나 검증 절차가 바뀌면 `AGENTS.md`와 이 파일을 같이 갱신한다.
+
 ## 프로젝트 개요
 
 시간표 데이터로 캠퍼스 인원 이동을 재현하고 건물·통로별 혼잡도와 병목 구간을 찾는 Java Swing 데스크톱 시뮬레이터.
@@ -20,14 +22,13 @@ run.bat          :: Windows — out/ 삭제 후 전체 컴파일 + 실행
 컴파일만 확인할 때 (PowerShell):
 
 ```powershell
-(Get-ChildItem -Recurse src -Filter *.java | ForEach-Object { $_.FullName }) | Set-Content "$env:TEMP\cf_sources.txt" -Encoding ascii
-javac -encoding UTF-8 -d out "@$env:TEMP\cf_sources.txt"
+javac -encoding UTF-8 -d out @(Get-ChildItem -Recurse src -Filter *.java | ForEach-Object { $_.FullName })
 ```
 
 주의할 점:
 
 - **`-encoding UTF-8`은 필수다.** 소스에 한글 문자열이 많아 빠뜨리면 깨지거나 컴파일이 실패한다.
-- **PowerShell의 `>` 리다이렉션으로 sources 목록을 만들지 말 것.** UTF-8 BOM이 붙어 `javac`가 `error: Invalid filename: ?C:\...`로 실패한다. `Set-Content -Encoding ascii`를 쓸 것.
+- PowerShell에서는 위처럼 파일 경로 배열을 직접 넘기면 BOM이나 한글 경로의 ASCII 손실을 피할 수 있다.
 - **실행은 프로젝트 루트에서.** `Main`이 `data/generated`를 상대 경로로 읽는다. 인자로 다른 경로를 줄 수도 있다.
 - GUI는 헤드리스에서 못 띄우지만, 아래 점검용 진입점은 콘솔에서 돌아간다.
 
@@ -51,7 +52,7 @@ run-tests.bat        :: Windows
 ./run-tests.sh       # macOS/Linux
 ```
 
-`campusflow.test.TestRunner`가 묶음 7개를 돌린다. 무의존성 원칙 때문에 JUnit을 못 써서 `main()` 기반 자체 러너다 (이슈 #13). 실패가 있으면 **종료 코드 1**로 끝난다.
+`campusflow.test.TestRunner`가 묶음 13개를 돌린다. 무의존성 원칙 때문에 JUnit을 못 써서 `main()` 기반 자체 러너다 (이슈 #13). 실패가 있으면 **종료 코드 1**로 끝난다. 헤드리스 환경에서는 JFrame 검사를 생략하고 JPanel 그리기 검사는 유지한다.
 
 | 묶음 | 대상 |
 |---|---|
@@ -62,6 +63,12 @@ run-tests.bat        :: Windows
 | `FloorRuleTest` | 호수 → 층 규칙을 `rooms.csv` **전수 대조** |
 | `IntegrityTest` | 참조 무결성, 그래프 연결성 |
 | `RegressionTest` | 추출 산출물 고정값, 순수성, 되감기 |
+| `LoaderFailureTest` | 잘린 행·잘못된 값·참조·중복 등록·파일 없음 |
+| `InvariantTest` | 이동 시간·인원 상한·경로 |
+| `ConcurrencyTest` | 경로 캐시 동시 조회 |
+| `BoundaryTest` | 다섯 갈래 배치·체류·이동 경계·점유 합산 |
+| `ModelSafetyTest` | 등록 무결성·JSON 문자열·검사 횟수 |
+| `GuiStateTest` | 층 화면 높이·중복 워커·정방향/역방향 시간 경계 |
 
 주의할 점:
 
@@ -69,6 +76,7 @@ run-tests.bat        :: Windows
 - 층 판별 규칙은 `tools/extract.py`(Python)에 있고 런타임 Java에는 없다. `FloorRuleTest`가 규칙을 한 번 더 적어 두고 산출물과 대조하는 구조라, **추출 쪽 규칙을 고치면 이쪽도 같이 고쳐야 한다.** 어긋나면 걸리도록 일부러 이렇게 뒀다.
 - `RegressionTest`의 고정값이 깨졌다고 무조건 버그는 아니다. 의도한 변경이면 값을 갱신하고 **이유를 커밋 메시지에 남길 것.**
 - 첫 실패에서 멈추지 않는다. 한 번 돌려 깨진 곳을 전부 보는 편이 데이터 회귀에 낫기 때문이다.
+- `same` / `near` / `truth` / `fail`은 검사 한 건을 센다. `counted`로 이미 센 검사의 진단이나 출력 제한 요약은 `recordFailure`를 사용한다.
 
 ## 구조
 
@@ -81,7 +89,7 @@ src/campusflow/
 │   Student  TimeTable  Schedule  Days  CongestionLevel
 ├─ algorithm/       RouteFinder — 거리 가중 Dijkstra + 출발지별 경로 캐시
 ├─ simulation/      SimulationEngine  Occupancy  SimulationSnapshot  CongestionAnalyzer
-├─ io/              DataLoader (CSV 읽기), ReportGenerator (CSV 쓰기)
+├─ io/              DataLoader (CSV 읽기), ReportGenerator (CSV 쓰기), Json (문자열 인용)
 ├─ gui/             Theme (색·서체)
 │   CampusFlowFrame   창 셸 — 뷰 전환, 요일 탭, 재생 컨트롤
 │   TimelinePanel     1분 단위 스크러버 (면적=수업+대기, 선=이동)
@@ -91,6 +99,8 @@ src/campusflow/
 └─ test/            TestRunner 진입점, TestSuite/Assertions 규약
     ScheduleTest  CongestionTest  CsvTest  RouteTest
     FloorRuleTest  IntegrityTest  RegressionTest
+    LoaderFailureTest  InvariantTest  ConcurrencyTest
+    BoundaryTest  ModelSafetyTest  GuiStateTest
 ```
 
 의존 방향은 `gui → simulation → algorithm → model`, `io → model` **단방향**이다. 이 방향을 역행하는 import를 넣지 말 것. `test`는 예외로 전부에 의존하지만 **아무것도 `test`에 의존하지 않는다** — 잎으로만 둘 것.
@@ -101,7 +111,7 @@ src/campusflow/
 
 상세한 데이터 흐름과 설계 배경은 `docs/ARCHITECTURE.md`에 있다. 구조를 바꾸는 작업을 할 때는 먼저 읽을 것.
 
-**알려진 결함은 `docs/DEFECTS.md`에 있다.** 1차 구현 전수 검토에서 나온 9건이며 아직 미수정이다. `ARCHITECTURE.md`가 *알고 미룬 것*을 적는다면 이쪽은 *모르고 남은 것*을 적는다. 건드리는 파일이 목록에 있으면 먼저 확인할 것 — 특히 `RouteFinder`(스레드 경쟁) · `DataLoader`/`ReportGenerator`(CSV 왕복·조용한 행 폐기) · `SimulationEngine`(장거리 통학 잘림).
+**결함 이력은 `docs/DEFECTS.md`에 있다.** 1~4는 앞선 수정, 5~9는 2026-09-09 후속 수정으로 해소했다. 최초 재현 기록은 삭제하지 않고 보존했으므로 현재 상태는 문서 상단과 각 절의 해소 기록을 읽는다. 테스트 13/13, 71,139개 검사와 `Verify`를 확인했다. 새 결함을 발견하면 별도로 추가한다. 보행로 용량·생활관 대응 등 결정 대기 항목은 여전히 남아 있다.
 
 ## 코드 컨벤션
 
@@ -133,7 +143,7 @@ src/campusflow/
 - **`상담지도` 등 비강의 과목은 정원 산출에서 제외한다.** 지도교수 상담 배정이라 이동이 없는데 정원만 부풀렸다. 그 결과 본관 7·8·9층과 스포 3층은 **정원 0**이 되지만, 계단 연속성 때문에 **층 노드는 남긴다.**
 - **`synthetic_student_timetables.xlsx`는 이미 완성된 산출물이다.** 재생성하지 말 것. `수강배정` 시트에 `수업시간`·`강의실`이 실 시간표와 조인된 상태로 들어있다.
 - **교시 → 시각 매핑은 `data/periods.csv`로 외부화돼 있다. 코드에 상수로 박지 말 것.** 1교시 09:30-10:20 기준, 50분 수업 + 10분 휴식(60분 주기). 0교시는 09:00-09:30.
-- **하루 시간대는 데이터에서 계산한다.** `SimulationEngine`이 로드된 시간표의 최소 시작·최대 종료로 08:50~22:20을 잡는다. 상수로 박지 말 것.
+- **하루 시간대는 데이터에서 계산한다.** `SimulationEngine`이 로드된 시간표의 최소 시작·최대 종료로 08:41~22:20을 잡는다. 시작은 가장 이른 수업에서 **가장 오래 걸리는 등교(19분)만큼** 당긴 값이다 — 이동 창(10분)만 당기면 그보다 일찍 나서는 학생의 출발이 집계 밖에서 일어난다. 상수로 박지 말 것.
 - 실 데이터 규모는 건물 노드 32개 / 층 노드 72개(강의동 51 + 비강의 21) / 간선 86개(계단 40 + 보도 46) / 학생 8,096명 / 수업 배정 52,002행. 고정값은 `RegressionTest`가 들고 있다.
 
 ### 캠퍼스 배치
@@ -171,7 +181,7 @@ python tools/peek_xlsx.py       # xlsx 원본을 콘솔에서 확인 (인자 없
 
 | 항목 | 상태 | 이슈 |
 |---|---|---|
-| 보행로 통행 용량 | 거리 축척은 확정(1.1063 m/px), `WALK` 간선 16개 생성됨. **용량만 미정이라 `capacity 0`으로 두었고 보도는 병목 판정에서 빠진다** | #8 |
+| 보행로 통행 용량 | 거리 축척은 확정(1.1063 m/px), `WALK` 간선 46개 생성됨. **용량만 미정이라 `capacity 0`으로 두었고 보도는 병목 판정에서 빠진다** | #8 |
 | 보행로 형상 | 꺾임점이 없어 46개 구간을 직선 근사한다. **거리가 하한값이다.** 위성사진으로 보정 대기 | #8 |
 | 계단 용량의 정의 | `links.csv`의 40은 '동시 점유' 기준. 통과량 기준으로 볼지 결정 필요 | #9 |
 | 생활관 동 번호 ↔ 지도 건물 | 수용 인원은 확보(2,460명). **어느 동이 지도의 어느 건물인지 미확인**이라 8개 동 균등 배분 중 | #14 |
@@ -221,11 +231,25 @@ python tools/peek_xlsx.py       # xlsx 원본을 콘솔에서 확인 (인자 없
 
 **엘리베이터는 2차 구현이다.** 1차 개발 범위에 넣지 말 것.
 
+**출발 시각은 소요 시간에서 역산한다.** `departure = max(직전수업종료, min(이동창, 수업시작 − 소요))`. 이동 창을 고정으로 쓰면 먼 곳에서 오는 학생이 도착하지 못한 채 강의실로 계상된다 (`docs/DEFECTS.md` 결함 4). **늦출 여유가 없을 때는 출발이 앞으로 흩어진다** — 안 그러면 전원이 같은 순간에 도착해 계단 부하가 3배로 부푼다.
+
+**`RouteFinder`는 생성 시점에 굳는다.** 두 캐시를 생성자에서 전부 계산하고 `unmodifiableMap`으로 감싼다. **조회가 내부 상태를 바꾸면 안 된다** — 지연 채움이던 시절 EDT와 `SwingWorker`가 같은 `HashMap`에 동시에 써서 순수성이 깨졌다 (`docs/DEFECTS.md` 결함 1).
+
 **시뮬레이션에 난수를 넣지 말 것.** 출발 시각 분산은 학번 해시에서 결정적으로 뽑는다. 난수를 쓰면 순수성이 깨져 되감기와 임의 시점 조회가 무너진다.
 
 **하루 추이 계산은 배경 스레드에서.** 810분을 1분 단위로 훑으면 2초 가까이 걸린다. `CampusFlowFrame`이 `SwingWorker`로 계산하고 요일별로 캐시한다. EDT에서 직접 돌리지 말 것.
 
 **Swing은 EDT에서만.** `Main`이 `SwingUtilities.invokeLater()`로 시작한다. 백그라운드 작업을 추가한다면 UI 갱신은 EDT로 되돌릴 것.
+
+**시간 커서는 GUI만 관리한다.** 엔진은 `snapshotAt`으로 조회한다. 제거된 `advance` / `snapshot` / `moveTo`를 다시 도입하지 않는다. GUI는 하루 끝 정각을 포함하고 그 다음 분에 다음 요일로 넘어간다.
+
+**동일 요일의 배경 계산은 하나만 실행한다.** `pendingSeries`와 캐시는 EDT에서만 접근하고 완료·실패 모두 진행 상태를 해제한다. 다른 요일의 실패 메시지가 현재 화면을 덮지 않도록 한다.
+
+**그리기 중에는 레이아웃을 바꾸지 않는다.** 층 화면 높이는 크기·선택 변경 때 계산한다. 지도 최대 정원은 로딩된 모델로 생성 시 한 번 구한다.
+
+**등록 객체 동일성을 지킨다.** `Campus`는 건물 ID·이름과 층 ID 중복을 변경 전에 거부한다. 간선은 등록된 층 인스턴스를 참조한다. `Floor` / `Link`에 ID 기반 `equals/hashCode`를 무심코 넣으면 병렬 간선이나 다른 그래프의 객체가 합쳐질 수 있다. 층 라벨은 생성 시 검증하고 숫자 변환은 한 번만 한다.
+
+**JSON 문자열은 `Json.quote`를 거친다.** 따옴표·역슬래시·제어문자·서로게이트를 처리한다. CSV 이스케이프와 혼용하지 않는다. CSV 모델 검증 오류에는 파일명과 행 번호를 유지한다.
 
 ## Git
 
