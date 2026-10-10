@@ -22,7 +22,9 @@ __pycache__/
 # 엔진 산출 중간물 (docs/mockup.html에 주입됨)
 build/
 
-# 출입구 비전 모델의 로컬 영상·가중치·실행 결과
+# 출입구 비전 모델의 로컬 영상·대체 가중치·실행 결과
 vision/samples/
-vision/models/
+vision/models/*
+!vision/models/README.md
+!vision/models/efficientdet_lite0_int8.tflite
 vision/output/

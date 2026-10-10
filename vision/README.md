@@ -4,9 +4,10 @@
 
 ## 1차 모델
 
-- 구글 MediaPipe Object Detector의 사전 학습된 **EfficientDet-Lite0 int8**을 기준 모델로 사용한다. 입력 크기는 320×320이며 `person` 범주만 결과로 전달한다.
+- 구글 MediaPipe Object Detector의 사전 학습된 **EfficientDet-Lite0 int8**을 기준 모델로 사용한다. 모델 파일은 [`models/efficientdet_lite0_int8.tflite`](models/efficientdet_lite0_int8.tflite)에 둔다. 입력 크기는 320×320이며 `person` 범주만 결과로 전달한다.
 - 새 모델을 처음부터 학습하지 않는다. 실제 출입구 영상에서 누락·오탐을 측정한 뒤 추가 학습이나 모델 교체 여부를 결정한다.
 - Pi 4에서 처리 속도가 부족하면 SSD MobileNetV2 int8을 비교한다. 문 앞 사람이 작거나 일부만 보여 정확도가 부족하면 촬영 구도와 입력 영역을 먼저 점검한다.
+- 강의실 뒤편 높은 위치에서 찍는 영상은 사람이 작게 보일 수 있다. 따라서 이 모델의 현장 탐지 정확도는 아직 검증되지 않았다.
 - 모델 및 사용법: <https://developers.google.com/edge/mediapipe/solutions/vision/object_detector>
 
 ## 입력과 출력 계약
