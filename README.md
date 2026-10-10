@@ -394,6 +394,9 @@ CampusFlow/
 |---|---|
 | **[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)** | 설계 배경, 데이터 흐름, 층 단위 설계, 남은 과제와 로드맵 |
 | **[docs/DEFECTS.md](docs/DEFECTS.md)** | 1차 구현 전수 검토에서 나온 결함 9건 — 증상·원인·제안과 조치 순서 |
+| **[docs/PHASE_1_5.md](docs/PHASE_1_5.md)** | 2차 층간 이동 확장 전에 필요한 1.5차 구현 범위와 완료 조건 |
 | **[docs/mockup.html](docs/mockup.html)** | 구현 목표 화면. GUI 작업 전에 브라우저로 열어볼 것 |
 
-두 문서의 역할이 다르다. `ARCHITECTURE.md`가 **알고 미룬 것**을 적는다면 `DEFECTS.md`는 **모르고 남은 것**을 적는다.
+문서의 역할은 서로 다르다. `ARCHITECTURE.md`가 **알고 미룬 것**, `DEFECTS.md`가
+**모르고 남은 것**을 기록하며, `PHASE_1_5.md`는 다음 구현에 들어가기 위한 작업 범위와
+완료 조건을 고정한다.
