@@ -1,0 +1,24 @@
+# CampusFlow 파이프라인
+
+기존 CampusFlow Git 저장소 안의 **Java 데이터 파이프라인**이다. JDK 21 표준 라이브러리만 사용하며 Maven·Gradle·Python 패키지는 필요 없다. CSV 검증과 PostgreSQL 전체 교체 적재는 `pipeline/src/campusflow/pipeline/`에 있고, 시뮬레이터 코드는 `src/`에 따로 있다.
+
+프로젝트 루트의 PowerShell에서 컴파일·검증한다.
+
+```powershell
+javac -encoding UTF-8 -d out @(Get-ChildItem -Recurse pipeline/src,pipeline/test -Filter *.java | ForEach-Object { $_.FullName })
+java -cp out campusflow.pipeline.CsvIngestTest
+java -cp out campusflow.pipeline.CsvIngest --check
+```
+
+기본 입력은 `data/generated/` CSV 6종이다. 다른 입력은 `--data 폴더`로 지정한다. CSV 파서는 UTF-8 BOM, 인용된 쉼표·따옴표·줄바꿈을 처리하고 파일명·행 번호를 오류에 표시한다. DB 연결 전에 헤더, 숫자와 시각, 중복, 참조, 강의실 수, 수업 겹침을 검증한다.
+
+PostgreSQL이 준비되면 libpq 환경 변수(`PGHOST`, `PGPORT`, `PGDATABASE`, `PGUSER`, `PGPASSWORD`)로 접속 대상을 지정하고 적재한다. 이 PC의 `psql` 경로 예시는 다음과 같다.
+
+```powershell
+java -cp out campusflow.pipeline.CsvIngest --psql 'C:\Program Files\PostgreSQL\17\bin\psql.exe'
+```
+
+스키마는 `pipeline/csv_ingest/schema_postgres.sql`이다. 여섯 테이블의 기존 행을 한 트랜잭션에서 교체한다. `links.csv`와 `timetable.csv`에는 원천 ID가 없어 CSV 행 번호를 키로 사용하며, 행 순서가 바뀌면 키도 바뀐다.
+
+Java CSV 전수 검증과 합성 테스트까지 확인했다. PostgreSQL 실제 적재 검증은
+관리자 인증 정보가 준비된 뒤 진행해야 한다. `.env` 파일은 자동으로 읽지 않는다.

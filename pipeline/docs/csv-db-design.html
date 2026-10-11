@@ -1,0 +1,155 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>CampusFlow · CSV 기반 DB 설계 초안</title>
+  <style>
+    :root{--bg:#0b1220;--surface:#141f31;--surface2:#1b2940;--line:#31435d;--text:#f2f6fc;--muted:#aabbd0;--mint:#74e0c2;--blue:#8fbaff;--amber:#ffd18d;--rose:#ffafad}
+    *{box-sizing:border-box}html{scroll-behavior:smooth}body{margin:0;background:radial-gradient(circle at 85% 0%,#20344f 0,transparent 34%),var(--bg);color:var(--text);font:15px/1.65 "Malgun Gothic","Apple SD Gothic Neo",system-ui,sans-serif}
+    a{color:var(--mint);text-decoration:none}a:hover{text-decoration:underline}main{width:min(1180px,calc(100% - 40px));margin:auto;padding:50px 0 80px}h1,h2,h3,p{margin-top:0}h1{font-size:clamp(34px,5vw,62px);line-height:1.18;letter-spacing:-.045em;margin:15px 0 19px}h2{font-size:26px;letter-spacing:-.025em;margin:0 0 12px}h3{font-size:17px;margin:0 0 7px}p{margin-bottom:12px}.eyebrow{color:var(--mint);font-size:12px;font-weight:800;letter-spacing:.2em;text-transform:uppercase}.lead{max-width:850px;color:var(--muted);font-size:18px}.small,.muted{color:var(--muted)}.small{font-size:13px}.tag{display:inline-block;border:1px solid var(--line);border-radius:99px;padding:4px 11px;margin:4px 6px 0 0;font-size:12px;color:var(--muted)}.tag.green{color:var(--mint);border-color:#367e73}.tag.amber{color:var(--amber);border-color:#806645}
+    nav{display:flex;flex-wrap:wrap;gap:10px;margin:34px 0 50px}nav a{border:1px solid var(--line);border-radius:9px;padding:8px 12px;color:var(--text);font-size:13px}nav a:hover{background:var(--surface2);text-decoration:none}section{margin-top:57px;scroll-margin-top:30px}.section-head{display:flex;justify-content:space-between;align-items:baseline;gap:15px;flex-wrap:wrap}.section-head .small{margin-bottom:14px}.card{background:var(--surface);border:1px solid var(--line);border-radius:16px;padding:22px}.grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}.grid.two{grid-template-columns:repeat(2,minmax(0,1fr))}.stat{padding:18px 20px}.stat strong{display:block;color:var(--mint);font-size:29px;line-height:1.1;margin:5px 0}.stat span{font-size:13px;color:var(--muted)}.stat b{font-size:14px}.label{font-size:11px;letter-spacing:.14em;font-weight:800;color:var(--blue);text-transform:uppercase}.diagram{background:linear-gradient(145deg,#142238,#111b2c);border:1px solid var(--line);border-radius:18px;padding:18px;overflow-x:auto}.erd{display:block;width:100%;min-width:1080px;height:auto}.erd .table-box{fill:#192b43;stroke:#57708f;stroke-width:1.5}.erd .table-head{fill:#233a56}.erd .table-title{fill:#f2f6fc;font-size:19px;font-weight:800}.erd .table-count{fill:#aabbd0;font-size:12px}.erd .field{fill:#d6e4f4;font:14px Consolas,monospace}.erd .field.key{fill:#74e0c2;font-weight:700}.erd .field.fk{fill:#8fbaff}.erd .rule{stroke:#3b5370;stroke-width:1}.erd .edge{fill:none;stroke:#74e0c2;stroke-width:2.5;stroke-linecap:round;stroke-linejoin:round}.erd .edge.alt{stroke:#8fbaff}.erd .edge.room{stroke:#ffd18d}.erd .edge-label{fill:#edf3fd;font-size:12px;font-weight:700}.erd .cardinality{fill:#74e0c2;font-size:12px;font-weight:800}.erd .cardinality.alt{fill:#8fbaff}.erd .cardinality.room{fill:#ffd18d}.erd .callout{fill:#aabbd0;font-size:13px}.diagram-legend{margin:11px 3px 0;color:var(--muted);font-size:13px}
+    .entity{border-top:3px solid var(--blue)}.entity.mint{border-top-color:var(--mint)}.entity.amber{border-top-color:var(--amber)}.entity.rose{border-top-color:var(--rose)}.entity .top{display:flex;align-items:baseline;justify-content:space-between;gap:10px}.entity .top strong{font-size:20px}.entity .top span{font-size:12px;color:var(--muted)}.entity .key{font:12px/1.5 Consolas,monospace;color:var(--mint);margin:8px 0 14px;overflow-wrap:anywhere}.entity ul{padding-left:18px;margin:0;font-size:13px;color:var(--muted)}.entity li{margin:5px 0}.entity code,td code{color:#c8e0ff;font:12px Consolas,monospace;overflow-wrap:anywhere}.table-wrap{overflow-x:auto;border:1px solid var(--line);border-radius:16px;background:var(--surface)}table{width:100%;border-collapse:collapse;font-size:13px;min-width:780px}th,td{text-align:left;vertical-align:top;padding:13px 14px;border-bottom:1px solid var(--line)}tr:last-child td{border-bottom:0}th{color:var(--mint);background:#19283d;font-weight:700}td:first-child{white-space:nowrap;font-weight:700}td{color:#d6e2f1}.note{border-left:3px solid var(--mint);background:#153039;padding:15px 19px;border-radius:0 10px 10px 0;font-size:14px}.note.amber{border-left-color:var(--amber);background:#332b26}.note.rose{border-left-color:var(--rose);background:#33262d}.steps{counter-reset:step}.step{position:relative;padding-left:56px;margin:0 0 16px}.step:before{counter-increment:step;content:counter(step);position:absolute;left:18px;top:19px;color:var(--mint);font-size:23px;font-weight:800}.step p{font-size:13px;color:var(--muted);margin:0}.choice{border-left:3px solid var(--amber)}.choice b{color:var(--amber)}footer{border-top:1px solid var(--line);padding-top:22px;margin-top:65px;color:var(--muted);font-size:12px}
+    @media(max-width:850px){.grid,.grid.two{grid-template-columns:1fr 1fr}}@media(max-width:650px){main{width:calc(100% - 28px);padding-top:30px}.grid,.grid.two{grid-template-columns:1fr}.section-head{display:block}.diagram{padding:10px}section{margin-top:42px}}@media print{body{background:white;color:#152238}main{width:100%;padding:12px}.card,.diagram,.table-wrap{background:white;color:#152238;break-inside:avoid}.stat span,.small,.muted,.entity ul,.step p{color:#43546a}.erd{min-width:0}.erd .table-box{fill:#eaf1f8}.erd .table-head{fill:#dbe7f2}.erd .table-title,.erd .field,.erd .edge-label{fill:#152238}.erd .table-count,.erd .callout{fill:#43546a}nav{display:none}section{margin-top:28px}.tag{color:#43546a}}
+  </style>
+</head>
+<body>
+<main>
+  <header>
+    <div class="eyebrow">CampusFlow / Data architecture</div>
+    <h1>우리 CSV 6종으로 잡은<br>Campus DB 설계</h1>
+    <p class="lead">지금 생성되는 CSV를 그대로 입력으로 삼아 테이블, 키, 참조 관계와 첫 이관 순서를 정리한 검토용 초안이다. Java 시뮬레이터의 입력을 곧바로 DB로 바꾸는 설계는 이번 범위에 넣지 않았다.</p>
+    <span class="tag green">실제 CSV 전수 확인 · 2026.10.11</span><span class="tag">적재 대상: PostgreSQL</span><span class="tag amber">서버 적재 검증 전</span><span class="tag">피드백용 초안</span>
+  </header>
+  <nav aria-label="문서 목차"><a href="#source">01 데이터 현황</a><a href="#model">02 관계 모델</a><a href="#columns">03 컬럼·제약</a><a href="#import">04 이관 순서</a><a href="#decisions">05 결정할 것</a></nav>
+
+  <section id="source">
+    <div class="section-head"><h2>01. 입력 데이터 현황</h2><span class="small">출처: <code>data/generated/*.csv</code> 전수 집계</span></div>
+    <div class="grid">
+      <div class="card stat"><b>건물 · buildings.csv</b><strong>32</strong><span>장소 종류 6개 · ID와 이름 각각 중복 0</span></div>
+      <div class="card stat"><b>층 · floors.csv</b><strong>72</strong><span>건물 참조 누락 0 · 정원 0인 층 25</span></div>
+      <div class="card stat"><b>강의실 · rooms.csv</b><strong>303</strong><span>(층 ID, 호수) 중복 0</span></div>
+      <div class="card stat"><b>간선 · links.csv</b><strong>86</strong><span>계단 40 · 보도 46 · 보도 용량 0</span></div>
+      <div class="card stat"><b>학생 · students.csv</b><strong>8,096</strong><span>학번 중복 0 · 출발 층 참조 누락 0</span></div>
+      <div class="card stat"><b>시간표 · timetable.csv</b><strong>52,002</strong><span>학생·층·강의실 참조 누락 0</span></div>
+    </div>
+    <p class="small" style="margin-top:15px">현재 CSV는 <code>tools/extract.py</code>의 산출물이다. 이 설계는 학생 이름·학번의 실제 값을 HTML에 포함하지 않는다. <code>rooms.csv</code>는 현재 Java <code>DataLoader</code>가 읽지 않지만 DB에서는 강의실과 시간표를 연결하는 기준으로 사용한다.</p>
+  </section>
+
+  <section id="model">
+    <h2>02. 여섯 테이블과 관계</h2>
+    <p class="muted">CSV 한 종류를 기본적으로 한 테이블에 대응시킨다. 중복으로 들어 있는 이름은 저장 시 검증하고, 관계는 ID로 연결한다.</p>
+    <div class="diagram">
+      <svg class="erd" viewBox="0 0 1160 830" role="img" aria-labelledby="erd-title erd-desc" xmlns="http://www.w3.org/2000/svg">
+        <title id="erd-title">CampusFlow CSV 여섯 테이블 관계도</title>
+        <desc id="erd-desc">buildings 하나에 floors 여러 개, floors 하나에 rooms·links의 양 끝점·students의 출발 층 여러 개가 연결된다. rooms와 students 각각 하나에 timetable 여러 행이 연결된다. 모든 관계는 부모 1 대 자식 0개 이상이다.</desc>
+
+        <!-- 연결선은 상자 뒤에 그린다. 숫자는 각 선 끝의 참여 개수다. -->
+        <path class="edge" d="M265 386 H335"/>
+        <text class="cardinality" x="277" y="378">1</text><text class="cardinality" x="307" y="378">0..N</text>
+        <path class="edge" d="M585 338 H650 V125 H705"/>
+        <text class="cardinality" x="599" y="330">1</text><text class="cardinality" x="663" y="116">0..N</text>
+        <path class="edge alt" d="M585 405 H705"/>
+        <text class="cardinality alt" x="599" y="396">1</text><text class="cardinality alt" x="666" y="396">0..N</text>
+        <path class="edge alt" d="M585 447 H653 V430 H705"/>
+        <text class="cardinality alt" x="599" y="441">1</text><text class="cardinality alt" x="666" y="424">0..N</text>
+        <path class="edge" d="M460 515 V620"/>
+        <text class="cardinality" x="469" y="535">1</text><text class="cardinality" x="469" y="606">0..N</text>
+        <path class="edge room" d="M965 126 H1081 V620"/>
+        <text class="cardinality room" x="978" y="118">1</text><text class="cardinality room" x="1087" y="606">0..N</text>
+        <path class="edge" d="M585 706 H820"/>
+        <text class="cardinality" x="599" y="697">1</text><text class="cardinality" x="779" y="697">0..N</text>
+
+        <!-- buildings -->
+        <g><rect class="table-box" x="25" y="305" width="240" height="182" rx="12"/><path class="table-head" d="M37 305 H253 Q265 305 265 317 V350 H25 V317 Q25 305 37 305 Z"/>
+          <text class="table-title" x="43" y="334">buildings</text><text class="table-count" x="201" y="334">32행</text><path class="rule" d="M25 350 H265"/>
+          <text class="field key" x="43" y="378">PK  building_id</text><text class="field" x="43" y="404">name · kind</text><text class="field" x="43" y="430">x · y</text><text class="callout" x="43" y="465">건물·교문·정류장 등</text></g>
+
+        <!-- floors -->
+        <g><rect class="table-box" x="335" y="290" width="250" height="225" rx="12"/><path class="table-head" d="M347 290 H573 Q585 290 585 302 V335 H335 V302 Q335 290 347 290 Z"/>
+          <text class="table-title" x="353" y="320">floors</text><text class="table-count" x="520" y="320">72행</text><path class="rule" d="M335 335 H585"/>
+          <text class="field key" x="353" y="362">PK  floor_id</text><text class="field fk" x="353" y="389">FK  building_id</text><text class="field" x="353" y="416">floor_label</text><text class="field" x="353" y="443">capacity</text><text class="field" x="353" y="470">room_count</text></g>
+
+        <!-- rooms -->
+        <g><rect class="table-box" x="705" y="35" width="260" height="185" rx="12"/><path class="table-head" d="M717 35 H953 Q965 35 965 47 V80 H705 V47 Q705 35 717 35 Z"/>
+          <text class="table-title" x="723" y="64">rooms</text><text class="table-count" x="893" y="64">303행</text><path class="rule" d="M705 80 H965"/>
+          <text class="field key" x="723" y="109">PK  floor_id + room</text><text class="field fk" x="723" y="138">FK  floor_id</text><text class="field" x="723" y="167">capacity</text><text class="callout" x="723" y="198">building은 이름 대조용</text></g>
+
+        <!-- links: 두 끝점이 각각 floors를 참조한다. -->
+        <g><rect class="table-box" x="705" y="285" width="260" height="230" rx="12"/><path class="table-head" d="M717 285 H953 Q965 285 965 297 V330 H705 V297 Q705 285 717 285 Z"/>
+          <text class="table-title" x="723" y="314">links</text><text class="table-count" x="902" y="314">86행</text><path class="rule" d="M705 330 H965"/>
+          <text class="field key" x="723" y="358">PK  link_id</text><text class="field" x="723" y="383">link_type</text><text class="field fk" x="723" y="408">FK  from_floor_id</text><text class="field fk" x="723" y="433">FK  to_floor_id</text><text class="field" x="723" y="458">distance_m</text><text class="field" x="723" y="483">capacity</text></g>
+
+        <!-- students -->
+        <g><rect class="table-box" x="335" y="620" width="250" height="185" rx="12"/><path class="table-head" d="M347 620 H573 Q585 620 585 632 V665 H335 V632 Q335 620 347 620 Z"/>
+          <text class="table-title" x="353" y="649">students</text><text class="table-count" x="502" y="649">8,096행</text><path class="rule" d="M335 665 H585"/>
+          <text class="field key" x="353" y="693">PK  student_id</text><text class="field fk" x="353" y="722">FK  start_floor_id</text><text class="field" x="353" y="751">name · major · grade</text><text class="field" x="353" y="780">speed_mps</text></g>
+
+        <!-- timetable: 강의실 복합 FK와 학생 FK를 가진다. -->
+        <g><rect class="table-box" x="820" y="620" width="300" height="185" rx="12"/><path class="table-head" d="M832 620 H1108 Q1120 620 1120 632 V665 H820 V632 Q820 620 832 620 Z"/>
+          <text class="table-title" x="838" y="649">timetable</text><text class="table-count" x="1043" y="649">52,002행</text><path class="rule" d="M820 665 H1120"/>
+          <text class="field key" x="838" y="692">PK  timetable_id</text><text class="field fk" x="838" y="720">FK  student_id</text><text class="field fk" x="838" y="748">FK  floor_id + room</text><text class="field" x="838" y="776">day · start/end · subject</text></g>
+      </svg>
+    </div>
+    <p class="diagram-legend">선 끝의 <b>1</b>은 부모 한 행, <b>0..N</b>은 자식 여러 행을 뜻한다. 파란 선 두 개는 <code>links.from_floor_id</code>와 <code>links.to_floor_id</code>가 모두 <code>floors</code>를 참조함을 보여준다. 노란 선은 강의실 복합 키를 시간표가 참조하는 관계다.</p>
+    <div class="grid" style="margin-top:16px">
+      <article class="card entity mint"><div class="top"><strong>buildings</strong><span>32행</span></div><div class="key">PK building_id · UNIQUE name</div><ul><li>캠퍼스의 모든 장소: 강의동·생활관·시설·운동장·교문·정류장</li><li>좌표는 지도 이미지의 픽셀값이며 실측 좌표가 아니다.</li></ul></article>
+      <article class="card entity"><div class="top"><strong>floors</strong><span>72행</span></div><div class="key">PK floor_id · FK building_id</div><ul><li>강의동은 여러 층, 비강의 장소는 1층 노드 하나</li><li><code>capacity = 0</code>인 층도 정상 노드</li></ul></article>
+      <article class="card entity amber"><div class="top"><strong>rooms</strong><span>303행</span></div><div class="key">PK (floor_id, room)</div><ul><li><code>building</code> 문자열은 건물명과 대조 후 중복 저장하지 않음</li><li>시간표의 강의실 FK 대상</li></ul></article>
+      <article class="card entity rose"><div class="top"><strong>links</strong><span>86행</span></div><div class="key">PK link_id · FK from/to → floors</div><ul><li>무향 간선. 양 끝점과 종류를 함께 보존</li><li>동일 층 쌍의 복수 간선을 위해 별도 ID 필요</li></ul></article>
+      <article class="card entity"><div class="top"><strong>students</strong><span>8,096행</span></div><div class="key">PK student_id · FK start_floor_id</div><ul><li>학생 출발 지점과 보행 속도 보존</li><li>이름 등 학생 정보의 접근 범위는 별도 결정</li></ul></article>
+      <article class="card entity mint"><div class="top"><strong>timetable</strong><span>52,002행</span></div><div class="key">PK timetable_id · FK student / room</div><ul><li>요일과 자정 기준 시작·종료 분 저장 제안</li><li>교과목 식별자가 없어 <code>subject</code>는 문자열 유지</li></ul></article>
+    </div>
+  </section>
+
+  <section id="columns">
+    <div class="section-head"><h2>03. CSV → DB 컬럼·제약 제안</h2><span class="small">논리 타입 표기 · 특정 DB의 DDL은 아님</span></div>
+    <div class="table-wrap"><table><thead><tr><th>테이블 / CSV 헤더</th><th>DB 컬럼·타입</th><th>키·검증 규칙</th></tr></thead><tbody>
+      <tr><td>buildings<br><code>buildingId,name,kind,x,y</code></td><td><code>building_id TEXT</code><br><code>name TEXT</code><br><code>kind TEXT</code><br><code>x INTEGER, y INTEGER</code></td><td><code>building_id</code> PK, <code>name</code> UNIQUE. 종류는 LECTURE·DORM·FACILITY·FIELD·GATE·STOP. 좌표의 단위는 픽셀.</td></tr>
+      <tr><td>floors<br><code>floorId,buildingId,floor,capacity,roomCount</code></td><td><code>floor_id TEXT</code><br><code>building_id TEXT</code><br><code>floor_label TEXT</code><br><code>capacity INTEGER</code><br><code>room_count INTEGER</code></td><td><code>floor_id</code> PK, <code>building_id</code> FK, (<code>building_id</code>, <code>floor_label</code>) UNIQUE. 정원·실 수는 0 허용, 음수 거부.</td></tr>
+      <tr><td>rooms<br><code>floorId,building,room,capacity</code></td><td><code>floor_id TEXT</code><br><code>room TEXT</code><br><code>capacity INTEGER</code></td><td>(<code>floor_id</code>, <code>room</code>) PK. CSV의 <code>building</code>은 연결된 건물의 이름과 일치해야 함. 강의실 정원은 양수.</td></tr>
+      <tr><td>links<br><code>type,from,to,distance,capacity</code></td><td><code>link_id ID</code><br><code>link_type TEXT</code><br><code>from_floor_id TEXT</code><br><code>to_floor_id TEXT</code><br><code>distance_m DECIMAL</code><br><code>capacity INTEGER</code></td><td>양쪽 층 FK, 자기 자신 연결 거부, 거리 양수, 용량 0 허용. 현재 종류는 STAIR·WALK. 간선의 안정적인 원천 ID는 CSV에 없어 확정 필요.</td></tr>
+      <tr><td>students<br><code>studentId,name,major,grade,startFloorId,speed</code></td><td><code>student_id TEXT</code><br><code>name TEXT, major TEXT</code><br><code>grade INTEGER</code><br><code>start_floor_id TEXT</code><br><code>speed_mps DECIMAL</code></td><td><code>student_id</code> PK, 출발 층 FK, 속도 양수. 지금의 속도는 전원 1.3m/s지만 컬럼은 유지.</td></tr>
+      <tr><td>timetable<br><code>studentId,day,startTime,endTime,floorId,room,subject</code></td><td><code>timetable_id ID</code><br><code>student_id TEXT, day TEXT</code><br><code>start_minute INTEGER</code><br><code>end_minute INTEGER</code><br><code>floor_id TEXT, room TEXT</code><br><code>subject TEXT</code></td><td>학생 FK와 (<code>floor_id</code>, <code>room</code>) 복합 FK. <code>0 ≤ start &lt; end ≤ 1440</code>. 같은 학생의 같은 요일·시각 중복/겹침 거부 제안.</td></tr>
+    </tbody></table></div>
+    <div class="grid two" style="margin-top:16px">
+      <div class="note"><b>원본과 저장값의 차이.</b> CSV의 <code>startTime/endTime</code>은 <code>HH:MM</code>이다. DB에는 Java <code>Schedule</code>과 같은 자정 기준 분으로 변환해 저장하고, 표시할 때 다시 시각으로 바꾼다.</div>
+      <div class="note amber"><b>파생값을 지우지 않는다.</b> <code>floors.capacity</code>는 강의실 정원 단순 합계와 반드시 같은 값이라는 보장이 없다. <code>roomCount</code>는 지금 <code>rooms</code>의 행 수와 전부 일치하므로 이관 중 교차 검증한다.</div>
+    </div>
+  </section>
+
+  <section id="import">
+    <h2>04. 첫 이관 흐름</h2>
+    <p class="muted">처음에는 6종을 한 데이터 묶음으로 검증하고 반영하는 방향을 제안한다. 관리 화면과 API는 이 검증·반영 기능을 재사용한다.</p>
+    <div class="grid two">
+      <div class="steps">
+        <div class="card step"><h3>파싱·형식 확인</h3><p>UTF-8, BOM, CSV 인용부호와 필드 안 줄바꿈을 처리한다. 오류에 파일명·레코드 번호·시작 줄·컬럼을 남긴다.</p></div>
+        <div class="card step"><h3>키·도메인 검증</h3><p>중복 ID, 필수값, 수치 범위, 장소·간선 종류, 시각 범위를 검증한다. 파일 안의 중복과 기존 DB의 중복을 구분한다.</p></div>
+        <div class="card step"><h3>참조·파생값 대조</h3><p>건물 → 층 → 강의실·간선·학생 → 시간표 참조를 확인하고 강의실 건물명·층 강의실 수를 대조한다.</p></div>
+        <div class="card step"><h3>미리보기·확정</h3><p>추가·갱신·건너뜀과 오류를 보여준다. 확정 전 DB 상태를 재검증하고, 저장과 작업 완료 기록을 한 트랜잭션으로 처리한다.</p></div>
+      </div>
+      <div>
+        <div class="card"><div class="label">Load order</div><h3>부모부터 차례로</h3><p><b>1.</b> buildings → <b>2.</b> floors → <b>3.</b> rooms + links + students → <b>4.</b> timetable</p><p class="small">3단계의 세 테이블은 모두 floors를 참조한다. timetable은 students와 rooms가 모두 준비된 뒤 반영한다.</p></div>
+        <div class="note amber" style="margin-top:14px"><b>0의 의미를 보존.</b> 층 정원 0은 실제 정상 값이고, 보도 용량 0은 미정이다. DB의 NULL과 혼동하거나 임의의 용량으로 치환하지 않는다.</div>
+        <div class="note rose" style="margin-top:14px"><b>현재 Java 앱은 그대로 CSV를 읽는다.</b> 이 설계의 첫 범위는 CSV → DB 이관이다. 시뮬레이터의 DB 직접 조회나 API 연결은 별도 결정이다.</div>
+      </div>
+    </div>
+  </section>
+
+  <section id="decisions">
+    <h2>05. 피드백으로 결정할 것</h2>
+    <p class="muted">현재 파일만으로는 확정할 수 없는 부분이다. 결정 전에는 실제 운영 규칙처럼 코드에 박지 않는다.</p>
+    <div class="grid two">
+      <div class="card choice"><h3>① DB와 구현 언어</h3><p class="small">사용할 DB 제품과 import 서비스·CLI 언어를 정해야 실제 DDL, 드라이버, 트랜잭션 구현을 선택할 수 있다. Java 시뮬레이터에 외부 의존성을 넣을지는 별도 결정한다.</p></div>
+      <div class="card choice"><h3>② 최초 이관 범위</h3><p class="small">검증 개발은 <code>buildings.csv</code> 한 종류부터 시작할 수 있다. 운영 반영은 6종을 한 작업으로 원자적으로 처리할지, 파일별 확정과 버전 관리를 할지 정해야 한다.</p></div>
+      <div class="card choice"><h3>③ 간선의 원천 ID</h3><p class="small"><code>links.csv</code>에는 ID가 없다. 지금은 종류 + 무향 양 끝점이 모두 다르지만, 병렬 간선을 허용할 1.5차에는 이 조합이 안정적인 키가 아니다. CSV에 <code>linkId</code>를 추가할지 결정이 필요하다.</p></div>
+      <div class="card choice"><h3>④ 시간표 중복·갱신 정책</h3><p class="small">현재는 (<code>studentId</code>, <code>day</code>, <code>startTime</code>) 조합이 전부 고유하다. 같은 시간의 복수 배정 가능성, 과목·강의실 변경 시 갱신 기준을 확정해야 한다.</p></div>
+      <div class="card choice"><h3>⑤ 원본 보존 범위</h3><p class="small"><code>rooms.building</code>처럼 검증 후 생략할 중복 컬럼과, CSV 원문·파일 해시·작업 이력을 얼마나 보관할지 정한다.</p></div>
+      <div class="card choice"><h3>⑥ 학생 정보 접근</h3><p class="small">학생 이름·학번을 담는 테이블과 이관 오류 리포트는 접근 권한과 보관 기간을 정해야 한다. 설계 HTML에는 실제 학생 레코드를 싣지 않았다.</p></div>
+    </div>
+  </section>
+
+  <footer>CampusFlow · CSV 기반 DB 논리 설계 초안 · 생성 CSV 6종 및 현재 Java 로더와 대조 · 로컬 단일 HTML / 외부 리소스 없음</footer>
+</main>
+</body>
+</html>
