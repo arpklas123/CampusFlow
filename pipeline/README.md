@@ -20,5 +20,6 @@ java -cp out campusflow.pipeline.CsvIngest --psql 'C:\Program Files\PostgreSQL\1
 
 스키마는 `pipeline/csv_ingest/schema_postgres.sql`이다. 여섯 테이블의 기존 행을 한 트랜잭션에서 교체한다. `links.csv`와 `timetable.csv`에는 원천 ID가 없어 CSV 행 번호를 키로 사용하며, 행 순서가 바뀌면 키도 바뀐다.
 
-Java CSV 전수 검증과 합성 테스트까지 확인했다. PostgreSQL 실제 적재 검증은
-관리자 인증 정보가 준비된 뒤 진행해야 한다. `.env` 파일은 자동으로 읽지 않는다.
+2026-10-11 별도 로컬 PostgreSQL 17 테스트 DB에서 첫 적재, 재적재, 시간표 삽입 실패 시
+전체 롤백을 확인했다. 각 성공 적재 후 행 수는 건물 32, 층 72, 강의실 303,
+간선 86, 학생 8,096, 시간표 52,002다. `.env` 파일은 자동으로 읽지 않는다.

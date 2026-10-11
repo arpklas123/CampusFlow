@@ -41,6 +41,32 @@ public final class CsvIngestTest {
             check(sql.toString().endsWith("COMMIT;\n"), "트랜잭션 종료");
 
             write(folder, "timetable", "studentId,day,startTime,endTime,floorId,room,subject\n"
+                    + "S1,월,23:00,24:00,B1-1F,101,야간 수업\n");
+            CsvIngest.Data midnight = CsvIngest.validate(folder);
+            StringWriter midnightSql = new StringWriter();
+            CsvIngest.writeSql(midnight, midnightSql,
+                    Path.of("pipeline", "csv_ingest", "schema_postgres.sql"));
+            check(midnightSql.toString().contains("'월', 1380, 1440"), "24:00 종료 허용");
+            write(folder, "timetable", "studentId,day,startTime,endTime,floorId,room,subject\n"
+                    + "S1,월,24:00,24:00,B1-1F,101,오류\n");
+            try {
+                CsvIngest.validate(folder);
+                throw new AssertionError("24:00 시작을 놓쳤습니다.");
+            } catch (IllegalArgumentException expected) {
+                check(expected.getMessage().contains("startTime"), "시작 시각 오류 위치");
+            }
+
+            sample(folder);
+            write(folder, "floors", "floorId,buildingId,floor,capacity,roomCount\nB1-1F,B1,1,999,1\n");
+            try {
+                CsvIngest.validate(folder);
+                throw new AssertionError("층 정원 불일치를 놓쳤습니다.");
+            } catch (IllegalArgumentException expected) {
+                check(expected.getMessage().contains("floors.csv 2행"), "층 정원 오류 위치");
+            }
+            sample(folder);
+
+            write(folder, "timetable", "studentId,day,startTime,endTime,floorId,room,subject\n"
                     + "S1,월,09:30,10:20,B1-1F,999,오류\n");
             try {
                 CsvIngest.validate(folder);

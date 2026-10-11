@@ -114,6 +114,7 @@ public final class CsvIngest {
 
         Set<String> rooms = new HashSet<String>();
         Map<String, Integer> actualRooms = new HashMap<String, Integer>();
+        Map<String, Long> actualCapacity = new HashMap<String, Long>();
         for (CsvReader.Record row : files.get(2)) {
             String floor = required(row, 0, "floorId");
             reference(row, "floorId", floor, floors.keySet());
@@ -126,6 +127,9 @@ public final class CsvIngest {
             int capacity = integer(row, 3, "capacity", 1);
             Integer previous = actualRooms.get(floor);
             actualRooms.put(floor, Integer.valueOf(previous == null ? 1 : previous.intValue() + 1));
+            Long previousCapacity = actualCapacity.get(floor);
+            actualCapacity.put(floor, Long.valueOf((previousCapacity == null ? 0L : previousCapacity.longValue())
+                    + capacity));
             data.rows.get("rooms").add(new Object[] {floor, room, Integer.valueOf(capacity)});
         }
         for (CsvReader.Record row : files.get(1)) {
@@ -133,6 +137,10 @@ public final class CsvIngest {
             Integer actual = actualRooms.get(floor);
             if (roomCounts.get(floor).intValue() != (actual == null ? 0 : actual.intValue())) {
                 throw row.error("roomCount", "rooms.csv의 강의실 수와 다릅니다.");
+            }
+            Long sum = actualCapacity.get(floor);
+            if (Integer.parseInt(row.values[3]) != (sum == null ? 0L : sum.longValue())) {
+                throw row.error("capacity", "rooms.csv의 강의실 정원 합계와 다릅니다.");
             }
         }
 
@@ -172,8 +180,8 @@ public final class CsvIngest {
             if (!contains(DAYS, day)) {
                 throw row.error("day", "알 수 없는 요일입니다.");
             }
-            int start = minute(row, 2, "startTime");
-            int end = minute(row, 3, "endTime");
+            int start = minute(row, 2, "startTime", false);
+            int end = minute(row, 3, "endTime", true);
             if (start >= end) {
                 throw row.error("startTime/endTime", "종료가 시작보다 늦어야 합니다.");
             }
@@ -247,14 +255,14 @@ public final class CsvIngest {
         }
     }
 
-    private static int minute(CsvReader.Record row, int index, String column) {
+    private static int minute(CsvReader.Record row, int index, String column, boolean endTime) {
         String value = required(row, index, column);
         if (!value.matches("[0-9]{2}:[0-9]{2}")) {
             throw row.error(column, "HH:MM 형식이어야 합니다.");
         }
         int hour = Integer.parseInt(value.substring(0, 2));
         int minute = Integer.parseInt(value.substring(3));
-        if (hour > 23 || minute > 59) {
+        if (minute > 59 || (hour > 23 && !(endTime && hour == 24 && minute == 0))) {
             throw row.error(column, "유효한 시각이 아닙니다.");
         }
         return hour * 60 + minute;
