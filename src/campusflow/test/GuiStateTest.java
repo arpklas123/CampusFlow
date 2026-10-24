@@ -12,6 +12,8 @@ import campusflow.simulation.SimulationEngine;
 import campusflow.simulation.SimulationSnapshot;
 
 import javax.swing.SwingUtilities;
+import javax.swing.JLabel;
+import javax.swing.Timer;
 import java.awt.Dimension;
 import java.awt.Graphics2D;
 import java.awt.GraphicsEnvironment;
@@ -67,6 +69,8 @@ public class GuiStateTest implements TestSuite {
             SwingUtilities.invokeAndWait(new Runnable() { public void run() {
                 frame[0] = new CampusFlowFrame(engine, new CampusLayout());
                 try {
+                    check.truth("wall clock starts independently", ((Timer) field(frame[0], "clockTimer").get(frame[0])).isRunning());
+                    check.truth("wall clock displays seconds", ((JLabel) field(frame[0], "clockLabel").get(frame[0])).getText().matches("현재 시각 \\d{2}:\\d{2}:\\d{2}"));
                     call(frame[0], "setDay", String.class, "화");
                     call(frame[0], "setDay", String.class, "월");
                     Set<?> pending = (Set<?>) field(frame[0], "pendingSeries").get(frame[0]);
@@ -106,7 +110,18 @@ public class GuiStateTest implements TestSuite {
             } });
         } finally {
             SwingUtilities.invokeAndWait(new Runnable() { public void run() {
-                if (frame[0] != null) frame[0].dispose();
+                if (frame[0] != null) {
+                    try {
+                        call(frame[0], "setPlaying", boolean.class, true);
+                        check.truth("playback timer running before disposal", ((Timer) field(frame[0], "timer").get(frame[0])).isRunning());
+                        frame[0].dispose();
+                        check.truth("wall clock stops on disposal", !((Timer) field(frame[0], "clockTimer").get(frame[0])).isRunning());
+                        check.truth("playback stops on disposal", !((Timer) field(frame[0], "timer").get(frame[0])).isRunning());
+                    } catch (Exception failure) {
+                        frame[0].dispose();
+                        throw new RuntimeException(failure);
+                    }
+                }
             } });
         }
     }

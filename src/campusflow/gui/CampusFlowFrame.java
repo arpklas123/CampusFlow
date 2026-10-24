@@ -32,7 +32,11 @@ import java.awt.Insets;
 import java.awt.RenderingHints;
 import java.awt.event.ActionEvent;
 import java.awt.event.ActionListener;
+import java.awt.event.WindowAdapter;
+import java.awt.event.WindowEvent;
 import java.io.File;
+import java.text.SimpleDateFormat;
+import java.util.Date;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Set;
@@ -62,6 +66,7 @@ public class CampusFlowFrame extends JFrame {
 
     private final JLabel dayLabel = new JLabel();
     private final JLabel timeLabel = new JLabel();
+    private final JLabel clockLabel = new JLabel();
     private final JLabel phaseLabel = new JLabel();
     private final JLabel peakLabel = new JLabel();
     private final JButton playButton;
@@ -73,6 +78,7 @@ public class CampusFlowFrame extends JFrame {
     private final Set<String> pendingSeries = new HashSet<String>();
 
     private final Timer timer;
+    private final Timer clockTimer;
     private String currentDay = Days.MONDAY;
     private int currentMinutes;
     private String mode = "map";
@@ -101,8 +107,22 @@ public class CampusFlowFrame extends JFrame {
                 step(STEP_MINUTES);
             }
         });
+        final SimpleDateFormat clockFormat = new SimpleDateFormat("HH:mm:ss");
+        clockLabel.setText("현재 시각 " + clockFormat.format(new Date()));
+        this.clockTimer = new Timer(1000, new ActionListener() {
+            @Override
+            public void actionPerformed(ActionEvent event) {
+                clockLabel.setText("현재 시각 " + clockFormat.format(new Date()));
+            }
+        });
 
         setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
+        addWindowListener(new WindowAdapter() {
+            @Override
+            public void windowClosing(WindowEvent event) {
+                stopTimers();
+            }
+        });
         setLayout(new BorderLayout());
         getContentPane().setBackground(Theme.GROUND);
         buildLayout();
@@ -113,6 +133,18 @@ public class CampusFlowFrame extends JFrame {
         setMinimumSize(new Dimension(1180, 760));
         pack();
         setLocationRelativeTo(null);
+        clockTimer.start();
+    }
+
+    private void stopTimers() {
+        timer.stop();
+        clockTimer.stop();
+    }
+
+    @Override
+    public void dispose() {
+        stopTimers();
+        super.dispose();
     }
 
     // ────────────────────────────── 구성
@@ -146,6 +178,9 @@ public class CampusFlowFrame extends JFrame {
         JLabel brand = new JLabel("CampusFlow");
         brand.setFont(Theme.sans(Font.BOLD, 15f));
         brand.setForeground(Theme.INK);
+        clockLabel.setFont(Theme.mono(Font.PLAIN, 12f));
+        clockLabel.setForeground(Theme.MUTED);
+        bar.add(clockLabel);
         bar.add(brand);
         bar.add(Box.createHorizontalStrut(6));
 
