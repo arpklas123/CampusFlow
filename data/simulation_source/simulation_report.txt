@@ -1,0 +1,103 @@
+선문대학교 2026-2 가상 배정 검증
+{
+  "seed": 2026,
+  "students": 8826,
+  "source_completed_seats": 51953,
+  "schedule_sections": 1527,
+  "excluded_sections_not_in_final_schedule": 0,
+  "excluded_completed_seats": 0,
+  "section_target_seats": 51953,
+  "schedule_credit_capacity": 123524,
+  "planned_target_credits_total": 135671,
+  "simulated_credits_total": 111734,
+  "simulated_registrations": 46978,
+  "completion_fill_percent": 90.42,
+  "all_enrolment_file_fill_percent": 90.42,
+  "dorm_counts": {
+    "101동": 124,
+    "103동": 792,
+    "106동": 158,
+    "108동": 190,
+    "102동": 138,
+    "104동": 656,
+    "105동": 236,
+    "107동": 166
+  },
+  "commuters": 6366,
+  "below_15_credits_by_grade_1_to_3": {
+    "1": 576,
+    "2": 654,
+    "3": 1032
+  },
+  "planned_12_to_14_credit_students_by_grade": {
+    "1": 0,
+    "2": 95,
+    "3": 148
+  },
+  "planned_target_average_by_grade": {
+    "1": 17.87,
+    "2": 17.6,
+    "3": 17.55,
+    "4": 10.27,
+    "5": 10.74
+  },
+  "gpa_4_or_above_students": 1328,
+  "gpa_4_or_above_taking_21_credits": 113,
+  "synthetic_gpa_mean": 3.272,
+  "historical_grade_calibration": {
+    "general_grade_records": 16921,
+    "major_reference_grade_records": 21413,
+    "student_major_grade_source_counts": {
+      "(2025, '2학기')": 7588,
+      "global_fallback": 332,
+      "(2026, '1학기')": 139,
+      "(2025, '1학기')": 767
+    },
+    "method": "과거 교양·전공 등급분포에서 학생별 상관된 과목 성적을 가상 추출해 학점가중 누적평점 근사"
+  },
+  "maximum_courses_per_student": 10,
+  "students_without_courses": 46,
+  "fullstack_selected": 0,
+  "fullstack_course_counts": {},
+  "huss_target_seats": 154,
+  "huss_assigned_seats": 154,
+  "english_track_target_seats": 3233,
+  "english_track_assigned_seats": 2577,
+  "english_track_noninternational_assignments": 0,
+  "sections_with_completed_above_published_limit": 299,
+  "seats_above_published_limit": 8175,
+  "fullstack_status": "현재 최종 시간표에 풀스택 6개 분반이 없음"
+}
+
+학년별·계열별 평균 신청 학점 및 과목 수
+           총신청학점            총신청과목수
+           count       mean  count      mean
+학년 계열
+1  공학계열      629  14.585056    629  6.995231
+   예ㆍ체능계열    169  16.029586    169  7.757396
+   인문ㆍ사회계열   774  15.180879    774  7.037468
+   자연과학계열    288  16.399306    288  8.229167
+2  공학계열      588  13.187075    588  5.535714
+   예ㆍ체능계열    139  15.446043    139  7.172662
+   인문ㆍ사회계열   762  13.967192    762  5.762467
+   자연과학계열    288  16.149306    288  7.635417
+3  공학계열      764  12.636126    764  4.908377
+   예ㆍ체능계열    223  12.560538    223  5.547085
+   인문ㆍ사회계열  1131  13.753316   1131  5.230769
+   자연과학계열    333  15.000000    333  7.348348
+4  공학계열      822   8.723844    822  3.200730
+   예ㆍ체능계열    322   8.714286    322  3.509317
+   인문ㆍ사회계열  1203   9.193682   1203  3.137988
+   자연과학계열    333  10.438438    333  4.585586
+5  공학계열       58  11.465517     58  3.362069
+
+기숙사 동별 배정 검증
+101동 (남): 124 / 124
+103동 (남): 792 / 792
+106동 (남): 158 / 158
+108동 (남): 190 / 190
+102동 (여): 138 / 138
+104동 (여): 656 / 656
+105동 (여): 236 / 236
+107동 (여): 166 / 166
+통학/자취: 6366

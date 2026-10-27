@@ -1,0 +1,4 @@
+# Only for regenerating the optional 8,826-student simulation source CSVs.
+# The Java app and tools/extract.py use no third-party packages.
+numpy>=2.5,<3
+pandas>=3,<4
