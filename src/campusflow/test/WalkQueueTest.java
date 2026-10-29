@@ -54,6 +54,7 @@ public class WalkQueueTest implements TestSuite {
     }
 
     public void run(Assertions check) throws Exception {
+        boundaryChecks(check);
         Campus campus = new Campus();
         Floor a = floor(campus, "A", 0), b = floor(campus, "B", 100);
         Floor junction = floor(campus, "J", 50), end = floor(campus, "E", 60);
@@ -161,6 +162,43 @@ public class WalkQueueTest implements TestSuite {
         check.same("실데이터 이동 보존", peak.getMovingCount(), peak.getOccupancy().getTotalOnLinks() + peak.getOccupancy().getTotalQueued());
         check.same("90구간 분석", 90, peak.getWalkMetrics().size());
         check.truth("시나리오 명시", peak.getScenarioLabel().contains("미검증"));
+    }
+
+    private void boundaryChecks(Assertions check) {
+        for (double extra : new double[] {0, 0.000001}) {
+            Campus campus = new Campus();
+            Floor a = floor(campus, "A", 0), b = floor(campus, "B", 1);
+            Floor c = floor(campus, "C", 2), d = floor(campus, "D", 78), e = floor(campus, "E", 156);
+            link(campus, a, b, 1); link(campus, b, c, 1);
+            Link last = link(campus, c, d, 76 + extra);
+            Link next = link(campus, d, e, 78);
+            Student student = new Student("", "경계", "검사", 1, a, 1.3);
+            student.getTimeTable().add(new Schedule("월", 580, 590, a, "", "출발"));
+            student.getTimeTable().add(new Schedule("월", 591, 600, d, "", "도착"));
+            SimulationEngine engine = new SimulationEngine(campus, Collections.singletonList(student), scenario(last, 0, 0));
+            check.same("정각 도착과 실제 미세 지연 구분", extra == 0 ? 1 : 0, engine.snapshotAt("월", 591).getInClassCount());
+            Student through = new Student("", "통과", "검사", 1, a, 1.3);
+            through.getTimeTable().add(new Schedule("월", 580, 590, a, "", "출발"));
+            through.getTimeTable().add(new Schedule("월", 592, 600, e, "", "도착"));
+            SimulationEngine crossing = new SimulationEngine(campus, Collections.singletonList(through), scenario(next, 0, 0));
+            check.same("정각 간선 전환", extra == 0 ? 1 : 0, crossing.snapshotAt("월", 591).getOccupancy().getLinkCount(next));
+            check.near("정각 요청 시간창 오른쪽", extra == 0 ? 1 : 0, crossing.snapshotAt("월", 591).getWalkMetrics(next).forwardDemand, 0);
+            check.near("정각 요청 시간창 왼쪽", extra == 0 ? 0 : 1, crossing.snapshotAt("월", 592).getWalkMetrics(next).forwardDemand, 0);
+        }
+        for (double speed : new double[] {0.05, 0.08, 0.1, 1.3}) {
+            Campus campus = new Campus();
+            Floor a = floor(campus, "A", 0), b = floor(campus, "B", 120);
+            Link road = link(campus, a, b, 120);
+            Student student = new Student("", "속도", "검사", 1, a, speed);
+            student.getTimeTable().add(new Schedule("월", 600, 660, b, "", "수업"));
+            SimulationEngine legacy = new SimulationEngine(campus, Collections.singletonList(student));
+            SimulationEngine queued = new SimulationEngine(campus, Collections.singletonList(student), scenario(road, 0, 0));
+            check.same("속도 하한 도착 " + speed, 1, queued.snapshotAt("월", 600).getInClassCount());
+            for (int minute = 580; minute <= 600; minute++) {
+                check.same("무제약 이동 일치 " + speed + "/" + minute,
+                        legacy.snapshotAt("월", minute).getMovingCount(), queued.snapshotAt("월", minute).getMovingCount());
+            }
+        }
     }
 
     private String signature(SimulationSnapshot snapshot) {

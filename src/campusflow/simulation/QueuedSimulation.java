@@ -20,6 +20,12 @@ import java.util.PriorityQueue;
  * 대기 공간/역류/개인 간 회피는 모델링하지 않는다.
  */
 final class QueuedSimulation {
+    // 분 단위 누적 연산 오차만 흡수한다. 이벤트 정렬은 원래 double 순서를 유지한다.
+    private static final double TIME_EPSILON = 1e-9;
+
+    private static boolean before(double time, double boundary) {
+        return time < boundary - TIME_EPSILON;
+    }
     private static final class Step {
         final Link link;
         final Floor from;
@@ -79,7 +85,7 @@ final class QueuedSimulation {
             int low = 0, high = values.length;
             while (low < high) {
                 int middle = (low + high) >>> 1;
-                if (values[middle] <= time) low = middle + 1; else high = middle;
+                if (!before(time, values[middle])) low = middle + 1; else high = middle;
             }
             return low;
         }
@@ -154,7 +160,7 @@ final class QueuedSimulation {
                 if (next != null) enter = Math.max(enter, next);
                 available.put(link, enter + 1.0 / capacity);
             }
-            double exit = enter + link.getDistance() / journey.student.getWalkingSpeed() / 60;
+            double exit = enter + Transit.travelMinutes(link.getDistance(), journey.student.getWalkingSpeed());
             if (!Double.isFinite(exit) || exit > Integer.MAX_VALUE - 1) {
                 throw new IllegalArgumentException("시나리오 대기 시간이 표현 가능한 범위를 넘습니다. 처리율을 확인하세요.");
             }
@@ -188,8 +194,8 @@ final class QueuedSimulation {
         events.add(new Event(journey, schedules, index, 0, origin, departure, serial++));
     }
 
-    int end() { return (int) Math.ceil(lastArrival); }
-    int start() { return Double.isFinite(firstDeparture) ? (int) Math.floor(firstDeparture) : Integer.MAX_VALUE; }
+    int end() { return (int) Math.ceil(lastArrival - TIME_EPSILON); }
+    int start() { return Double.isFinite(firstDeparture) ? (int) Math.floor(firstDeparture + TIME_EPSILON) : Integer.MAX_VALUE; }
 
     SimulationSnapshot snapshotAt(String dayName, int minute) {
         Day day = days.get(dayName);
@@ -201,19 +207,19 @@ final class QueuedSimulation {
         int inClass = 0, moving = 0, waiting = 0;
         if (day != null) for (List<Journey> journeys : day.journeys.values()) {
             for (Journey journey : journeys) {
-                if (minute < journey.departure) {
+                if (before(minute, journey.departure)) {
                     if (engine.isAtOrigin(journey.previous, minute, journey.earliest)) {
                         occupancy.addToFloor(journey.origin, 1); waiting++;
                     }
                     break;
                 }
-                if (minute < journey.arrival) {
+                if (before(minute, journey.arrival)) {
                     moving++;
                     String key = journey.origin.getBuilding().getName() + "|" + journey.schedule.getFloor().getBuilding().getName();
                     Integer count = flows.get(key); flows.put(key, count == null ? 1 : count + 1);
                     for (Step step : journey.steps) {
-                        if (minute < step.request || minute >= step.exit) continue;
-                        boolean queued = minute < step.enter;
+                        if (before(minute, step.request) || !before(minute, step.exit)) continue;
+                        boolean queued = before(minute, step.enter);
                         if (queued) {
                             occupancy.addQueuedAt(step.from, 1);
                             int[] counts = queues.get(step.link);
