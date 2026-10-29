@@ -1,10 +1,11 @@
 """Convert the 8,826-student simulation CSVs to workbook import CSVs.
 
-The committed workbook is assembled from these CSVs with artifact-tool. This
-step uses only the Python standard library and preserves course identifiers as
-text. Run from the repository root: python tools/build_synthetic_inputs.py.
+The committed workbook is assembled from these CSVs with
+build_synthetic_workbook.py. This step uses only the Python standard library
+and preserves course identifiers as text.
 """
 
+import argparse
 import csv
 import os
 import sys
@@ -26,25 +27,29 @@ ASSIGNMENT_FIELDS = [
 ]
 
 
-def read_csv(name):
-    with open(os.path.join(SOURCE, name), newline="", encoding="utf-8-sig") as handle:
+def read_csv(source_dir, name):
+    with open(os.path.join(source_dir, name), newline="", encoding="utf-8-sig") as handle:
         return list(csv.DictReader(handle))
 
 
-def write_csv(name, fields, rows):
-    os.makedirs(OUT, exist_ok=True)
-    with open(os.path.join(OUT, name), "w", newline="", encoding="utf-8") as handle:
+def write_csv(out_dir, name, fields, rows):
+    os.makedirs(out_dir, exist_ok=True)
+    with open(os.path.join(out_dir, name), "w", newline="", encoding="utf-8") as handle:
         writer = csv.DictWriter(handle, fieldnames=fields)
         writer.writeheader()
         writer.writerows(rows)
 
 
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--source-dir", default=SOURCE)
+    parser.add_argument("--out-dir", default=OUT)
+    args = parser.parse_args()
     from extract import parse_class_time, split_rooms
     from xlsx_reader import read_records
 
-    students = read_csv("students_master.csv")
-    assignments = read_csv("timetables_detail.csv")
+    students = read_csv(args.source_dir, "students_master.csv")
+    assignments = read_csv(args.source_dir, "timetables_detail.csv")
     if len(students) != 8826:
         raise SystemExit("학생 수가 8,826명이 아닙니다")
     by_id = {row["학생ID"]: row for row in students}
@@ -121,8 +126,8 @@ def main():
             "거주구분": row["거주구분"],
         })
 
-    write_csv("students.csv", STUDENT_FIELDS, student_rows)
-    write_csv("assignments.csv", ASSIGNMENT_FIELDS, assignment_rows)
+    write_csv(args.out_dir, "students.csv", STUDENT_FIELDS, student_rows)
+    write_csv(args.out_dir, "assignments.csv", ASSIGNMENT_FIELDS, assignment_rows)
     dorms = Counter(row["거주구분"] for row in students)
     summary = [
         {"항목": "전체 학생", "값": len(students)},
@@ -133,7 +138,7 @@ def main():
         {"항목": "수강배정 0건 학생", "값": sum(counts[row["학생ID"]] == 0 for row in students)},
     ]
     summary.extend({"항목": name, "값": dorms[name]} for name in sorted(dorms) if name != "통학/자취")
-    write_csv("summary.csv", ["항목", "값"], summary)
+    write_csv(args.out_dir, "summary.csv", ["항목", "값"], summary)
     print(f"학생 {len(students):,}명, 수강배정 {len(assignments):,}건, 온라인/강의실 없는 배정 {online_count:,}건")
 
 

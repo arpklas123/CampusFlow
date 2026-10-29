@@ -173,7 +173,7 @@ python tools/peek_xlsx.py       # xlsx 원본을 콘솔에서 확인 (인자 없
 
 `docs/mockup.html`은 **구현 목표 화면**이다. GUI 작업 전에 반드시 브라우저로 열어볼 것. 직접 편집하지 말고 `tools/mockup_template.html`을 고친 뒤 재생성한다.
 
-- `tools/xlsx_reader.py`가 `zipfile` + `ElementTree`만으로 xlsx를 읽는다. **openpyxl / pandas를 설치하거나 import하지 말 것** — 이 도구도 의존성 0을 유지한다.
+- `tools/xlsx_reader.py`가 `zipfile` + `ElementTree`만으로 xlsx를 읽는다. Java 앱과 `tools/extract.py`에는 openpyxl / pandas를 도입하지 말 것. 선택적 `tools/simulate_sunmoon_2026_2.py`와 `tools/build_synthetic_workbook.py`만 `requirements-simulation.txt`의 공개 Python 패키지를 사용한다.
 - 산출물은 `data/generated/`에 **커밋한다.** 런타임은 여기서만 읽는다.
 - 노드 id 형식은 `{건물명}-{층}F` — `본관-3F`, `인문-B1F`, `자연-B2F`.
 

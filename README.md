@@ -265,6 +265,8 @@ Java `DataLoader`는 CSV만 파싱한다. 아래 xlsx 3종은 `tools/extract.py`
 
 합성 배정의 기준·제외 강좌·충족률은 [`data/simulation_source/README.md`](data/simulation_source/README.md)에 정리했다. 최종 시간표에서 제거된 39개 분반(완료 886석)은 수강인원현황에서도 제거했다.
 
+학생 8,826명 중 496명은 앱의 대면 시간표가 없다. 46명은 신청 과목 자체가 없고, 450명은 신청 과목은 있으나 대면 수업 구간이 없다. 이들은 학생 명부에는 포함되지만 현재 엔진에서 수업·등교 이동을 만들지 않는다.
+
 층 단위 연결은 끝났다 — `tools/extract.py`가 이 xlsx들을 읽어 `data/generated`의 CSV 6종을 만들고, 런타임은 그 CSV만 읽는다. 순수 JDK로는 xlsx를 못 읽기 때문이며, **Apache POI를 본체에 넣지 않는다.** 아래 참고.
 
 ## 층 단위 세분화
