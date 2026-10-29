@@ -34,6 +34,8 @@ import java.lang.reflect.Method;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.time.ZoneId;
+import java.awt.event.ActionEvent;
 import java.util.Collections;
 import java.util.Map;
 import java.util.Set;
@@ -79,6 +81,7 @@ public class GuiStateTest implements TestSuite {
             return;
         }
         checkStartupTimes(check, new SimulationEngine(campus, Collections.emptyList()));
+        checkTimeControls(check, campus);
         CampusFlowFrame[] frame = new CampusFlowFrame[1];
         try {
             SwingUtilities.invokeAndWait(new Runnable() { public void run() {
@@ -143,9 +146,11 @@ public class GuiStateTest implements TestSuite {
                     try {
                         call(frame[0], "setPlaying", boolean.class, true);
                         check.truth("playback timer running before disposal", ((Timer) field(frame[0], "timer").get(frame[0])).isRunning());
+                        ((Timer) field(frame[0], "minimumSizeTimer").get(frame[0])).start();
                         frame[0].dispose();
                         check.truth("wall clock stops on disposal", !((Timer) field(frame[0], "clockTimer").get(frame[0])).isRunning());
                         check.truth("playback stops on disposal", !((Timer) field(frame[0], "timer").get(frame[0])).isRunning());
+                        check.truth("pending minimum size correction stops on disposal", !((Timer) field(frame[0], "minimumSizeTimer").get(frame[0])).isRunning());
                     } catch (Exception failure) {
                         frame[0].dispose();
                         throw new RuntimeException(failure);
@@ -158,8 +163,8 @@ public class GuiStateTest implements TestSuite {
     private void checkStartupTimes(final Assertions check, final SimulationEngine engine) throws Exception {
         SwingUtilities.invokeAndWait(new Runnable() { public void run() {
             Object[][] cases = {
-                {"2026-10-26T23:00:59Z", "화", 540, "조회 범위 밖"},
-                {"2026-10-27T12:00:00Z", "화", 1080, "조회 범위 밖"},
+                {"2026-10-26T23:00:59Z", "화", 540, "조회 가능 범위 밖"},
+                {"2026-10-27T12:00:00Z", "화", 1080, "조회 가능 범위 밖"},
                 {"2026-10-27T00:00:00Z", "화", 540, ""},
                 {"2026-10-27T09:00:00Z", "화", 1080, ""},
                 {"2026-10-31T02:20:00Z", "토", 680, ""},
@@ -168,7 +173,9 @@ public class GuiStateTest implements TestSuite {
             };
             for (Object[] scenario : cases) {
                 CampusFlowFrame frame = new CampusFlowFrame(engine, new CampusLayout(),
-                        Clock.fixed(Instant.parse((String) scenario[0]), ZoneOffset.UTC));
+                        Clock.fixed(Instant.parse((String) scenario[0]), ZoneOffset.UTC), new CampusFlowFrame.TimeNotice() {
+                            public void show(String message) { check.truth("unsupported weekday explained before replacement", message.contains("일요일 데이터") && message.contains("월요일")); }
+                        });
                 try {
                     check.same("startup weekday " + scenario[0], (String) scenario[1], (String) field(frame, "currentDay").get(frame));
                     check.same("startup boundary minute " + scenario[0], ((Integer) scenario[2]).intValue(), field(frame, "currentMinutes").getInt(frame));
@@ -183,6 +190,97 @@ public class GuiStateTest implements TestSuite {
                 } catch (Exception failure) { throw new RuntimeException(failure); }
                 finally { frame.dispose(); }
             }
+        } });
+    }
+
+    private static class MutableClock extends Clock {
+        private final Instant[] current;
+        private final ZoneId zone;
+        MutableClock(Instant instant) { this(new Instant[] {instant}, ZoneOffset.UTC); }
+        private MutableClock(Instant[] current, ZoneId zone) { this.current = current; this.zone = zone; }
+        public ZoneId getZone() { return zone; }
+        public Clock withZone(ZoneId next) { return new MutableClock(current, next); }
+        public Instant instant() { return current[0]; }
+        void setInstant(String value) { current[0] = Instant.parse(value); }
+    }
+
+    private void checkTimeControls(final Assertions check, final Campus campus) throws Exception {
+        final SimulationEngine engine = new SimulationEngine(campus, Collections.emptyList()) {
+            @Override public int getDayStartMinutes() { return 521; }
+            @Override public int getDayEndMinutes() { return 1340; }
+        };
+        SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+            final CampusFlowFrame[] frame = new CampusFlowFrame[1];
+            final int[] sundayNotices = {0};
+            MutableClock clock = new MutableClock(Instant.parse("2026-10-27T01:35:42Z"));
+            frame[0] = new CampusFlowFrame(engine, new CampusLayout(), clock, new CampusFlowFrame.TimeNotice() {
+                public void show(String message) {
+                    sundayNotices[0]++;
+                    try {
+                        check.same("Sunday notice precedes replacing Saturday", "토", (String) field(frame[0], "currentDay").get(frame[0]));
+                    } catch (Exception failure) { throw new RuntimeException(failure); }
+                }
+            });
+            try {
+                CampusFlowFrame window = frame[0];
+                Map<?, ?> hours = (Map<?, ?>) field(window, "hourButtons").get(window);
+                check.truth("08:00 disabled for 08:41 start", !((JButton) hours.get(8)).isEnabled());
+                for (int hour = 9; hour <= 22; hour++) {
+                    check.truth("hour inside range enabled " + hour, ((JButton) hours.get(hour)).isEnabled());
+                }
+                check.truth("no shortcut beyond data end", !hours.containsKey(23));
+                int before = field(window, "currentMinutes").getInt(window);
+                ((JButton) hours.get(8)).doClick(0);
+                check.same("disabled hour does not seek", before, field(window, "currentMinutes").getInt(window));
+                check.truth("disabled hour explains range", ((JButton) hours.get(8)).getToolTipText().contains("08:41"));
+                FloorStackPanel floors = (FloorStackPanel) field(window, "floorPanel").get(window);
+                call(window, "setMode", String.class, "floor");
+                Building focused = campus.getBuildings().get(0);
+                floors.setFocused(focused);
+                call(window, "setPlaying", boolean.class, true);
+                ((JButton) hours.get(13)).doClick(0);
+                check.same("13 hour seeks to 13:00", 780, field(window, "currentMinutes").getInt(window));
+                check.same("hour seek preserves weekday", "화", (String) field(window, "currentDay").get(window));
+                check.truth("hour seek pauses playback", !((Timer) field(window, "timer").get(window)).isRunning());
+                check.truth("exact hour selected", field(hours.get(13), "selected").getBoolean(hours.get(13)));
+                call(window, "step", int.class, 1);
+                check.truth("non-hour clears hour selection", !field(hours.get(13), "selected").getBoolean(hours.get(13)));
+                JButton current = (JButton) field(window, "currentTimeButton").get(window);
+                clock.setInstant("2026-10-30T23:10:45Z");
+                call(window, "setPlaying", boolean.class, true);
+                current.doClick(0);
+                check.same("now button reads latest Korean weekday", "토", (String) field(window, "currentDay").get(window));
+                check.same("early now clamps to data start", 521, field(window, "currentMinutes").getInt(window));
+                JLabel notice = (JLabel) field(window, "startupNoticeLabel").get(window);
+                check.truth("start adjustment reports applied day and time", notice.isVisible() && notice.getText().contains("시작 시각") && notice.getText().contains("토요일 08:41"));
+                check.truth("now seek pauses playback", !((Timer) field(window, "timer").get(window)).isRunning());
+                check.same("now seek preserves view", "floor", (String) field(window, "mode").get(window));
+                check.truth("now seek preserves focused building", floors.getFocused() == focused);
+                clock.setInstant("2026-10-31T14:50:01Z");
+                current.doClick(0);
+                check.same("late now clamps to data end", 1340, field(window, "currentMinutes").getInt(window));
+                check.truth("end adjustment reports applied time", notice.getText().contains("종료 시각") && notice.getText().contains("22:20"));
+                clock.setInstant("2026-11-01T01:15:00Z");
+                current.doClick(0);
+                check.same("Sunday explained once before now replacement", 1, sundayNotices[0]);
+                check.same("Sunday now falls back to Monday", "월", (String) field(window, "currentDay").get(window));
+                check.same("Sunday keeps in-range local minute", 615, field(window, "currentMinutes").getInt(window));
+                check.truth("Sunday adjustment reports applied weekday", notice.getText().contains("월요일 10:15"));
+                ((JButton) hours.get(13)).doClick(0);
+                clock.setInstant("2026-11-02T03:45:00Z");
+                Timer wallClock = (Timer) field(window, "clockTimer").get(window);
+                wallClock.getActionListeners()[0].actionPerformed(new ActionEvent(wallClock, 0, "tick"));
+                check.same("wall clock refresh does not overwrite manual seek", 780, field(window, "currentMinutes").getInt(window));
+                current.doClick(0);
+                check.same("now button explicitly applies latest minute", 765, field(window, "currentMinutes").getInt(window));
+                SimulationSnapshot snapshot = (SimulationSnapshot) field(window, "snapshot").get(window);
+                check.same("now snapshot matches cursor", 765, snapshot.getTimeMinutes());
+                check.same("now time label matches cursor", "12:45", ((JLabel) field(window, "timeLabel").get(window)).getText());
+                window.setSize(200, 100);
+                check.truth("minimum window width enforced", window.getWidth() >= 1280);
+                check.truth("minimum window height enforced", window.getHeight() >= 800);
+            } catch (Exception failure) { throw new RuntimeException(failure); }
+            finally { frame[0].dispose(); }
         } });
     }
 
