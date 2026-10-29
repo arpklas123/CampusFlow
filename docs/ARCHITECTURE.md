@@ -12,6 +12,26 @@
 - 실행 진입점: `campusflow.Main`
 - 빌드: `javac` 직접 호출 (Maven/Gradle 미사용)
 
+## 보행 병목 시나리오 업데이트 (2026-10-29, #58)
+
+앱과 Export는 `data/walk_scenario.csv`의 폭·처리율·근거·시간창으로 결정론적 점 대기 모델을 사용한다.
+기본 폭 3m·단위 폭당 1명/초는 현장 미검증 가정이며 논문의 권장값이 아니다.
+밀도는 간선 내부 이동만, 진입 대기는 노드에 별도 집계하되 이동 상태에 포함한다.
+수요/용량 > 1은 병목 예상, 대기 발생은 예측 정체, 용량 자료 누락은 미정이다.
+입장 용량은 WALK 양방향 공유이며 `Link.capacity`(동시 점유, WALK=0)와 구분한다.
+늦은 도착은 후속 이동에 반영한다. 모델은 생성 후 읽기 전용이며 임의 시점·동시 조회를 유지한다.
+현재 테스트는 **15묶음**이다. 상세 기준·근거·제약은 [병목 모델](BOTTLENECK_MODEL.md)을 따른다.
+
+## 실외 보행로 업데이트 (2026-10-29)
+
+실제 장소 32곳 + 합류점 35곳 + 대표 진입점 11곳 = 장소 레코드 78개,
+경로 노드 118개, 간선 130개(계단 40·보도 90)다. 강의층 51개와 학생 8,096명은 유지한다.
+`JUNCTION` / `ENTRANCE`는 정원 0인 실외 경로 노드이며 강의동·층 집계에서 제외한다.
+`campus_walks.csv`의 선택적 `via` 열은 `x:y;x:y` 꺾임점이다. 합류점은 별도 노드로 등록한다.
+지도와 목업은 실제 Link 점유를 같은 형상에 표시한다. 자유 이동 기준선은 고정 인원 색, 시나리오는 별도 병목 상태 색을 사용한다.
+보도 용량은 계속 0(미정), 지도 위치와 출입구는 근사값이다. 세부 근거·한계는 [보행로 설계](WALK_NETWORK.md)를 따른다.
+보행망만 반영한 당시 테스트는 14묶음이었다. 기존 2026-09-09의 13묶음 결과는 당시 이력으로 보존한다.
+
 ---
 
 ## 1. 레이어 구조
@@ -84,7 +104,7 @@
 | | `FloorStackPanel` | 층 뷰 — 건물 그리드와 층 상세 |
 | | `StatsPanel` | 우측 요약 |
 | | `Theme` | 색과 서체. 값은 목업과 같다 |
-| `test` | `TestRunner` | 묶음 13개를 돌리는 진입점. 실패 시 종료 코드 1 |
+| `test` | `TestRunner` | 묶음 15개를 돌리는 진입점. 실패 시 종료 코드 1 |
 | | `TestSuite` / `Assertions` | 묶음 규약과 검사 수집. 첫 실패에서 멈추지 않는다 |
 
 `test`는 예외로 모든 패키지에 의존하지만 **아무것도 `test`에 의존하지 않는다** — 잎으로만 둔다.
@@ -219,7 +239,7 @@ day,time,targetType,target,count,capacity,ratio,level,bottleneck
 
 **⑥ 테스트가 없다 — 해소 (이슈 #13)**
 
-`main()` 기반 자체 러너로 방안 (b)를 채택했다. `campusflow.test`에 묶음 13개가 있고 실패 시 종료 코드 1로 끝난다. 결함 8의 경계·실패 경로·집계 공백을 보강했다. `docs/DEFECTS.md`의 후속 수정 확인 참고.
+`main()` 기반 자체 러너로 방안 (b)를 채택했다. `campusflow.test`에 묶음 14개가 있고 실패 시 종료 코드 1로 끝난다. 결함 8의 경계·실패 경로·집계 공백을 보강했다. `docs/DEFECTS.md`의 후속 수정 확인 참고.
 
 ### 남은 한계
 
@@ -231,7 +251,7 @@ day,time,targetType,target,count,capacity,ratio,level,bottleneck
 
 **③′ 보행로의 용량과 형상이 미정이다**
 
-거리는 확정됐지만 두 가지가 남았다. 통행 용량이 없어 `WALK` 46개가 전부 `capacity 0`이고 **병목 판정에서 빠진다.** 그리고 `campus_walks.csv`에 꺾임점이 없어 구간을 직선 근사하므로 **거리가 하한값**이다. 이슈 #8.
+보도 90개는 용량 미정(`capacity 0`)으로 병목 판정에서 제외한다. 합류점·꺾임점 기반 근사 형상은 2026-10-29 반영했다. 정확한 통행 가능 여부·폭·실측 형상은 남아 있다. [실외 합류망](WALK_NETWORK.md) 참고.
 
 **④ 행동 가정에 근거가 없다**
 
@@ -643,7 +663,7 @@ simulation.stepMinutes=10
 
 프로젝트 성격상 **(b)**가 현실적이다. `campusflow.Verify`가 이미 (b)에 가까운 형태이므로 여기서 확장하면 된다.
 
-**(b)로 구현 완료.** `campusflow.test`에 묶음 13개가 있다. 기존 7개에 `LoaderFailureTest` · `InvariantTest` · `ConcurrencyTest` · `BoundaryTest` · `ModelSafetyTest` · `GuiStateTest`를 추가했다. 첫 실패에서 멈추지 않고 전부 돌린 뒤 실패가 있으면 종료 코드 1로 끝난다.
+**(b)로 구현 완료.** `campusflow.test`에 묶음 14개가 있다. 기존 7개에 `LoaderFailureTest` · `InvariantTest` · `ConcurrencyTest` · `BoundaryTest` · `ModelSafetyTest` · `GuiStateTest`를 추가했다. 첫 실패에서 멈추지 않고 전부 돌린 뒤 실패가 있으면 종료 코드 1로 끝난다.
 
 **남은 공백:** `SimulationEngine`의 인원 배치 로직, `Transit.getLinkAt` 경계, `DataLoader` 실패 경로, `escape` ↔ `splitCsvLine` 왕복, `Occupancy` 단독. `docs/DEFECTS.md` 결함 8에 이유와 함께 정리돼 있다.
 
