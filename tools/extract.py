@@ -316,19 +316,20 @@ def load_room_capacity():
 
 # ---------------------------------------------------------------- 산출물 작성
 
-def read_layout_csv(path):
+def read_layout_csv(path, with_lines=False):
     """주석(#)과 헤더를 걷어낸 행 목록. 캠퍼스 배치 파일용."""
     rows = []
     with open(path, encoding="utf-8") as handle:
         header_seen = False
-        for line in handle:
+        for number, line in enumerate(handle, 1):
             line = line.strip()
             if not line or line.startswith("#"):
                 continue
             if not header_seen:
                 header_seen = True
                 continue
-            rows.append(line.split(","))
+            row = next(csv.reader([line]))
+            rows.append((number, row) if with_lines else row)
     return rows
 
 
@@ -344,12 +345,30 @@ def load_campus_layout():
 
     walks = defaultdict(list)
     edges = 0
-    for source, target in read_layout_csv(CAMPUS_WALKS_CSV):
+    seen = set()
+    for number, row in read_layout_csv(CAMPUS_WALKS_CSV, with_lines=True):
+        location = f"campus_walks.csv {number}행"
+        if len(row) not in (2, 3):
+            raise SystemExit(f"{location}: 형식은 from,to,via 입니다")
+        source, target = row[:2]
         for name in (source, target):
             if name not in places:
-                raise SystemExit(f"보행로가 모르는 장소를 가리킨다: {name}")
-        distance = math.hypot(places[source]["x"] - places[target]["x"],
-                              places[source]["y"] - places[target]["y"]) * PIXEL_TO_METER
+                raise SystemExit(f"{location}: 보행로가 모르는 장소를 가리킨다: {name}")
+        pair = tuple(sorted((source, target)))
+        if source == target or pair in seen:
+            raise SystemExit(f"{location}: 보행로 자기 연결 또는 중복: {source} - {target}")
+        seen.add(pair)
+        try:
+            bends = [tuple(map(int, point.split(":")))
+                     for point in row[2].split(";")] if len(row) > 2 and row[2] else []
+            if any(len(point) != 2 for point in bends):
+                raise ValueError("좌표는 x:y 쌍이어야 합니다")
+        except ValueError as error:
+            raise SystemExit(f"{location}: 꺾임점 형식은 x:y;x:y 입니다") from error
+        points = [(places[source]["x"], places[source]["y"])] + bends + [
+            (places[target]["x"], places[target]["y"])]
+        distance = sum(math.hypot(b[0] - a[0], b[1] - a[1])
+                       for a, b in zip(points, points[1:])) * PIXEL_TO_METER
         walks[source].append((target, distance))
         walks[target].append((source, distance))
         edges += 1

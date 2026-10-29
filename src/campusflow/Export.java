@@ -3,9 +3,12 @@ package campusflow;
 import campusflow.io.Json;
 
 import campusflow.io.DataLoader;
+import campusflow.io.WalkScenarioLoader;
+import campusflow.simulation.WalkMetrics;
 import campusflow.io.DataLoader.CampusData;
 import campusflow.model.Building;
 import campusflow.model.Campus;
+import campusflow.model.CampusLayout;
 import campusflow.model.Days;
 import campusflow.model.Floor;
 import campusflow.model.Link;
@@ -43,7 +46,9 @@ public class Export {
         File output = new File(args.length > 0 ? args[0] : DEFAULT_OUTPUT);
         CampusData data = new DataLoader().load(new File(DataLoader.DEFAULT_DIRECTORY));
         Campus campus = data.getCampus();
-        SimulationEngine engine = new SimulationEngine(campus, data.getStudents());
+        SimulationEngine engine = new SimulationEngine(campus, data.getStudents(),
+                new WalkScenarioLoader().load(new File(args.length > 1 ? args[1]
+                        : WalkScenarioLoader.DEFAULT_FILE), campus));
 
         List<Floor> floors = campus.getFloors();
         List<Link> links = campus.getLinks();
@@ -62,6 +67,20 @@ public class Export {
         appendFloors(json, floors, floorIndex);
         appendBuildings(json, buildings, floorIndex);
         appendLinks(json, links, floorIndex);
+        appendLayout(json, data.getLayout(), campus, links);
+        SimulationSnapshot empty = engine.snapshotAt("일", 0);
+        json.append(",\"scenario\":").append(Json.quote(empty.getScenarioLabel()));
+        json.append(",\"walkProfiles\":{");
+        boolean firstProfile = true;
+        for (int i = 0; i < links.size(); i++) {
+            WalkMetrics metrics = empty.getWalkMetrics(links.get(i));
+            if (metrics == null) continue;
+            if (!firstProfile) json.append(",");
+            firstProfile = false;
+            json.append(Json.quote(String.valueOf(i))).append(":[").append(metrics.width)
+                    .append(",").append(metrics.capacity).append(",").append(Json.quote(metrics.source)).append("]");
+        }
+        json.append("}");
 
         json.append(",\"dayStart\":").append(engine.getDayStartMinutes());
         json.append(",\"dayEnd\":").append(engine.getDayEndMinutes());
@@ -96,6 +115,7 @@ public class Export {
             Floor floor = floors.get(i);
             if (i > 0) json.append(",");
             json.append("{\"id\":").append(Json.quote(floor.getId()))
+                    .append(",\"lecture\":").append(floor.getBuilding().isLecture())
                     .append(",\"b\":").append(Json.quote(floor.getBuilding().getName()))
                     .append(",\"f\":").append(Json.quote(floor.getLabel()))
                     .append(",\"cap\":").append(floor.getCapacity())
@@ -111,6 +131,7 @@ public class Export {
             Building building = buildings.get(i);
             if (i > 0) json.append(",");
             json.append("{\"n\":").append(Json.quote(building.getName()))
+                    .append(",\"k\":").append(Json.quote(building.getKind().name()))
                     .append(",\"cap\":").append(building.getCapacity()).append(",\"fl\":[");
             List<Floor> own = building.getFloors();
             for (int j = 0; j < own.size(); j++) {
@@ -131,9 +152,46 @@ public class Export {
             json.append("{\"a\":").append(index.get(link.getFrom()))
                     .append(",\"b\":").append(index.get(link.getTo()))
                     .append(",\"cap\":").append(link.getCapacity())
+                    .append(",\"distance\":").append(link.getDistance())
                     .append(",\"t\":").append(Json.quote(link.getType().name())).append("}");
         }
         json.append("]");
+    }
+
+    private static void appendLayout(StringBuilder json, CampusLayout layout,
+                                     Campus campus, List<Link> links) {
+        json.append(",\"layout\":{\"places\":[");
+        boolean first = true;
+        for (CampusLayout.Place place : layout.getPlaces()) {
+            if (!first) json.append(",");
+            first = false;
+            json.append("{\"n\":").append(Json.quote(place.getName()))
+                    .append(",\"k\":").append(Json.quote(place.getKind().name()))
+                    .append(",\"d\":").append(Json.quote(place.getBuildingName()))
+                    .append(",\"p\":[").append(place.getX()).append(",")
+                    .append(place.getY()).append("]}");
+        }
+        json.append("],\"walks\":[");
+        first = true;
+        for (CampusLayout.Walk walk : layout.getWalks()) {
+            String a = walk.getFrom().isLecture() ? walk.getFrom().getBuildingName() : walk.getFrom().getName();
+            String b = walk.getTo().isLecture() ? walk.getTo().getBuildingName() : walk.getTo().getName();
+            Link link = campus.findLink(campus.getFloor(a + "-1F"), campus.getFloor(b + "-1F"));
+            if (link == null) throw new IllegalArgumentException("지도와 엔진의 보행로가 다릅니다: " + a + " - " + b);
+            if (!first) json.append(",");
+            first = false;
+            json.append("{\"a\":").append(Json.quote(walk.getFrom().getName()))
+                    .append(",\"b\":").append(Json.quote(walk.getTo().getName()))
+                    .append(",\"link\":").append(links.indexOf(link)).append(",\"points\":[");
+            boolean firstPoint = true;
+            for (CampusLayout.Position point : walk.getPoints()) {
+                if (!firstPoint) json.append(",");
+                firstPoint = false;
+                json.append("[").append(point.getX()).append(",").append(point.getY()).append("]");
+            }
+            json.append("]}");
+        }
+        json.append("]}");
     }
 
     /**
@@ -154,11 +212,33 @@ public class Export {
             StringBuilder move = new StringBuilder();
             StringBuilder flow = new StringBuilder();
             StringBuilder stat = new StringBuilder();
+            StringBuilder walk = new StringBuilder();
             int[] previousFloorCounts = null;
 
             for (int minute = engine.getDayStartMinutes(); minute <= engine.getDayEndMinutes(); minute++) {
                 SimulationSnapshot snapshot = engine.snapshotAt(day, minute);
                 Occupancy occupancy = snapshot.getOccupancy();
+                StringBuilder walkFrame = new StringBuilder();
+                for (int i = 0; i < links.size(); i++) {
+                    WalkMetrics metrics = snapshot.getWalkMetrics(links.get(i));
+                    if (metrics == null || (metrics.queued == 0 && metrics.forwardDemand == 0
+                            && metrics.reverseDemand == 0 && metrics.throughput == 0
+                            && occupancy.getLinkCount(links.get(i)) == 0)) continue;
+                    if (walkFrame.length() > 0) walkFrame.append(",");
+                    walkFrame.append(Json.quote(String.valueOf(i))).append(":[");
+                    double[] values = {metrics.density, metrics.forwardDemand, metrics.reverseDemand,
+                            metrics.throughput, metrics.queuedFrom, metrics.queuedTo, metrics.longestWaitSeconds};
+                    for (int j = 0; j < values.length; j++) {
+                        if (j > 0) walkFrame.append(",");
+                        walkFrame.append(Double.isFinite(values[j]) ? String.valueOf(Math.round(values[j]*10000)/10000.0) : "null");
+                    }
+                    walkFrame.append(",").append(Json.quote(metrics.getStatus())).append(",")
+                            .append(Math.round(metrics.admittedDelaySeconds * 10000) / 10000.0).append("]");
+                }
+                if (walkFrame.length() > 0) {
+                    if (walk.length() > 0) walk.append(",");
+                    walk.append(Json.quote(String.valueOf(minute))).append(":{").append(walkFrame).append("}");
+                }
 
                 int[] counts = new int[floors.size()];
                 for (int i = 0; i < floors.size(); i++) {
@@ -217,6 +297,7 @@ public class Export {
             json.append(",\"move\":{").append(move).append("}");
             json.append(",\"flow\":{").append(flow).append("}");
             json.append(",\"stat\":{").append(stat).append("}");
+            json.append(",\"walk\":{").append(walk).append("}");
             json.append("}");
         }
         json.append("}");

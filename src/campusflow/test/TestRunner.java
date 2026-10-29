@@ -37,6 +37,8 @@ public class TestRunner {
         suites.add(new BoundaryTest());
         suites.add(new ModelSafetyTest());
         suites.add(new GuiStateTest());
+        suites.add(new WalkNetworkTest());
+        suites.add(new WalkQueueTest());
 
         int totalChecks = 0;
         int failedSuites = 0;

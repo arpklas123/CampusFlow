@@ -1,17 +1,6 @@
-# 캠퍼스 배치 — 선문대학교 장애학생 안전보행지도에서 읽은 실제 위치.
-#
-# 좌표는 지도 이미지 픽셀 기준(1101×785)이며 미터 환산 축척은 아직 확정되지 않았다.
-# 화면에 그릴 때는 이 좌표계를 그대로 쓰고 뷰포트만 맞춘다.
-#
-# kind
-#   LECTURE   강의동. building 열에 시간표 데이터의 건물명이 들어간다
-#   FACILITY  편의시설 — 강의 데이터 없음
-#   DORM      생활관
-#   FIELD     운동장·구장
-#   STOP      셔틀 정류장
-#   GATE      교문
-#
-# LECTURE 외에는 아직 시뮬레이션 노드가 아니다. 좌표만 확보해 둔 상태다 (이슈 #14).
+# 안전보행지도 기반 근사 배치. 기존 좌표계와 축척 1px = 1.1063m 유지.
+# JUNCTION=실외 합류점, ENTRANCE=대표 진입점. 실측 출입구/보도폭 확정값이 아님.
+# 근거·한계: docs/WALK_NETWORK.md
 name,kind,building,x,y
 스포츠과학관,LECTURE,스포,203,52
 체육관,LECTURE,체육,148,95
@@ -45,3 +34,49 @@ D동,DORM,,152,745
 학생회관앞,STOP,,735,440
 서문,GATE,,232,22
 동문,GATE,,1016,419
+서문안쪽,JUNCTION,,239,110
+체육관남쪽,JUNCTION,,196,181
+산학북쪽,JUNCTION,,208,192
+공학서쪽,JUNCTION,,308,240
+서쪽운동장북서,JUNCTION,,352,271
+공학동쪽,JUNCTION,,472,221
+본관남서,JUNCTION,,472,271
+자연북동,JUNCTION,,535,271
+인문북서,JUNCTION,,624,271
+본관남동,JUNCTION,,687,271
+원화남동,JUNCTION,,810,271
+자연남서,JUNCTION,,472,393
+자연남동,JUNCTION,,535,393
+인문남서,JUNCTION,,624,393
+인문남동,JUNCTION,,687,393
+잔디남서,JUNCTION,,697,393
+잔디동쪽,JUNCTION,,810,334
+잔디남동,JUNCTION,,810,393
+동문합류,JUNCTION,,810,416
+도서관서쪽,JUNCTION,,535,416
+도서관앞,JUNCTION,,624,416
+학생회관서쪽,JUNCTION,,687,416
+오렌지남쪽,JUNCTION,,350,393
+글로컬남쪽,JUNCTION,,440,393
+서쪽운동장남서,JUNCTION,,330,393
+음악당서쪽,JUNCTION,,350,416
+생활관북쪽,JUNCTION,,276,459
+생활관중앙,JUNCTION,,276,552
+생활관남쪽,JUNCTION,,210,602
+천교관앞,JUNCTION,,199,639
+생활관남단,JUNCTION,,199,715
+자연동쪽,JUNCTION,,535,334
+인문서쪽,JUNCTION,,624,334
+본관정면,JUNCTION,,571,207
+스포츠과학관 진입,ENTRANCE,,223,104
+체육관 진입,ENTRANCE,,177,140
+산학협력관 진입,ENTRANCE,,240,251
+공학관 진입,ENTRANCE,,459,195
+대학본관 진입,ENTRANCE,,571,198
+원화관 진입,ENTRANCE,,702,200
+자연과학관 진입,ENTRANCE,,525,317
+인문관 진입,ENTRANCE,,637,317
+보건의료관 진입,ENTRANCE,,831,334
+학군단 진입,ENTRANCE,,831,359
+운동장(서) 진입,ENTRANCE,,459,283
+본관동쪽,JUNCTION,,687,221

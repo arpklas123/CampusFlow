@@ -5,9 +5,13 @@ import campusflow.model.Campus;
 import campusflow.model.CampusLayout;
 import campusflow.model.CongestionLevel;
 import campusflow.model.PlaceKind;
+import campusflow.model.Floor;
+import campusflow.model.Link;
+import campusflow.model.LinkType;
 import campusflow.simulation.CongestionAnalyzer;
 import campusflow.simulation.Occupancy;
 import campusflow.simulation.SimulationSnapshot;
+import campusflow.simulation.WalkMetrics;
 
 import javax.swing.JPanel;
 import java.awt.BasicStroke;
@@ -19,6 +23,8 @@ import java.awt.Graphics;
 import java.awt.Graphics2D;
 import java.awt.Point;
 import java.awt.RenderingHints;
+import java.awt.Rectangle;
+import java.awt.geom.Line2D;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
 import java.awt.geom.Path2D;
@@ -32,7 +38,8 @@ import java.util.Map;
 /**
  * 캠퍼스 지도. 현재 구현이 쓰던 건물 단위 표현이다.
  *
- * 건물 원의 색이 혼잡도, 크기가 정원이다. 건물 사이 곡선은 그 순간 이동 중인 인원이고,
+ * 건물 원의 색은 혼잡도, 보행로는 시나리오 진입 대기·수요 상태다.
+ * 시나리오 없는 기준선에서는 파란 농도로 구간 인원을 표시한다.
  * 건물 위 옅은 원은 그 건물 안에서 층을 옮기는 인원이다.
  *
  * 배치와 보행로는 {@code data/campus_places.csv} / {@code campus_walks.csv} 에서 읽는다.
@@ -46,8 +53,22 @@ public class CampusMapPanel extends JPanel {
 
     private static final int MARGIN = 46;
 
-    /** 그리는 이동 곡선 수. 통행량 상위만 남긴다 — 목업(inter.slice(0,20))과 같다. */
-    private static final int MAX_FLOW_ARCS = 20;
+    /** 시간대별 최댓값에 재정규화하지 않는 고정 인원 구간. 용량 판정이 아니다. */
+    private static final Color[] WALK_COLORS = {
+        new Color(147, 197, 253), new Color(59, 130, 246),
+        new Color(29, 78, 216), new Color(30, 58, 138)
+    };
+    private final List<WalkSegment> walkSegments = new ArrayList<WalkSegment>();
+    private WalkSegment selectedWalk;
+
+    private static class WalkSegment {
+        private final CampusLayout.Walk walk;
+        private final Link link;
+        private WalkSegment(CampusLayout.Walk walk, Link link) {
+            this.walk = walk;
+            this.link = link;
+        }
+    }
 
     private final Campus campus;
     private final CampusLayout layout;
@@ -70,6 +91,18 @@ public class CampusMapPanel extends JPanel {
             maximum = Math.max(maximum, building.getCapacity());
         }
         this.maxCapacity = maximum;
+        // 등록된 Link 객체에 직접 연결한다. 출발-도착 집계로 구간 인원을 추정하지 않는다.
+        for (CampusLayout.Walk walk : layout.getWalks()) {
+            Floor from = walkFloor(walk.getFrom());
+            Floor to = walkFloor(walk.getTo());
+            Link link = from == null || to == null ? null : campus.findLink(from, to);
+            if (link == null || link.getType() != LinkType.WALK) {
+                throw new IllegalArgumentException("지도와 엔진의 보행로가 다릅니다: "
+                        + walk.getFrom().getName() + " - " + walk.getTo().getName());
+            }
+            walkSegments.add(new WalkSegment(walk, link));
+        }
+        setToolTipText("");
         setPreferredSize(new Dimension(760, 560));
         setBackground(Theme.SUNKEN);
         setOpaque(true);
@@ -80,6 +113,9 @@ public class CampusMapPanel extends JPanel {
                 Building hit = findBuildingAt(event.getX(), event.getY());
                 if (hit != null && buildingListener != null) {
                     buildingListener.onBuildingSelected(hit);
+                } else {
+                    selectedWalk = findWalkAt(event.getX(), event.getY());
+                    repaint();
                 }
             }
         });
@@ -112,10 +148,10 @@ public class CampusMapPanel extends JPanel {
         updateTransform();
         drawWalks(g);
         drawNonLecturePlaces(g);
-        drawFlows(g);
         drawBuildings(g);
         drawLegend(g);
         drawNote(g);
+        drawSelectedWalk(g);
         g.dispose();
     }
 
@@ -142,14 +178,182 @@ public class CampusMapPanel extends JPanel {
         return (int) Math.round(base * scale);
     }
 
-    private void drawWalks(Graphics2D g) {
-        g.setColor(Theme.RULE);
-        g.setStroke(new BasicStroke((float) Math.max(2, 7 * scale), BasicStroke.CAP_ROUND,
-                BasicStroke.JOIN_ROUND, 1f, new float[] {2f, (float) Math.max(4, 9 * scale)}, 0f));
-        for (CampusLayout.Walk walk : layout.getWalks()) {
-            g.drawLine(px(walk.getFrom().getX()), py(walk.getFrom().getY()),
-                    px(walk.getTo().getX()), py(walk.getTo().getY()));
+    private Floor walkFloor(CampusLayout.Place place) {
+        String name = place.isLecture() ? place.getBuildingName() : place.getName();
+        return campus.getFloor(name + "-1F");
+    }
+
+    private static Color walkColor(int count) {
+        if (count >= 300) return WALK_COLORS[3];
+        if (count >= 150) return WALK_COLORS[2];
+        if (count >= 50) return WALK_COLORS[1];
+        return count > 0 ? WALK_COLORS[0] : Theme.RULE;
+    }
+
+    private Color segmentColor(Link link, int count) {
+        WalkMetrics metrics = snapshot.getWalkMetrics(link);
+        if (metrics == null) return walkColor(count);
+        if (metrics.capacity <= 0) return Theme.FAINT;
+        if (metrics.queued > 0) return new Color(220, 38, 38);
+        if (metrics.getRatio() > 1) return new Color(217, 119, 6);
+        return count > 0 ? WALK_COLORS[1] : Theme.RULE;
+    }
+
+    private Path2D walkPath(CampusLayout.Walk walk) {
+        Path2D path = new Path2D.Double();
+        boolean first = true;
+        for (CampusLayout.Position point : walk.getPoints()) {
+            if (first) path.moveTo(px(point.getX()), py(point.getY()));
+            else path.lineTo(px(point.getX()), py(point.getY()));
+            first = false;
         }
+        return path;
+    }
+
+    private void drawWalks(Graphics2D g) {
+        for (WalkSegment segment : walkSegments) {
+            Path2D path = walkPath(segment.walk);
+            if (segment == selectedWalk) {
+                g.setColor(Theme.MEDIUM);
+                g.setStroke(new BasicStroke(11f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+                g.draw(path);
+            }
+            int count = snapshot.getOccupancy().getLinkCount(segment.link);
+            g.setColor(segmentColor(segment.link, count));
+            g.setStroke(new BasicStroke((float) Math.max(3, 6 * scale),
+                    BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+            g.draw(path);
+        }
+        // 상위 구간 중 건물·다른 숫자와 겹치지 않는 곳만 숫자를 붙인다.
+        List<WalkSegment> ordered = new ArrayList<WalkSegment>(walkSegments);
+        Collections.sort(ordered, new Comparator<WalkSegment>() {
+            @Override
+            public int compare(WalkSegment a, WalkSegment b) {
+                return Integer.compare(snapshot.getOccupancy().getLinkCount(b.link),
+                        snapshot.getOccupancy().getLinkCount(a.link));
+            }
+        });
+        List<Rectangle> occupied = new ArrayList<Rectangle>();
+        occupied.add(new Rectangle(getWidth() - 244, getHeight() - 224, 244, 224));
+        for (Building building : campus.getBuildings()) {
+            if (!building.isLecture()) continue;
+            CampusLayout.Place place = layout.findByBuilding(building.getName());
+            if (place == null) continue;
+            int r = radiusOf(building) + 4;
+            occupied.add(new Rectangle(px(place.getX()) - r, py(place.getY()) - r, 2*r, 2*r));
+        }
+        g.setFont(Theme.sans(Font.BOLD, 11f));
+        int shown = 0;
+        for (WalkSegment segment : ordered) {
+            int count = snapshot.getOccupancy().getLinkCount(segment.link);
+            if (count < 50 || shown >= 5) break;
+            List<CampusLayout.Position> points = segment.walk.getPoints();
+            CampusLayout.Position a = points.get((points.size() - 1) / 2);
+            CampusLayout.Position b = points.get((points.size() - 1) / 2 + 1);
+            int x = (px(a.getX()) + px(b.getX())) / 2;
+            int y = (py(a.getY()) + py(b.getY())) / 2;
+            String label = count + "명";
+            int w = g.getFontMetrics().stringWidth(label) + 12;
+            Rectangle box = new Rectangle(x - w/2, y - 10, w, 20);
+            boolean overlaps = false;
+            for (Rectangle other : occupied) if (box.intersects(other)) overlaps = true;
+            if (overlaps) continue;
+            occupied.add(box);
+            g.setColor(Theme.PANEL);
+            g.fillRoundRect(box.x, box.y, box.width, box.height, 8, 8);
+            g.setColor(segmentColor(segment.link, count));
+            g.drawString(label, box.x + 6, y + 4);
+            shown++;
+        }
+    }
+
+    private WalkSegment findWalkAt(int x, int y) {
+        updateTransform();
+        WalkSegment best = null;
+        double nearest = 8.0;
+        for (WalkSegment segment : walkSegments) {
+            List<CampusLayout.Position> points = segment.walk.getPoints();
+            for (int i = 1; i < points.size(); i++) {
+                CampusLayout.Position a = points.get(i - 1), b = points.get(i);
+                double distance = Line2D.ptSegDist(px(a.getX()), py(a.getY()),
+                        px(b.getX()), py(b.getY()), x, y);
+                if (distance < nearest) { nearest = distance; best = segment; }
+            }
+        }
+        return best;
+    }
+
+    private String walkDescription(WalkSegment segment) {
+        return "현재 " + snapshot.getOccupancy().getLinkCount(segment.link) + "명 · "
+                + Math.round(segment.link.getDistance()) + "m · 용량 미정";
+    }
+
+    @Override
+    public String getToolTipText(MouseEvent event) {
+        if (snapshot == null || layout.isEmpty()) return null;
+        WalkSegment segment = findWalkAt(event.getX(), event.getY());
+        if (segment == null) return null;
+        WalkMetrics metrics = snapshot.getWalkMetrics(segment.link);
+        if (metrics != null) {
+            StringBuilder text = new StringBuilder("<html>");
+            text.append(html(segment.link.getFrom().getBuilding().getName() + " → "
+                    + segment.link.getTo().getBuilding().getName()));
+            for (String line : metrics.getDetailLines()) text.append("<br>").append(html(line));
+            return text.append("</html>").toString();
+        }
+        return segment.walk.getFrom().getName() + " ↔ " + segment.walk.getTo().getName()
+                + " / " + walkDescription(segment);
+    }
+
+    private static String html(String text) {
+        return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;");
+    }
+
+    private void drawSelectedWalk(Graphics2D g) {
+        if (selectedWalk == null) return;
+        WalkMetrics metrics = snapshot.getWalkMetrics(selectedWalk.link);
+        if (metrics != null) {
+            List<String> lines = new ArrayList<String>();
+            lines.add(selectedWalk.link.getFrom().getBuilding().getName() + " → "
+                    + selectedWalk.link.getTo().getBuilding().getName());
+            lines.add("구간 이동 " + snapshot.getOccupancy().getLinkCount(selectedWalk.link) + "명 · "
+                    + Math.round(selectedWalk.link.getDistance()) + "m");
+            Collections.addAll(lines, metrics.getDetailLines());
+            lines.add("점 대기 모델 · 합류부 면적/역류 미반영");
+            g.setFont(Theme.sans(Font.PLAIN, 11f));
+            int w = Math.min(560, Math.max(280, getWidth() - 276));
+            List<String> wrapped = new ArrayList<String>();
+            for (String line : lines) {
+                String part = "";
+                for (int i = 0; i < line.length(); i++) {
+                    if (g.getFontMetrics().stringWidth(part + line.charAt(i)) > w - 24) {
+                        wrapped.add(part); part = "";
+                    }
+                    part += line.charAt(i);
+                }
+                wrapped.add(part);
+            }
+            int h = wrapped.size() * 17 + 18, y = getHeight() - h - 14;
+            g.setColor(Theme.PANEL); g.fillRoundRect(14, y, w, h, 10, 10);
+            g.setColor(Theme.RULE); g.drawRoundRect(14, y, w, h, 10, 10);
+            g.setColor(Theme.INK);
+            for (int i = 0; i < wrapped.size(); i++) g.drawString(wrapped.get(i), 26, y + 20 + i * 17);
+            return;
+        }
+        String title = selectedWalk.walk.getFrom().getName() + " ↔ "
+                + selectedWalk.walk.getTo().getName();
+        g.setFont(Theme.sans(Font.BOLD, 12f));
+        String detail = walkDescription(selectedWalk);
+        int w = Math.max(g.getFontMetrics().stringWidth(title),
+                g.getFontMetrics().stringWidth(detail)) + 24;
+        int y = getHeight() - 64;
+        g.setColor(Theme.PANEL);
+        g.fillRoundRect(14, y, w, 50, 10, 10);
+        g.setColor(Theme.INK);
+        g.drawString(title, 26, y + 19);
+        g.setFont(Theme.sans(Font.PLAIN, 11f));
+        g.setColor(Theme.MUTED);
+        g.drawString(detail, 26, y + 38);
     }
 
     private void drawNonLecturePlaces(Graphics2D g) {
@@ -157,6 +361,21 @@ public class CampusMapPanel extends JPanel {
         FontMetrics fm = g.getFontMetrics();
         for (CampusLayout.Place place : layout.getPlaces()) {
             if (place.isLecture()) continue;
+            if (place.getKind().isWalkNode()) {
+                int x = px(place.getX()), y = py(place.getY());
+                Floor floor = walkFloor(place);
+                int queued = floor == null ? 0 : snapshot.getOccupancy().getQueuedAt(floor);
+                if (queued > 0) {
+                    g.setColor(new Color(220, 38, 38));
+                    g.fillOval(x - 6, y - 6, 12, 12);
+                    g.drawString("대기 " + queued, x + 8, y - 5);
+                }
+                g.setColor(Theme.PANEL);
+                g.fillOval(x - 3, y - 3, 6, 6);
+                g.setColor(Theme.ACCENT_DEEP);
+                g.drawOval(x - 3, y - 3, 6, 6);
+                continue;
+            }
             int x = px(place.getX());
             int y = py(place.getY());
 
@@ -215,61 +434,6 @@ public class CampusMapPanel extends JPanel {
         }
     }
 
-    /** 건물 간 이동 곡선. 굵기가 인원이다. */
-    private void drawFlows(Graphics2D g) {
-        Map<String, Integer> flows = snapshot.getBuildingFlows();
-        if (flows.isEmpty()) return;
-
-        int max = 1;
-        for (Integer value : flows.values()) {
-            max = Math.max(max, value);
-        }
-        g.setFont(Theme.mono(Font.BOLD, 10f));
-
-        // 등교 시간대에는 출발 지점이 13곳이라 조합이 100개를 넘는다. 전부 그리면
-        // 곡선이 얽혀 아무것도 읽히지 않으므로 통행량 상위만 그린다. 목업과 같은 수다.
-        List<Map.Entry<String, Integer>> ordered =
-                new ArrayList<Map.Entry<String, Integer>>(flows.entrySet());
-        Collections.sort(ordered, new Comparator<Map.Entry<String, Integer>>() {
-            @Override
-            public int compare(Map.Entry<String, Integer> a, Map.Entry<String, Integer> b) {
-                return Integer.compare(b.getValue(), a.getValue());
-            }
-        });
-
-        int drawn = 0;
-        for (Map.Entry<String, Integer> entry : ordered) {
-            if (drawn >= MAX_FLOW_ARCS) break;
-            String[] parts = entry.getKey().split("\\|");
-            if (parts.length != 2 || parts[0].equals(parts[1])) continue;
-            CampusLayout.Place from = layout.findByBuilding(parts[0]);
-            CampusLayout.Place to = layout.findByBuilding(parts[1]);
-            if (from == null || to == null) continue;
-            drawn++;
-
-            int count = entry.getValue();
-            double x1 = px(from.getX());
-            double y1 = py(from.getY());
-            double x2 = px(to.getX());
-            double y2 = py(to.getY());
-            double dx = x2 - x1;
-            double dy = y2 - y1;
-            // 왕복이 겹치지 않도록 한쪽으로 휘게 한다
-            double cx = (x1 + x2) / 2 - dy * 0.13;
-            double cy = (y1 + y2) / 2 + dx * 0.13;
-
-            Path2D curve = new Path2D.Double();
-            curve.moveTo(x1, y1);
-            curve.quadTo(cx, cy, x2, y2);
-
-            boolean hot = (double) count / max > 0.55;
-            g.setColor(hot ? Theme.HIGH : Theme.ACCENT);
-            g.setStroke(new BasicStroke((float) (1.2 + (double) count / max * 10 * scale),
-                    BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
-            g.draw(curve);
-        }
-    }
-
     private void drawBuildings(Graphics2D g) {
         Occupancy occupancy = snapshot.getOccupancy();
         Map<String, Integer> flows = snapshot.getBuildingFlows();
@@ -319,8 +483,8 @@ public class CampusMapPanel extends JPanel {
     }
 
     private void drawLegend(Graphics2D g) {
-        int w = 172;
-        int h = 96;
+        int w = 228;
+        int h = 208;
         int x = getWidth() - w - 16;
         int y = getHeight() - h - 16;
 
@@ -332,10 +496,10 @@ public class CampusMapPanel extends JPanel {
 
         g.setFont(Theme.sans(Font.BOLD, 11f));
         g.setColor(Theme.INK);
-        g.drawString("혼잡도", x + 14, y + 20);
+        g.drawString("건물 혼잡도", x + 14, y + 20);
 
         CongestionLevel[] levels = {CongestionLevel.LOW, CongestionLevel.MEDIUM, CongestionLevel.HIGH};
-        String[] labels = {"LOW 여유", "MEDIUM 보통", "HIGH 혼잡"};
+        String[] labels = {"여유", "보통", "혼잡"};
         g.setFont(Theme.sans(Font.PLAIN, 11f));
         for (int i = 0; i < levels.length; i++) {
             g.setColor(Theme.of(levels[i]));
@@ -343,10 +507,32 @@ public class CampusMapPanel extends JPanel {
             g.setColor(Theme.MUTED);
             g.drawString(labels[i], x + 34, y + 40 + i * 18);
         }
+        g.setFont(Theme.sans(Font.BOLD, 11f));
+        if (!snapshot.getWalkMetrics().isEmpty()) {
+            g.drawString("보행로 · 시나리오 예측", x + 14, y + 105);
+            String[] names = {"빨강: 진입 대기 발생", "주황: 수요/용량 > 1", "파랑: 모델상 대기 없음", "회색: 미정 또는 이동 0명"};
+            Color[] colors = {new Color(220, 38, 38), new Color(217, 119, 6), WALK_COLORS[1], Theme.FAINT};
+            for (int i = 0; i < names.length; i++) {
+                g.setColor(colors[i]); g.drawString(names[i], x + 14, y + 125 + 16 * i);
+            }
+            g.setColor(Theme.MUTED);
+            g.drawString("길 클릭: 기준·밀도·대기·지연", x + 14, y + 194);
+            return;
+        }
+        g.drawString("길 구간 이동 인원 · 용량 미정", x + 14, y + 105);
+        String[] bands = {"1–49명", "50–149명", "150–299명", "300명 이상"};
+        for (int i = 0; i < WALK_COLORS.length; i++) {
+            g.setColor(WALK_COLORS[i]);
+            g.fillRoundRect(x + 14, y + 117 + 16*i, 22, 5, 4, 4);
+            g.setColor(Theme.MUTED);
+            g.drawString(bands[i], x + 45, y + 123 + 16*i);
+        }
+        g.drawString("길 클릭: 구간 정보 · 회색: 0명", x + 14, y + 194);
     }
 
     private void drawNote(Graphics2D g) {
-        String note = "배치·보행로 = 선문대 안전보행지도 기준 · 1px = 1.1063m";
+        String note = "안전보행지도 기반 근사망 · 길 색은 현재 인원 (병목 판정 아님)";
+        if (!snapshot.getWalkMetrics().isEmpty()) note = snapshot.getScenarioLabel();
         g.setFont(Theme.mono(Font.PLAIN, 10f));
         FontMetrics fm = g.getFontMetrics();
         int w = fm.stringWidth(note) + 14;
@@ -360,6 +546,7 @@ public class CampusMapPanel extends JPanel {
 
     private Building findBuildingAt(int screenX, int screenY) {
         if (layout.isEmpty()) return null;
+        updateTransform();
         for (Building building : campus.getBuildings()) {
             // 층 뷰로 넘어갈 것이 없는 노드는 클릭 대상이 아니다.
             if (!building.isLecture()) continue;

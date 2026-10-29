@@ -2,6 +2,7 @@ package campusflow;
 
 import campusflow.gui.CampusFlowFrame;
 import campusflow.io.DataLoader;
+import campusflow.io.WalkScenarioLoader;
 import campusflow.io.DataLoader.CampusData;
 import campusflow.simulation.SimulationEngine;
 
@@ -14,6 +15,7 @@ public class Main {
         // 데이터 경로는 현재 작업 디렉터리 기준이다. 프로젝트 루트에서 실행할 것.
         final File dataDirectory = new File(
                 args.length > 0 ? args[0] : DataLoader.DEFAULT_DIRECTORY);
+        final File scenarioFile = new File(args.length > 1 ? args[1] : WalkScenarioLoader.DEFAULT_FILE);
 
         SwingUtilities.invokeLater(new Runnable() {
             @Override
@@ -22,12 +24,13 @@ public class Main {
                     long started = System.currentTimeMillis();
                     CampusData data = new DataLoader().load(dataDirectory);
                     SimulationEngine engine =
-                            new SimulationEngine(data.getCampus(), data.getStudents());
+                            new SimulationEngine(data.getCampus(), data.getStudents(),
+                                    new WalkScenarioLoader().load(scenarioFile, data.getCampus()));
 
                     System.out.println("데이터 로딩 완료 "
                             + (System.currentTimeMillis() - started) + "ms"
-                            + " — 건물 " + data.getCampus().getBuildings().size()
-                            + " / 층 " + data.getCampus().getFloors().size()
+                            + " — 장소(실외 포함) " + data.getCampus().getBuildings().size()
+                            + " / 경로 노드 " + data.getCampus().getFloors().size()
                             + " / 간선 " + data.getCampus().getLinks().size()
                             + " / 학생 " + data.getStudents().size()
                             + " / 지도 지점 " + data.getLayout().getPlaces().size());

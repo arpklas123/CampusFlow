@@ -54,6 +54,9 @@ public class Link {
             return from.getBuilding().getName() + " "
                     + from.getLabel() + "F→" + to.getLabel() + "F";
         }
+        if (type == LinkType.WALK) {
+            return from.getBuilding().getName() + " ↔ " + to.getBuilding().getName();
+        }
         return from.getId() + " → " + to.getId();
     }
 

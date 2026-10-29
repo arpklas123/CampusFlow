@@ -88,14 +88,34 @@ public class DataLoader {
         }
         for (Row row : readCsv(places)) {
             row.require(5, "name,kind,building,x,y");
-            layout.addPlace(new CampusLayout.Place(row.text(0), row.placeKind(1),
-                    row.text(2), row.integer(3, "x"), row.integer(4, "y")));
+            try {
+                layout.addPlace(new CampusLayout.Place(row.text(0), row.placeKind(1),
+                        row.text(2), row.integer(3, "x"), row.integer(4, "y")));
+            } catch (IllegalArgumentException invalid) {
+                throw row.fail(invalid.getMessage());
+            }
         }
         File walks = new File(directory, "campus_walks.csv");
         if (walks.exists()) {
             for (Row row : readCsv(walks)) {
                 row.require(2, "from,to");
-                layout.addWalk(row.text(0), row.text(1));
+                if (row.values.length > 3) throw row.fail("형식은 from,to,via 입니다");
+                List<CampusLayout.Position> bends = new ArrayList<CampusLayout.Position>();
+                try {
+                    if (row.values.length > 2 && !row.text(2).isEmpty()) {
+                        for (String point : row.text(2).split(";", -1)) {
+                            String[] xy = point.trim().split(":", -1);
+                            if (xy.length != 2) {
+                                throw new IllegalArgumentException("꺾임점 형식은 x:y;x:y 입니다");
+                            }
+                            bends.add(new CampusLayout.Position(
+                                    Integer.parseInt(xy[0]), Integer.parseInt(xy[1])));
+                        }
+                    }
+                    layout.addWalk(row.text(0), row.text(1), bends);
+                } catch (IllegalArgumentException invalid) {
+                    throw row.fail("보행로 형상 오류: " + invalid.getMessage());
+                }
             }
         }
         return layout;

@@ -30,17 +30,18 @@ public class RegressionTest implements TestSuite {
     //
     // 노드는 강의동만이 아니다. 생활관·정류장·교문은 출발 지점이고
     // 편의시설·운동장은 보행로 분기점이라 전부 노드다 (이슈 #14).
-    private static final int BUILDINGS = 32;
+    // 2026-10-29: 실제 장소 32 + 합류점 35 + 대표 진입점 11. 경로 형상을 수정했다.
+    private static final int BUILDINGS = 78;
     private static final int LECTURE_BUILDINGS = 11;
-    private static final int FLOORS = 69;
+    private static final int FLOORS = 115;
     private static final int LECTURE_FLOORS = 48;
     private static final int STAIR_LINKS = 37;
-    private static final int WALK_LINKS = 46;
+    private static final int WALK_LINKS = 90;
     private static final int STUDENTS = 8826;
     // 2026-11-01: 학군후보생 자격 제한과 건축·식품 세부전공 배정을 보정했다.
     private static final int IN_CLASS_TUESDAY_1030 = 4395;
-    // 최종본의 가장 이른 대면 수업은 09:30이다. 최장 등교 시간 19분을 앞당긴다.
-    private static final int DAY_START = 9 * 60 + 11;   // 09:11
+    // 최종본의 가장 이른 대면 수업은 09:30이다. 실외 합류망의 최장 등교 시간 17분을 앞당긴다.
+    private static final int DAY_START = 9 * 60 + 13;   // 09:13
     private static final int DAY_END = 22 * 60 + 20;    // 22:20
 
     public String getName() {
