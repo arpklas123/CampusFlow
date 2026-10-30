@@ -419,7 +419,6 @@ public class CampusFlowFrame extends JFrame {
         JPanel hours = new JPanel(new FlowLayout(FlowLayout.LEFT, 4, 2));
         hours.setOpaque(false);
         hours.add(currentTimeButton);
-        hours.add(DashboardCard.label("정각 이동", 11, Theme.MUTED));
         int firstHour = engine.getDayStartMinutes() / 60;
         int lastHour = engine.getDayEndMinutes() / 60;
         for (int hour = firstHour; hour <= lastHour; hour++) {
