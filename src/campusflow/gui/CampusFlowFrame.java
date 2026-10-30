@@ -66,7 +66,7 @@ public class CampusFlowFrame extends JFrame {
         void show(String message);
     }
 
-    private static final int[] SPEEDS = {1, 4, 12};
+    private static final double[] SPEEDS = {1, 1.5, 2, 4, 12};
 
     private final SimulationEngine engine;
     private final Clock campusClock;
@@ -102,7 +102,7 @@ public class CampusFlowFrame extends JFrame {
     private int currentMinutes;
     private String mode = "map";
     private String detailOrigin = "floor";
-    private int speedIndex = 1;
+    private int speedIndex = 3;
     private SimulationSnapshot snapshot;
 
     public CampusFlowFrame(SimulationEngine engine, CampusLayout layout) {
@@ -134,10 +134,10 @@ public class CampusFlowFrame extends JFrame {
         this.timelinePanel = new TimelinePanel();
         this.floorScroll = new JScrollPane(floorPanel);
         this.playButton = new RoundedButton("재생", true);
-        this.speedButton = new RoundedButton(SPEEDS[speedIndex] + "×", false);
+        this.speedButton = new RoundedButton(speedText(), false);
         this.backButton = new RoundedButton("← 전체 건물", false);
 
-        this.timer = new Timer(200 / SPEEDS[speedIndex], new ActionListener() {
+        this.timer = new Timer((int) Math.round(200.0 / SPEEDS[speedIndex]), new ActionListener() {
             @Override
             public void actionPerformed(ActionEvent event) {
                 step(STEP_MINUTES);
@@ -198,6 +198,11 @@ public class CampusFlowFrame extends JFrame {
     }
 
     // ────────────────────────────── 구성
+
+    private String speedText() {
+        double speed = SPEEDS[speedIndex];
+        return (speed == (int) speed ? Integer.toString((int) speed) : Double.toString(speed)) + "×";
+    }
 
     private void initializeTime(ZonedDateTime now) {
         int day = now.getDayOfWeek().getValue();
@@ -296,7 +301,6 @@ public class CampusFlowFrame extends JFrame {
         bar.add(brand, BorderLayout.WEST);
         JPanel actions = new JPanel(new FlowLayout(FlowLayout.RIGHT, 16, 0));
         actions.setOpaque(false);
-        actions.add(DashboardCard.label("시뮬레이션 · 센서 실측 아님", 11, Theme.MUTED));
         clockLabel.setFont(Theme.mono(Font.PLAIN, 13f));
         clockLabel.setForeground(Theme.INK);
         actions.add(clockLabel);
@@ -461,8 +465,8 @@ public class CampusFlowFrame extends JFrame {
             @Override
             public void actionPerformed(ActionEvent event) {
                 speedIndex = (speedIndex + 1) % SPEEDS.length;
-                speedButton.setText(SPEEDS[speedIndex] + "×");
-                timer.setDelay(200 / SPEEDS[speedIndex]);
+                speedButton.setText(speedText());
+                timer.setDelay((int) Math.round(200.0 / SPEEDS[speedIndex]));
             }
         });
         backButton.addActionListener(new ActionListener() {
