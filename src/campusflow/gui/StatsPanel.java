@@ -8,256 +8,230 @@ import campusflow.model.LinkType;
 import campusflow.simulation.CongestionAnalyzer;
 import campusflow.simulation.Occupancy;
 import campusflow.simulation.SimulationSnapshot;
-
-import javax.swing.BorderFactory;
 import javax.swing.Box;
 import javax.swing.BoxLayout;
+import javax.swing.BorderFactory;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
-import javax.swing.JScrollPane;
-import javax.swing.JTextArea;
+import javax.swing.JProgressBar;
+import javax.swing.Scrollable;
 import java.awt.BorderLayout;
 import java.awt.Color;
 import java.awt.Component;
 import java.awt.Dimension;
 import java.awt.Font;
 import java.awt.GridLayout;
+import java.awt.Rectangle;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.List;
 
-/**
- * 오른쪽 요약 패널.
- *
- * 캠퍼스 내 인원을 수업·대기·이동으로 나눠 보여준다. 셋을 합치면 그 시각에 캠퍼스에
- * 있는 인원이고, 쉬는시간에도 이 합계는 끊기지 않는다.
- */
-public class StatsPanel extends JPanel {
+/** 상단 인원 요약과 우측 분석. 데이터는 기존 스냅샷에서만 읽는다. */
+public class StatsPanel extends JPanel implements Scrollable {
     private final Campus campus;
     private final CongestionAnalyzer analyzer;
     private final int totalStudents;
-
-    private final JLabel onCampusValue = new JLabel("0");
-    private final JLabel inClassValue = new JLabel("0");
-    private final JLabel waitingValue = new JLabel("0");
-    private final JLabel movingValue = new JLabel("0");
-    private final JLabel lowValue = new JLabel("0");
-    private final JLabel mediumValue = new JLabel("0");
-    private final JLabel highValue = new JLabel("0");
-    private final JTextArea details = new JTextArea();
+    private final JPanel summary = new JPanel(new GridLayout(1, 4, 12, 0));
+    private final JLabel[] values = new JLabel[4];
+    private final JProgressBar[] bars = new JProgressBar[4];
+    private final JLabel[] shares = new JLabel[4];
+    private final JLabel lowValue = new JLabel("0", JLabel.CENTER);
+    private final JLabel mediumValue = new JLabel("0", JLabel.CENTER);
+    private final JLabel highValue = new JLabel("0", JLabel.CENTER);
+    private final JPanel floors = rowsPanel();
+    private final JPanel stairs = rowsPanel();
+    private final JPanel walks = rowsPanel();
+    private String lastDetails = "";
 
     public StatsPanel(Campus campus, CongestionAnalyzer analyzer, int totalStudents) {
         this.campus = campus;
         this.analyzer = analyzer;
         this.totalStudents = totalStudents;
-
-        setLayout(new BorderLayout(0, 12));
-        setBackground(Theme.PANEL);
-        setBorder(BorderFactory.createCompoundBorder(
-                BorderFactory.createMatteBorder(0, 1, 0, 0, Theme.RULE),
-                BorderFactory.createEmptyBorder(14, 14, 14, 14)));
-        setPreferredSize(new Dimension(300, 0));
-
-        JPanel top = new JPanel();
-        top.setLayout(new BoxLayout(top, BoxLayout.Y_AXIS));
-        top.setOpaque(false);
-        top.add(sectionTitle("현재 시점"));
-        top.add(Box.createVerticalStrut(6));
-        top.add(buildTiles());
-        top.add(Box.createVerticalStrut(14));
-        top.add(sectionTitle("층 혼잡도"));
-        top.add(Box.createVerticalStrut(6));
-        top.add(buildLevels());
-
-        details.setEditable(false);
-        details.setLineWrap(false);
-        details.setFont(Theme.mono(Font.PLAIN, 11f));
-        details.setForeground(Theme.INK);
-        details.setBackground(Theme.SUNKEN);
-        details.setMargin(new java.awt.Insets(10, 10, 10, 10));
-        JScrollPane scroll = new JScrollPane(details);
-        scroll.setBorder(BorderFactory.createLineBorder(Theme.RULE_SOFT));
-        scroll.getViewport().setBackground(Theme.SUNKEN);
-
-        JPanel bottom = new JPanel(new BorderLayout(0, 6));
-        bottom.setOpaque(false);
-        bottom.add(sectionTitle("통행 / 혼잡 상위 층"), BorderLayout.NORTH);
-        bottom.add(scroll, BorderLayout.CENTER);
-
-        add(top, BorderLayout.NORTH);
-        add(bottom, BorderLayout.CENTER);
+        setLayout(new BoxLayout(this, BoxLayout.Y_AXIS));
+        setOpaque(false);
+        summary.setOpaque(false);
+        String[] names = {"시뮬레이션 집계 인원", "수업 중 인원", "수업 전후 체류", "이동 중 인원"};
+        String[] descriptions = {
+            "수업 중 + 수업 전후 체류 + 이동 중 인원입니다. 공강 중 층을 떠난 학생 등은 집계하지 않습니다.",
+            "선택한 요일과 시각에 대면 수업을 듣는 인원입니다.",
+            "수업 후 출발 전 또는 다음 수업에 도착해 층에 머무는 인원입니다. 대기열 길이를 뜻하지 않습니다.",
+            "선택한 시각에 계단 또는 보행로를 이동 중인 인원입니다."
+        };
+        Color[] colors = {Theme.ACCENT, Theme.LOW, Theme.MEDIUM, Theme.HIGH};
+        for (int i = 0; i < names.length; i++) {
+            DashboardCard card = new DashboardCard(new BorderLayout(0, 7));
+            JLabel caption = DashboardCard.label(names[i], 12, Theme.MUTED);
+            caption.setToolTipText(descriptions[i]);
+            card.add(caption, BorderLayout.NORTH);
+            values[i] = DashboardCard.label("0 명", 25, Theme.INK);
+            values[i].setToolTipText(descriptions[i]);
+            card.add(values[i], BorderLayout.CENTER);
+            JPanel footer = new JPanel(new BorderLayout(0, 7));
+            footer.setOpaque(false);
+            shares[i] = DashboardCard.label(" ", 11, Theme.MUTED);
+            footer.add(shares[i], BorderLayout.NORTH);
+            bars[i] = new JProgressBar(0, 1000);
+            bars[i].setForeground(colors[i]);
+            bars[i].setBackground(Theme.RULE_SOFT);
+            bars[i].setBorderPainted(false);
+            bars[i].setPreferredSize(new Dimension(0, 4));
+            footer.add(bars[i], BorderLayout.SOUTH);
+            card.add(footer, BorderLayout.SOUTH);
+            summary.add(card);
+        }
+        DashboardCard levels = section("층별 혼잡도", null);
+        JPanel chips = new JPanel(new GridLayout(1, 3, 6, 0));
+        chips.setOpaque(false);
+        chips.add(chip("여유", lowValue, Theme.LOW, Theme.LOW_WASH));
+        chips.add(chip("보통", mediumValue, Theme.MEDIUM, Theme.MEDIUM_WASH));
+        chips.add(chip("혼잡", highValue, Theme.HIGH, Theme.HIGH_WASH));
+        levels.add(chips, BorderLayout.CENTER);
+        addSection(levels);
+        addSection(section("혼잡 상위 층", floors));
+        DashboardCard stairCard = section("계단 이용 현황", stairs);
+        stairCard.add(DashboardCard.label("점유율 80% 이상 혼잡 · 용량은 가정값", 11, Theme.MUTED), BorderLayout.SOUTH);
+        addSection(stairCard);
+        DashboardCard walkCard = section("이동 중인 보행 구간", walks);
+        JLabel walkNote = DashboardCard.label("용량 자료 없음 · 이동 인원만 표시", 11, Theme.MUTED);
+        walkNote.setToolTipText("보행로 폭과 동시 수용 인원 자료가 없어 혼잡도를 판정하지 않습니다. 거리 자료는 이동 시간 계산에 사용합니다.");
+        walkCard.add(walkNote, BorderLayout.SOUTH);
+        addSection(walkCard);
     }
 
-    private JLabel sectionTitle(String text) {
-        JLabel label = new JLabel(text);
-        label.setFont(Theme.sans(Font.BOLD, 12f));
-        label.setForeground(Theme.MUTED);
-        label.setAlignmentX(Component.LEFT_ALIGNMENT);
-        return label;
-    }
+    public JPanel getSummaryPanel() { return summary; }
 
-    private JPanel buildTiles() {
-        JPanel tiles = new JPanel(new GridLayout(2, 2, 6, 6));
-        tiles.setOpaque(false);
-        tiles.setAlignmentX(Component.LEFT_ALIGNMENT);
-        tiles.setMaximumSize(new Dimension(Integer.MAX_VALUE, 132));
-        tiles.add(tile("캠퍼스 내 인원", onCampusValue, Theme.INK));
-        tiles.add(tile("수업 중", inClassValue, Theme.INK));
-        tiles.add(tile("대기 중", waitingValue, Theme.INK));
-        tiles.add(tile("이동 중", movingValue, Theme.ACCENT_DEEP));
-        return tiles;
-    }
-
-    private JPanel tile(String caption, JLabel value, Color valueColor) {
-        JPanel panel = new JPanel(new BorderLayout(0, 2));
-        panel.setBackground(Theme.SUNKEN);
-        panel.setBorder(BorderFactory.createCompoundBorder(
-                BorderFactory.createLineBorder(Theme.RULE_SOFT),
-                BorderFactory.createEmptyBorder(7, 9, 7, 9)));
-        JLabel title = new JLabel(caption);
-        title.setFont(Theme.sans(Font.PLAIN, 11f));
-        title.setForeground(Theme.MUTED);
-        value.setFont(Theme.mono(Font.BOLD, 17f));
-        value.setForeground(valueColor);
-        panel.add(title, BorderLayout.NORTH);
-        panel.add(value, BorderLayout.CENTER);
+    private static JPanel rowsPanel() {
+        JPanel panel = new JPanel();
+        panel.setLayout(new BoxLayout(panel, BoxLayout.Y_AXIS));
+        panel.setOpaque(false);
         return panel;
     }
 
-    private JPanel buildLevels() {
-        JPanel levels = new JPanel(new GridLayout(1, 3, 5, 0));
-        levels.setOpaque(false);
-        levels.setAlignmentX(Component.LEFT_ALIGNMENT);
-        levels.setMaximumSize(new Dimension(Integer.MAX_VALUE, 54));
-        levels.add(levelChip("LOW", lowValue, Theme.LOW, Theme.LOW_WASH));
-        levels.add(levelChip("MEDIUM", mediumValue, Theme.MEDIUM, Theme.MEDIUM_WASH));
-        levels.add(levelChip("HIGH", highValue, Theme.HIGH, Theme.HIGH_WASH));
-        return levels;
+    private DashboardCard section(String title, JPanel rows) {
+        DashboardCard card = new DashboardCard(new BorderLayout(0, 12));
+        JLabel heading = DashboardCard.label(title, 13, Theme.INK);
+        heading.setFont(Theme.sans(Font.BOLD, 13));
+        card.add(heading, BorderLayout.NORTH);
+        if (rows != null) card.add(rows, BorderLayout.CENTER);
+        return card;
     }
 
-    private JPanel levelChip(String caption, JLabel value, Color line, Color wash) {
-        JPanel panel = new JPanel(new BorderLayout());
+    private void addSection(DashboardCard card) {
+        card.setAlignmentX(Component.LEFT_ALIGNMENT);
+        add(card);
+        add(Box.createVerticalStrut(12));
+    }
+
+    private JPanel chip(String title, JLabel value, Color color, Color wash) {
+        JPanel panel = new JPanel(new BorderLayout(0, 4));
         panel.setBackground(wash);
-        panel.setBorder(BorderFactory.createCompoundBorder(
-                BorderFactory.createLineBorder(line),
-                BorderFactory.createEmptyBorder(5, 4, 5, 4)));
-        value.setFont(Theme.mono(Font.BOLD, 15f));
-        value.setForeground(line);
-        value.setHorizontalAlignment(JLabel.CENTER);
-        JLabel title = new JLabel(caption, JLabel.CENTER);
-        title.setFont(Theme.sans(Font.PLAIN, 10f));
-        title.setForeground(line);
+        panel.setBorder(BorderFactory.createEmptyBorder(10, 4, 10, 4));
+        JLabel caption = DashboardCard.label(title, 11, color.darker());
+        caption.setHorizontalAlignment(JLabel.CENTER);
+        value.setFont(Theme.sans(Font.BOLD, 23));
+        value.setForeground(color.darker());
+        panel.add(caption, BorderLayout.NORTH);
         panel.add(value, BorderLayout.CENTER);
-        panel.add(title, BorderLayout.SOUTH);
         return panel;
+    }
+
+    private String levelText(CongestionLevel level) {
+        return level == CongestionLevel.HIGH ? "혼잡" : level == CongestionLevel.MEDIUM ? "보통" : "여유";
+    }
+
+    private void row(JPanel parent, String title, String description, Color color) {
+        JPanel row = new JPanel(new BorderLayout(0, 5));
+        row.setOpaque(false);
+        row.setAlignmentX(Component.LEFT_ALIGNMENT);
+        row.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createMatteBorder(0, 0, 1, 0, Theme.RULE_SOFT),
+                BorderFactory.createEmptyBorder(8, 0, 10, 0)));
+        JLabel name = DashboardCard.label(title, 12, Theme.INK);
+        name.setToolTipText(title);
+        JLabel detail = DashboardCard.label(description, 11, color);
+        detail.setToolTipText(description);
+        row.add(name, BorderLayout.NORTH);
+        row.add(detail, BorderLayout.CENTER);
+        parent.add(row);
     }
 
     public void update(SimulationSnapshot snapshot) {
         Occupancy occupancy = snapshot.getOccupancy();
-        int onCampus = snapshot.getInClassCount() + snapshot.getWaitingCount()
-                + snapshot.getMovingCount();
-
-        onCampusValue.setText(onCampus + " / " + totalStudents);
-        inClassValue.setText(String.valueOf(snapshot.getInClassCount()));
-        waitingValue.setText(String.valueOf(snapshot.getWaitingCount()));
-        movingValue.setText(String.valueOf(snapshot.getMovingCount()));
-
-        int low = 0;
-        int medium = 0;
-        int high = 0;
+        int onCampus = snapshot.getInClassCount() + snapshot.getWaitingCount() + snapshot.getMovingCount();
+        int[] counts = {onCampus, snapshot.getInClassCount(), snapshot.getWaitingCount(), snapshot.getMovingCount()};
+        for (int i = 0; i < counts.length; i++) {
+            values[i].setText(String.format("%,d 명", counts[i]));
+            int base = i == 0 ? totalStudents : onCampus;
+            double share = base > 0 ? 100.0 * counts[i] / base : 0;
+            bars[i].setValue((int) Math.round(share * 10));
+            shares[i].setText(i == 0 ? String.format("분석 대상 %,d명 · %.1f%%", totalStudents, share)
+                    : String.format("집계 인원 대비 %.1f%%", share));
+        }
+        int low = 0, medium = 0, high = 0;
+        List<Floor> busy = new ArrayList<Floor>();
         for (Floor floor : campus.getFloors()) {
-            // 강의동만 센다. 생활관·정류장 노드는 정원이 0이라 늘 LOW 로 잡혀
-            // 같이 세면 여유 층 수가 부풀려진다.
             if (!floor.getBuilding().isLecture()) continue;
             CongestionLevel level = analyzer.analyzeFloor(floor, occupancy);
             if (level == CongestionLevel.LOW) low++;
             else if (level == CongestionLevel.MEDIUM) medium++;
             else high++;
+            if (occupancy.getFloorCount(floor) > 0) busy.add(floor);
         }
         lowValue.setText(String.valueOf(low));
         mediumValue.setText(String.valueOf(medium));
         highValue.setText(String.valueOf(high));
-
-        details.setText(buildDetails(snapshot, occupancy));
-        details.setCaretPosition(0);
-    }
-
-    private String buildDetails(SimulationSnapshot snapshot, Occupancy occupancy) {
-        StringBuilder builder = new StringBuilder();
-
-        // 계단과 보도를 나눈다. 등교 시간대에는 보도 통행량이 계단을 압도해서
-        // 한 목록에 두면 계단 병목이 밀려난다. 보도는 용량이 미정이라(이슈 #8)
-        // 점유율로 정렬할 수 없어 인원 수로 세운다.
-        List<Link> stairs = new ArrayList<Link>();
-        List<Link> walks = new ArrayList<Link>();
+        sortByFloorRatio(busy, occupancy);
+        List<Link> activeStairs = new ArrayList<Link>();
+        List<Link> activeWalks = new ArrayList<Link>();
         for (Link link : campus.getLinks()) {
             if (occupancy.getLinkCount(link) <= 0) continue;
-            if (link.getType() == LinkType.STAIR) {
-                stairs.add(link);
-            } else {
-                walks.add(link);
-            }
+            if (link.getType() == LinkType.STAIR) activeStairs.add(link);
+            else if (link.getType() == LinkType.WALK) activeWalks.add(link);
         }
-        sortByLinkRatio(stairs, occupancy);
-        sortByLinkCount(walks, occupancy);
-
-        builder.append("■ 계단 통행");
-        if (stairs.isEmpty()) {
-            builder.append("\n  이동 중인 구간 없음\n");
-        } else {
-            builder.append(" (").append(stairs.size()).append("개 구간)\n");
-            for (int i = 0; i < Math.min(8, stairs.size()); i++) {
-                Link link = stairs.get(i);
-                builder.append(String.format("  %-16s %3d/%-3d %3d%%%n",
-                        link.getName(), occupancy.getLinkCount(link), link.getCapacity(),
-                        Math.round(analyzer.getLinkRatio(link, occupancy) * 100)));
-            }
+        sortByLinkRatio(activeStairs, occupancy);
+        sortByLinkCount(activeWalks, occupancy);
+        // 동일한 결과에서는 컴포넌트를 재생성하지 않아 스크롤과 레이아웃을 보존한다.
+        StringBuilder signature = new StringBuilder("floors:");
+        for (Floor floor : busy) signature.append(floor.getId()).append(':').append(occupancy.getFloorCount(floor)).append(';');
+        signature.append("stairs:");
+        for (Link link : activeStairs) signature.append(link.getName()).append(':').append(occupancy.getLinkCount(link)).append(';');
+        signature.append("walks:");
+        for (Link link : activeWalks) signature.append(link.getName()).append(':').append(occupancy.getLinkCount(link)).append(';');
+        if (signature.toString().equals(lastDetails) && floors.getComponentCount() > 0) return;
+        lastDetails = signature.toString();
+        floors.removeAll(); stairs.removeAll(); walks.removeAll();
+        for (int i = 0; i < Math.min(6, busy.size()); i++) {
+            Floor floor = busy.get(i);
+            CongestionLevel level = analyzer.analyzeFloor(floor, occupancy);
+            String ratio = floor.getCapacity() > 0 ? String.format("%.1f%% · %s", analyzer.getFloorRatio(floor, occupancy) * 100, levelText(level)) : "비율 산정 불가";
+            row(floors, floor.getId(), String.format("%,d / %,d명 · %s", occupancy.getFloorCount(floor), floor.getCapacity(), ratio), floor.getCapacity() > 0 ? Theme.of(level).darker() : Theme.MUTED);
         }
-
-        builder.append("\n■ 보도 통행");
-        if (walks.isEmpty()) {
-            builder.append("\n  이동 중인 구간 없음\n");
-        } else {
-            builder.append(" (").append(walks.size()).append("개 구간 · 용량 미정)\n");
-            for (int i = 0; i < Math.min(8, walks.size()); i++) {
-                Link link = walks.get(i);
-                builder.append(String.format("  %-22s %4d명%n",
-                        link.getName(), occupancy.getLinkCount(link)));
-            }
+        if (busy.isEmpty()) row(floors, "현재 점유 중인 층이 없습니다", "선택한 시각 기준", Theme.MUTED);
+        for (int i = 0; i < Math.min(6, activeStairs.size()); i++) {
+            Link link = activeStairs.get(i);
+            CongestionLevel level = analyzer.analyzeLink(link, occupancy);
+            String detail = link.getCapacity() > 0
+                    ? String.format("%,d / %,d명 · %.1f%% · %s", occupancy.getLinkCount(link), link.getCapacity(), analyzer.getLinkRatio(link, occupancy) * 100, levelText(level))
+                    : String.format("이동 %,d명 · 용량 자료 없음", occupancy.getLinkCount(link));
+            row(stairs, link.getName(), detail, link.getCapacity() > 0 ? Theme.of(level).darker() : Theme.MUTED);
         }
-
-        // 강의동만 본다. 생활관·정류장 노드는 정원이 0이라 점유율이 늘 0이고,
-        // 섞이면 실제로 붐비는 강의실 층이 목록에서 밀려난다.
-        List<Floor> busy = new ArrayList<Floor>();
-        for (Floor floor : campus.getFloors()) {
-            if (!floor.getBuilding().isLecture()) continue;
-            if (occupancy.getFloorCount(floor) > 0) {
-                busy.add(floor);
-            }
+        if (activeStairs.isEmpty()) row(stairs, "현재 계단 이동 인원이 없습니다", "선택한 시각 기준 · 쉬는시간에 확인하세요", Theme.MUTED);
+        for (int i = 0; i < Math.min(6, activeWalks.size()); i++) {
+            Link link = activeWalks.get(i);
+            String detail = String.format("이동 %,d명", occupancy.getLinkCount(link));
+            if (link.getCapacity() > 0) detail += String.format(" · 용량 %,d명", link.getCapacity());
+            row(walks, link.getName(), detail, Theme.ACCENT_DEEP);
         }
-        sortByFloorRatio(busy, occupancy);
-
-        builder.append("\n■ 혼잡 상위 층\n");
-        if (busy.isEmpty()) {
-            builder.append("  수업 없음\n");
-        } else {
-            for (int i = 0; i < Math.min(12, busy.size()); i++) {
-                Floor floor = busy.get(i);
-                builder.append(String.format("  %-12s %4d/%-4d %3d%%%n",
-                        floor.getId(), occupancy.getFloorCount(floor), floor.getCapacity(),
-                        Math.round(analyzer.getFloorRatio(floor, occupancy) * 100)));
-            }
-        }
-
-        if (!snapshot.getMovementLogs().isEmpty()) {
-            builder.append("\n■ 이동 로그\n");
-            for (int i = 0; i < Math.min(12, snapshot.getMovementLogs().size()); i++) {
-                builder.append("  ").append(snapshot.getMovementLogs().get(i)).append("\n");
-            }
-        }
-        return builder.toString();
+        if (activeWalks.isEmpty()) row(walks, "현재 이동 중인 구간이 없습니다", "선택한 시각 기준", Theme.MUTED);
+        revalidate(); repaint();
     }
+
+    public Dimension getPreferredScrollableViewportSize() { return new Dimension(320, 500); }
+    public int getScrollableUnitIncrement(Rectangle visible, int orientation, int direction) { return 18; }
+    public int getScrollableBlockIncrement(Rectangle visible, int orientation, int direction) { return Math.max(18, visible.height - 18); }
+    public boolean getScrollableTracksViewportWidth() { return true; }
+    public boolean getScrollableTracksViewportHeight() { return false; }
 
     private void sortByLinkRatio(List<Link> links, final Occupancy occupancy) {
         Collections.sort(links, new Comparator<Link>() {

@@ -94,9 +94,11 @@ public class FloorStackPanel extends JPanel {
     }
 
     public void setFocused(Building building) {
+        Building previous = focused;
         this.focused = building;
         updateContentHeight();
         repaint();
+        firePropertyChange("focusedBuilding", previous, building);
     }
 
     public Building getFocused() {
