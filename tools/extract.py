@@ -6,7 +6,7 @@ xlsx 원본 → 시뮬레이터용 CSV 추출.
 
   입력  data/26-2_최종_시간표_수정본.xlsx      실 강의: 시간, 강의실, 제한인원
         data/26-2_수강인원현황.xlsx            강좌별 실 수강인원 (제한인원 폴백용)
-        data/synthetic_student_timetables.xlsx 합성 학생 8,826명 / 수강배정 46,978건
+        data/synthetic_student_timetables.xlsx 합성 학생 8,826명 / 수강배정 46,968건
         data/periods.csv                       교시 → 시각 매핑 (수기 관리)
 
   출력  data/generated/buildings.csv           건물

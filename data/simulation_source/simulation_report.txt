@@ -9,10 +9,10 @@
   "section_target_seats": 51953,
   "schedule_credit_capacity": 123524,
   "planned_target_credits_total": 135671,
-  "simulated_credits_total": 111734,
-  "simulated_registrations": 46978,
-  "completion_fill_percent": 90.42,
-  "all_enrolment_file_fill_percent": 90.42,
+  "simulated_credits_total": 111709,
+  "simulated_registrations": 46968,
+  "completion_fill_percent": 90.4,
+  "all_enrolment_file_fill_percent": 90.4,
   "dorm_counts": {
     "101동": 124,
     "103동": 792,
@@ -25,9 +25,9 @@
   },
   "commuters": 6366,
   "below_15_credits_by_grade_1_to_3": {
-    "1": 576,
-    "2": 654,
-    "3": 1032
+    "1": 588,
+    "2": 667,
+    "3": 1025
   },
   "planned_12_to_14_credit_students_by_grade": {
     "1": 0,
@@ -42,7 +42,7 @@
     "5": 10.74
   },
   "gpa_4_or_above_students": 1328,
-  "gpa_4_or_above_taking_21_credits": 113,
+  "gpa_4_or_above_taking_21_credits": 108,
   "synthetic_gpa_mean": 3.272,
   "historical_grade_calibration": {
     "general_grade_records": 16921,
@@ -55,6 +55,32 @@
     },
     "method": "과거 교양·전공 등급분포에서 학생별 상관된 과목 성적을 가상 추출해 학점가중 누적평점 근사"
   },
+  "synthetic_major_tracks": {
+    "건축학부": {
+      "basis": "개설 전공별 완료 인원 합의 비중을 사용한 가상 배분이며 실제 전공 인원 아님",
+      "source_completed_seats": {
+        "건축학전공": 723,
+        "건축공학전공": 420
+      },
+      "synthetic_student_counts": {
+        "건축학전공": 209,
+        "건축공학전공": 122
+      }
+    },
+    "식품공학・영양학부": {
+      "basis": "개설 전공별 완료 인원 합의 비중을 사용한 가상 배분이며 실제 전공 인원 아님",
+      "source_completed_seats": {
+        "식품공학전공": 468,
+        "식품영양학전공": 109
+      },
+      "synthetic_student_counts": {
+        "식품공학전공": 144,
+        "식품영양학전공": 34
+      }
+    }
+  },
+  "military_qualification_policy": "학군후보생 자격 자료 없음: 해당 제한 강좌는 미배정",
+  "military_restricted_assigned_seats": 0,
   "maximum_courses_per_student": 10,
   "students_without_courses": 46,
   "fullstack_selected": 0,
@@ -62,7 +88,7 @@
   "huss_target_seats": 154,
   "huss_assigned_seats": 154,
   "english_track_target_seats": 3233,
-  "english_track_assigned_seats": 2577,
+  "english_track_assigned_seats": 2583,
   "english_track_noninternational_assignments": 0,
   "sections_with_completed_above_published_limit": 299,
   "seats_above_published_limit": 8175,
@@ -73,23 +99,23 @@
            총신청학점            총신청과목수
            count       mean  count      mean
 학년 계열
-1  공학계열      629  14.585056    629  6.995231
-   예ㆍ체능계열    169  16.029586    169  7.757396
-   인문ㆍ사회계열   774  15.180879    774  7.037468
-   자연과학계열    288  16.399306    288  8.229167
-2  공학계열      588  13.187075    588  5.535714
-   예ㆍ체능계열    139  15.446043    139  7.172662
-   인문ㆍ사회계열   762  13.967192    762  5.762467
-   자연과학계열    288  16.149306    288  7.635417
-3  공학계열      764  12.636126    764  4.908377
-   예ㆍ체능계열    223  12.560538    223  5.547085
-   인문ㆍ사회계열  1131  13.753316   1131  5.230769
-   자연과학계열    333  15.000000    333  7.348348
-4  공학계열      822   8.723844    822  3.200730
-   예ㆍ체능계열    322   8.714286    322  3.509317
-   인문ㆍ사회계열  1203   9.193682   1203  3.137988
-   자연과학계열    333  10.438438    333  4.585586
-5  공학계열       58  11.465517     58  3.362069
+1  공학계열      629  14.602544    629  7.006359
+   예ㆍ체능계열    169  16.195266    169  7.804734
+   인문ㆍ사회계열   774  15.093023    774  6.994832
+   자연과학계열    288  16.277778    288  8.163194
+2  공학계열      588  13.120748    588  5.501701
+   예ㆍ체능계열    139  15.402878    139  7.158273
+   인문ㆍ사회계열   762  13.914698    762  5.741470
+   자연과학계열    288  16.243056    288  7.677083
+3  공학계열      764  12.662304    764  4.916230
+   예ㆍ체능계열    223  12.573991    223  5.556054
+   인문ㆍ사회계열  1131  13.728559   1131  5.220159
+   자연과학계열    333  15.300300    333  7.471471
+4  공학계열      822   8.729927    822  3.208029
+   예ㆍ체능계열    322   8.760870    322  3.537267
+   인문ㆍ사회계열  1203   9.145470   1203  3.118869
+   자연과학계열    333  10.513514    333  4.585586
+5  공학계열       58  11.724138     58  3.775862
 
 기숙사 동별 배정 검증
 101동 (남): 124 / 124

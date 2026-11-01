@@ -15,9 +15,9 @@ from openpyxl.styles import Alignment, Font, PatternFill
 
 ROOT = Path(__file__).resolve().parent.parent
 SHEETS = (
-    ("요약", "summary.csv", 14),
+    ("요약", "summary.csv", None),
     ("학생", "students.csv", 8826),
-    ("수강배정", "assignments.csv", 46978),
+    ("수강배정", "assignments.csv", None),
 )
 HEADER_FILL = PatternFill("solid", fgColor="1F4E78")
 HEADER_FONT = Font(name="Arial", size=10, bold=True, color="FFFFFF")
@@ -49,7 +49,7 @@ def add_sheet(workbook, input_dir, name, filename, expected_rows):
             sheet.append([typed_value(name, column, value)
                           for column, value in enumerate(row, start=1)])
             row_count += 1
-    if row_count != expected_rows:
+    if expected_rows is not None and row_count != expected_rows:
         raise ValueError(f"{filename}: {row_count}행, 예상 {expected_rows}행")
 
     sheet.sheet_view.showGridLines = False
@@ -69,7 +69,7 @@ def add_sheet(workbook, input_dir, name, filename, expected_rows):
     elif name == "학생":
         for column, width in {"A": 19, "B": 29, "E": 38}.items():
             sheet.column_dimensions[column].width = width
-        for column in "HIJKLM":
+        for column in "HIJKLMN":
             sheet.column_dimensions[column].width = 18
         for cells in sheet.iter_rows(min_row=2, min_col=13, max_col=13):
             cells[0].number_format = "0.00"

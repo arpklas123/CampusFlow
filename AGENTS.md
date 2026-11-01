@@ -44,3 +44,7 @@ java -cp out campusflow.Verify
 - Java 앱과 `tools/extract.py`는 외부 의존성이 없다. 선택적 원천 데이터 시뮬레이터와 합성 엑셀 생성기는 `requirements-simulation.txt`의 Python 패키지를 사용한다. xlsx는 `tools/peek_xlsx.py`로 확인한다.
 - 목업은 엔진의 `campusflow.Export` 결과를 표시한다. `docs/mockup.html`을 직접 수정하지 않고 `tools/mockup_template.html`과 생성 도구를 사용한다.
 - 결함 1~9는 해소 기록이 있다. 보행로 형상·용량, 계단 용량 해석, 생활관 동 대응, 통학생 배분은 별도의 결정 대기 사항이며 임의로 확정하지 않는다. 엘리베이터는 2차 범위다.
+
+## 합성 수강 자격 보정
+
+가상 세부전공은 원천 재적 자료의 실측값이 아니다. 개설 전공별 완료 인원 비중과 학번 CRC32로 배분하며 가정과 근거를 원천 보고서에 남긴다. 학군후보생 자격은 유학생 여부로 대체하지 않는다. 원천 또는 생성 규칙 변경 시 `python tools/test_simulation_eligibility.py`를 실행하고 합성 엑셀·앱 CSV·회귀 기준·현재 수치 문서를 함께 갱신한다.

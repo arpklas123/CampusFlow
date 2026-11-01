@@ -5,7 +5,7 @@ tools/extract.py remain dependency-free. Run from the repository root with the
 default data/simulation_inputs and data/simulation_source paths.
 """
 from __future__ import annotations
-import argparse, json, re
+import argparse, json, re, zlib
 from collections import Counter, defaultdict
 from pathlib import Path
 import numpy as np
@@ -24,6 +24,12 @@ SOFT_MIN={1:15,2:15,3:15,4:0,5:0}
 GRADE_POINTS={'F':0.0,'D0':1.0,'D+':1.5,'C0':2.0,'C+':2.5,
               'B0':3.0,'B+':3.5,'A0':4.0,'A+':4.5}
 POINT_ORDER=np.array(list(GRADE_POINTS.values()))
+TRACK_GROUPS = (
+ ('건축학부', ('건축학부',),
+  {'건축학전공': ('건축학전공',), '건축공학전공': ('건축공학전공',)}),
+ ('식품공학・영양학부', ('식품공학・영양학부', '식품과학부'),
+  {'식품공학전공': ('식품공학',), '식품영양학전공': ('식품영양학',)}),
+)
 def txt(x): return '' if pd.isna(x) else str(x).strip()
 def n(x):
  try: return int(float(x))
@@ -37,6 +43,49 @@ def match(dept, offering):
  if a in b or b in a: return True
  stem=norm(re.split('학부|학과',dept)[0])
  return len(stem)>=3 and stem in b
+
+def course_track(course):
+ """개설 학부의 괄호 안 전공으로만 해석한다. 계열명으로 확대하지 않는다."""
+ if '_track' in course: return course['_track']
+ department=norm(course['dept'])
+ for family,_aliases,tracks in TRACK_GROUPS:
+  if norm(family) not in department: continue
+  detail=re.findall(r'\(([^()]*)\)',course['dept'])
+  for track,labels in tracks.items():
+   if any(norm(label)==norm(part) for label in labels for part in detail): return track
+ return ''
+
+def assign_major_tracks(students,cs,seed):
+ """완료 인원 합의 비중으로 가상 세부전공을 배분한다. 실제 전공 인원이 아니다."""
+ students['세부전공']=''
+ result={}
+ for family,aliases,tracks in TRACK_GROUPS:
+  ids=list(students.index[students['소속학과'].isin(aliases)])
+  if not ids: continue
+  weights={track:sum(c['target'] for c in cs if course_track(c)==track) for track in tracks}
+  total=sum(weights.values())
+  if total<=0: raise ValueError('세부전공 배분 근거 인원이 없습니다: '+family)
+  ids.sort(key=lambda sid:(zlib.crc32((str(seed)+':'+students.at[sid,'학생ID']).encode('utf-8')),
+                           students.at[sid,'학생ID']))
+  counts={track:len(ids)*weight//total for track,weight in weights.items()}
+  remaining=len(ids)-sum(counts.values())
+  order=sorted(tracks,key=lambda track:(-(len(ids)*weights[track]%total),track))
+  for track in order[:remaining]: counts[track]+=1
+  start=0
+  for track,count in counts.items():
+   students.loc[ids[start:start+count],'세부전공']=track
+   start+=count
+  result[family]={'basis':'개설 전공별 완료 인원 합의 비중을 사용한 가상 배분이며 실제 전공 인원 아님',
+                  'source_completed_seats':weights,'synthetic_student_counts':counts}
+ return result
+
+def track_note_aliases(track):
+ return {
+  '건축학전공': {'건축학전공'},
+  '건축공학전공': {'건축공학전공','건축공학'},
+  '식품공학전공': {'식품공학전공','식품공학','공학전공'},
+  '식품영양학전공': {'식품영양학전공','식품영양학','영양학전공'},
+ }.get(track,set())
 def slots(value):
  s=txt(value); out=set()
  # Recorded/online periods are asynchronous for conflict checks. Keep any
@@ -160,26 +209,29 @@ def courses(schedule,enrol):
    'room':txt(r['강의실']),'prof':txt(r['담당교수명']),'dept':txt(r['단과대학(학과)']),
    'note':txt(r['비고']),'grade':int(grade.group()) if grade else 0,
    'target':cap,'remain':cap,'published_limit':n(r['제한인원_현황']),'slots':slots(r['시간'])})
+ for course in out: course['_track']=course_track(course)
  return out,int(pd.to_numeric(b['완료'],errors='coerce').fillna(0).sum()),excluded
 def eligible(s,c,relation):
  note=c['note']; own=match(s['소속학과'],c['dept'])
+ track=course_track(c)
+ if track and s.get('세부전공','')!=track: return False
  restricted_targets=(
   ('AI소프트웨어전용','AI소프트웨어학과'),('피트니스전용','피트니스재활학과'),
   ('기계공학전용','기계공학과'),('기계공학 전용','기계공학과'),
-  ('전자공학 전용','전자공학과'),('건축공학전용','건축학부'),
-  ('건축공학 전용','건축학부'),('건축학전공전용','건축학부'),
-  ('영양학 전공 전용','식품공학・영양학부'),('영어학과 1학년 전용','외국어학부 영어학전공'))
+  ('전자공학 전용','전자공학과'),('영어학과 1학년 전용','외국어학부 영어학전공'))
  for phrase,required in restricted_targets:
   if phrase in note and s['소속학과']!=required: return False
  if '영어트랙' in c['dept']+note and not s['유학생여부']: return False
- if ('외국인 전용' in note or '일반학생 수강불가' in note) and not s['유학생여부']: return False
+ if '외국인 전용' in note and not s['유학생여부']: return False
+ if '일반학생 수강불가' in note:
+  if '학군후보생' not in c['dept'] or not s.get('학군후보생여부',False): return False
  if '계약학과' in c['dept']+note and s['학과특성']!='계약학과': return False
  if '계약학과 전용' in note and s['학과특성']!='계약학과': return False
  if '군복무자 전용' in note or '토픽 3급' in note: return False
  if '학번 끝자리 홀수' in note and int(s['학생ID'][-1])%2!=1: return False
  if '학번 끝자리 짝수' in note and int(s['학생ID'][-1])%2!=0: return False
  if '보건계열전용' in note and not any(x in s['소속학과'] for x in ('간호','물리치료','치위생','응급구조')): return False
- if '공학전공전용' in note and '공학' not in s['계열']: return False
+ if '공학전공전용' in note and not track and '공학' not in s['계열']: return False
  if '신학대 전용' in note and '신학' not in s['소속학과']: return False
  if '다전공 전용' in note and s['다전공구분']=='단일': return False
  if c['name']=='영성생활지도': return False
@@ -196,6 +248,7 @@ def eligible(s,c,relation):
  for phrase in ('일본어전공','중국어전공'):
   if phrase in note and '3,4학년수강불가' in note and phrase in s['소속학과'] and s['학년'] in (3,4): return False
  for m in re.finditer(r'([가-힣A-Za-z0-9・·ㆍ]+(?:학과|학부|전공))\s*전용',note):
+  if track and norm(m.group(1)) in {norm(alias) for alias in track_note_aliases(track)}: continue
   if not match(s['소속학과'],m.group(1)): return False
  if '3학년 이상' in note and s['학년']<3: return False
  if '2학년 이상' in note and s['학년']<2: return False
@@ -220,6 +273,7 @@ def run(input_dir,output_dir,seed):
  s['평점평균'],grade_meta=historical_gpa(s,input_dir,rng)
  dorms(s,rng)
  cs,source_total,excluded=courses(input_dir.parent/'26-2_최종_시간표_수정본.xlsx',input_dir.parent/'26-2_수강인원현황.xlsx')
+ track_meta=assign_major_tracks(s,cs,seed)
  categories=defaultdict(list)
  for i,c in enumerate(cs): categories[c['cat']].append(i)
  huss=[i for i,c in enumerate(cs) if 'HUSS-' in c['dept']]
@@ -357,7 +411,7 @@ def run(input_dir,output_dir,seed):
  s['총신청학점']=credits;s['총신청과목수']=[len(items) for items in allocated]
  s['수강목표학점']=wishes
  output_dir.mkdir(parents=True,exist_ok=True)
- student_cols=['학생ID','소속학과','학과상태','학년','평점평균','성별','유학생여부','다전공구분','다전공학과명','거주구분','수강목표학점','총신청학점','총신청과목수']
+ student_cols=['학생ID','소속학과','세부전공','학과상태','학년','평점평균','성별','유학생여부','다전공구분','다전공학과명','거주구분','수강목표학점','총신청학점','총신청과목수']
  s[student_cols].to_csv(output_dir/'students_master.csv',index=False,encoding='utf-8-sig')
  pd.DataFrame(rows).to_csv(output_dir/'timetables_detail.csv',index=False,encoding='utf-8-sig')
  excluded[['교과목코드','분반','교과목명','완료','제한인원']].to_csv(
@@ -402,6 +456,10 @@ def run(input_dir,output_dir,seed):
   'gpa_4_or_above_taking_21_credits':int(((s['평점평균']>=4)&(s['총신청학점']==21)).sum()),
   'synthetic_gpa_mean':round(float(s['평점평균'].mean()),3),
   'historical_grade_calibration':grade_meta,
+  'synthetic_major_tracks':track_meta,
+  'military_qualification_policy':'학군후보생 자격 자료 없음: 해당 제한 강좌는 미배정',
+  'military_restricted_assigned_seats':sum(c['target']-c['remain'] for c in cs
+                                         if '학군후보생' in c['dept'] and '일반학생 수강불가' in c['note']),
   'maximum_courses_per_student':int(s['총신청과목수'].max()),
   'students_without_courses':int((s['총신청과목수']==0).sum()),
   'fullstack_selected':len(selected),'fullstack_course_counts':dict(full_counts),

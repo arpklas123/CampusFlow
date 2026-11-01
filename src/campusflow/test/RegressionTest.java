@@ -37,7 +37,8 @@ public class RegressionTest implements TestSuite {
     private static final int STAIR_LINKS = 37;
     private static final int WALK_LINKS = 46;
     private static final int STUDENTS = 8826;
-    private static final int IN_CLASS_TUESDAY_1030 = 4378;
+    // 2026-11-01: 학군후보생 자격 제한과 건축·식품 세부전공 배정을 보정했다.
+    private static final int IN_CLASS_TUESDAY_1030 = 4395;
     // 최종본의 가장 이른 대면 수업은 09:30이다. 최장 등교 시간 19분을 앞당긴다.
     private static final int DAY_START = 9 * 60 + 11;   // 09:11
     private static final int DAY_END = 22 * 60 + 20;    // 22:20
