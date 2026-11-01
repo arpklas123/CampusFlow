@@ -48,6 +48,7 @@ public class StatsPanel extends JPanel implements Scrollable {
     private final DashboardCard scenarioCard;
     private String lastDetails = "";
 
+
     public StatsPanel(Campus campus, CongestionAnalyzer analyzer, int totalStudents) {
         this.campus = campus;
         this.analyzer = analyzer;
