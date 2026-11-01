@@ -1,0 +1,129 @@
+선문대학교 2026-2 가상 배정 검증
+{
+  "seed": 2026,
+  "students": 8826,
+  "source_completed_seats": 51953,
+  "schedule_sections": 1527,
+  "excluded_sections_not_in_final_schedule": 0,
+  "excluded_completed_seats": 0,
+  "section_target_seats": 51953,
+  "schedule_credit_capacity": 123524,
+  "planned_target_credits_total": 135671,
+  "simulated_credits_total": 111709,
+  "simulated_registrations": 46968,
+  "completion_fill_percent": 90.4,
+  "all_enrolment_file_fill_percent": 90.4,
+  "dorm_counts": {
+    "101동": 124,
+    "103동": 792,
+    "106동": 158,
+    "108동": 190,
+    "102동": 138,
+    "104동": 656,
+    "105동": 236,
+    "107동": 166
+  },
+  "commuters": 6366,
+  "below_15_credits_by_grade_1_to_3": {
+    "1": 588,
+    "2": 667,
+    "3": 1025
+  },
+  "planned_12_to_14_credit_students_by_grade": {
+    "1": 0,
+    "2": 95,
+    "3": 148
+  },
+  "planned_target_average_by_grade": {
+    "1": 17.87,
+    "2": 17.6,
+    "3": 17.55,
+    "4": 10.27,
+    "5": 10.74
+  },
+  "gpa_4_or_above_students": 1328,
+  "gpa_4_or_above_taking_21_credits": 108,
+  "synthetic_gpa_mean": 3.272,
+  "historical_grade_calibration": {
+    "general_grade_records": 16921,
+    "major_reference_grade_records": 21413,
+    "student_major_grade_source_counts": {
+      "(2025, '2학기')": 7588,
+      "global_fallback": 332,
+      "(2026, '1학기')": 139,
+      "(2025, '1학기')": 767
+    },
+    "method": "과거 교양·전공 등급분포에서 학생별 상관된 과목 성적을 가상 추출해 학점가중 누적평점 근사"
+  },
+  "synthetic_major_tracks": {
+    "건축학부": {
+      "basis": "개설 전공별 완료 인원 합의 비중을 사용한 가상 배분이며 실제 전공 인원 아님",
+      "source_completed_seats": {
+        "건축학전공": 723,
+        "건축공학전공": 420
+      },
+      "synthetic_student_counts": {
+        "건축학전공": 209,
+        "건축공학전공": 122
+      }
+    },
+    "식품공학・영양학부": {
+      "basis": "개설 전공별 완료 인원 합의 비중을 사용한 가상 배분이며 실제 전공 인원 아님",
+      "source_completed_seats": {
+        "식품공학전공": 468,
+        "식품영양학전공": 109
+      },
+      "synthetic_student_counts": {
+        "식품공학전공": 144,
+        "식품영양학전공": 34
+      }
+    }
+  },
+  "military_qualification_policy": "학군후보생 자격 자료 없음: 해당 제한 강좌는 미배정",
+  "military_restricted_assigned_seats": 0,
+  "maximum_courses_per_student": 10,
+  "students_without_courses": 46,
+  "fullstack_selected": 0,
+  "fullstack_course_counts": {},
+  "huss_target_seats": 154,
+  "huss_assigned_seats": 154,
+  "english_track_target_seats": 3233,
+  "english_track_assigned_seats": 2583,
+  "english_track_noninternational_assignments": 0,
+  "sections_with_completed_above_published_limit": 299,
+  "seats_above_published_limit": 8175,
+  "fullstack_status": "현재 최종 시간표에 풀스택 6개 분반이 없음"
+}
+
+학년별·계열별 평균 신청 학점 및 과목 수
+           총신청학점            총신청과목수
+           count       mean  count      mean
+학년 계열
+1  공학계열      629  14.602544    629  7.006359
+   예ㆍ체능계열    169  16.195266    169  7.804734
+   인문ㆍ사회계열   774  15.093023    774  6.994832
+   자연과학계열    288  16.277778    288  8.163194
+2  공학계열      588  13.120748    588  5.501701
+   예ㆍ체능계열    139  15.402878    139  7.158273
+   인문ㆍ사회계열   762  13.914698    762  5.741470
+   자연과학계열    288  16.243056    288  7.677083
+3  공학계열      764  12.662304    764  4.916230
+   예ㆍ체능계열    223  12.573991    223  5.556054
+   인문ㆍ사회계열  1131  13.728559   1131  5.220159
+   자연과학계열    333  15.300300    333  7.471471
+4  공학계열      822   8.729927    822  3.208029
+   예ㆍ체능계열    322   8.760870    322  3.537267
+   인문ㆍ사회계열  1203   9.145470   1203  3.118869
+   자연과학계열    333  10.513514    333  4.585586
+5  공학계열       58  11.724138     58  3.775862
+
+기숙사 동별 배정 검증
+101동 (남): 124 / 124
+103동 (남): 792 / 792
+106동 (남): 158 / 158
+108동 (남): 190 / 190
+102동 (여): 138 / 138
+104동 (여): 656 / 656
+105동 (여): 236 / 236
+107동 (여): 166 / 166
+통학/자취: 6366

@@ -6,7 +6,7 @@ xlsx 원본 → 시뮬레이터용 CSV 추출.
 
   입력  data/26-2_최종_시간표_수정본.xlsx      실 강의: 시간, 강의실, 제한인원
         data/26-2_수강인원현황.xlsx            강좌별 실 수강인원 (제한인원 폴백용)
-        data/synthetic_student_timetables.xlsx 합성 학생 8,096명 / 수강배정 49,142건
+        data/synthetic_student_timetables.xlsx 합성 학생 8,826명 / 수강배정 46,968건
         data/periods.csv                       교시 → 시각 매핑 (수기 관리)
 
   출력  data/generated/buildings.csv           건물
@@ -110,7 +110,7 @@ NON_ROOM_MARKERS = ("원격", "강의실없음", "미정")
 # '상담지도(교수-학생상담)'는 지도교수 상담 배정이라 학생 이동이 발생하지 않는데,
 # 제한인원이 '없음'이라 실 수강인원(상담 명부)으로 폴백되어 층 정원을 오염시켰다.
 # 본관 7·8·9층과 스포 3층은 이 과목만 배정되어 정원 1,658명분이 근거 없이 잡혀 있었다.
-NON_LECTURE_SUBJECTS = ("상담지도",)
+NON_LECTURE_SUBJECTS = ("상담지도", "영성생활지도")
 
 ROOM_PATTERN = re.compile(r"^(.+?)\s+([0-9A-Za-z]+)$")
 DAY_BLOCK_PATTERN = re.compile(r"^([월화수목금토일])\s*([0-9]+(?:\s*[,\-]\s*[0-9]+)*)")
@@ -192,18 +192,30 @@ def parse_class_time(text):
     """
     '월4,5 수6' → [('월', [4, 5]), ('수', [6])]
 
-    공백으로 구분된 블록 단위로 읽고, 원격 표기가 붙은 블록은 버린다.
+    요일 블록 단위로 읽고, 원격·블랜디드 표기가 붙은 교시는 버린다.
     연속되지 않은 교시는 별도 구간으로 나눈다.
     """
     blocks = []
-    for token in (text or "").split():
-        if "원격" in token:
+    value = str(text or "")
+    if value.strip().startswith(("원격수업", "온라인수업", "사이버", "OCU")):
+        return blocks
+    markers = list(re.finditer(r"(?<![가-힣A-Za-z])([월화수목금토일])\s*(?=\d)", value))
+    for index, marker in enumerate(markers):
+        day = marker.group(1)
+        end = markers[index + 1].start() if index + 1 < len(markers) else len(value)
+        part = value[marker.end():end]
+        part = re.sub(
+            r"(?:\d+\s*,\s*)*\d+\s*[-~]\s*(?:원격수업|온라인수업|블랜디드)(?:\([^)]*\))?",
+            "", part,
+        )
+        if re.search(r"(?:원격수업|온라인수업|블랜디드)", part):
             continue
-        matched = DAY_BLOCK_PATTERN.match(token)
-        if not matched:
-            continue
-        day = matched.group(1)
-        periods = [int(p) for p in re.split(r"[,\-]", matched.group(2)) if p.strip().isdigit()]
+        part = re.sub(r"\([^)]*\)", "", part)
+        periods = []
+        for first, last in re.findall(r"(\d+)\s*[-~～]\s*(\d+)", part):
+            periods.extend(range(int(first), int(last) + 1))
+        part = re.sub(r"\d+\s*[-~～]\s*\d+", "", part)
+        periods.extend(int(p) for p in re.findall(r"\d+", part))
         if periods:
             blocks.append((day, sorted(set(periods))))
     return blocks
@@ -265,6 +277,7 @@ def load_room_capacity():
         if total is not None:
             enrolled[key] = total
 
+    known_places = {row[0] for row in read_layout_csv(CAMPUS_PLACES_CSV)}
     capacity = defaultdict(int)          # (건물, 호수) -> 정원
     seen_floors = set()                  # (건물, 층) — 정원 0이어도 층은 존재한다
     courses = read_records(TIMETABLE_XLSX)
@@ -273,11 +286,15 @@ def load_room_capacity():
         if not rooms:
             stats.bump("강의실 없음/원격")
             continue
+        non_lecture = is_non_lecture(course.get("교과목명"))
         for building, _number, floor in rooms:
+            if non_lecture and building not in known_places:
+                stats.bump("지도 미등록 비강의 과목의 강의실 제외")
+                continue
             seen_floors.add((building, floor))
 
-        if is_non_lecture(course.get("교과목명")):
-            stats.bump("비강의 과목(상담지도) 정원 제외")
+        if non_lecture:
+            stats.bump("비강의 과목 정원 제외")
             continue
 
         key = (str(course["교과목번호"]).strip(), str(course["분반"]).strip())
@@ -343,7 +360,7 @@ def load_dorms(places):
     """생활관 수용 인원 → (출발지 노드, 수용 인원) 목록.
 
     동 번호와 지도상 건물의 대응이 아직 확인되지 않았다. place 열이 비어 있으면
-    8개 동에 균등 배분한다 — 총원은 맞지만 동별 인원은 대용값이다.
+    지도상의 출발 위치만 8개 생활관에 균등 배분한다.
     """
     rows = read_layout_csv(DORMS_CSV)
     total = sum(int(capacity) for _, _, capacity, _ in rows)
@@ -356,6 +373,9 @@ def load_dorms(places):
         unknown = [place for place, _ in mapped if place not in places]
         if unknown:
             raise SystemExit(f"dorms.csv 의 place 가 배치에 없다: {', '.join(unknown)}")
+        wrong_kind = [place for place, _ in mapped if places[place]["kind"] != "DORM"]
+        if wrong_kind:
+            raise SystemExit(f"dorms.csv 의 place 는 DORM 장소여야 한다: {', '.join(wrong_kind)}")
         return mapped, total, False
 
     if mapped:
@@ -369,37 +389,53 @@ def load_dorms(places):
     return even, total, True
 
 
-def assign_origins(student_ids, dorms, dorm_total, students_count):
-    """학생마다 출발 지점을 정한다. 난수를 쓰지 않는다.
+def assign_origins(student_rows, dorms, dorm_total, provisional):
+    """이미 정해진 기숙사생 2,460명을 출발 노드로 옮긴다.
 
-    학번 CRC32 에서 결정적으로 뽑는다 — 시뮬레이션 순수성과 같은 이유다.
-    파이썬 내장 hash() 는 실행마다 값이 달라져 쓸 수 없다.
-
-    기숙사생 비율은 생활관 총 수용 인원 ÷ 학생 수다 (만실 가정). 나머지는
-    통학생으로 보고 진입 지점에 균등 배분한다.
+    숫자 동과 지도 노드의 대응이 미확인일 때는 물리 위치만 균등 대용한다.
+    학생의 기숙사 여부와 동별·성별 정원은 합성 원본 그대로 검증한다.
     """
-    dorm_share = dorm_total / students_count
-    threshold = int(dorm_share * 100000)
-
-    cumulative = []
-    running = 0
-    for name, capacity in dorms:
-        running += capacity
-        cumulative.append((running, name))
+    dorm_rows = read_layout_csv(DORMS_CSV)
+    dorm_by_label = {label: (gender, int(capacity), place)
+                     for label, gender, capacity, place in dorm_rows}
+    by_label = defaultdict(list)
+    for student_id, record in student_rows:
+        residence = str(record.get("거주구분", "")).strip()
+        if residence == "통학/자취":
+            continue
+        if residence not in dorm_by_label:
+            raise SystemExit("알 수 없는 학생 거주구분: " + residence)
+        gender, _capacity, _place = dorm_by_label[residence]
+        if str(record.get("성별", "")).strip() != gender:
+            raise SystemExit("기숙사 성별 불일치: " + student_id)
+        by_label[residence].append(student_id)
+    for label, (_gender, capacity, _place) in dorm_by_label.items():
+        if len(by_label[label]) != capacity:
+            raise SystemExit(f"{label} 배정 인원 {len(by_label[label])}명, 정원 {capacity}명")
+    if sum(map(len, by_label.values())) != dorm_total:
+        raise SystemExit("기숙사 전체 배정 인원이 정원 합계와 다릅니다")
 
     origins = {}
     counts = defaultdict(int)
-    for student_id in student_ids:
+    residents = sorted((student_id for ids in by_label.values() for student_id in ids),
+                       key=lambda student_id: (zlib.crc32(student_id.encode("utf-8")), student_id))
+    if provisional:
+        # 실제 동↔지도 대응을 모르는 동안에만 위치를 균등 대용한다.
+        physical = [place for place, capacity in dorms for _ in range(capacity)]
+        if len(physical) != len(residents):
+            raise SystemExit("생활관 물리 위치 대용값의 인원수가 맞지 않습니다")
+        origins.update(zip(residents, physical))
+    else:
+        for label, ids in by_label.items():
+            place = dorm_by_label[label][2]
+            origins.update((student_id, place) for student_id in ids)
+    for student_id, record in student_rows:
+        if student_id in origins:
+            counts[origins[student_id]] += 1
+            continue
         value = zlib.crc32(student_id.encode("utf-8"))
-        if value % 100000 < threshold:
-            pick = (value // 100000) % running
-            for edge, name in cumulative:
-                if pick < edge:
-                    origins[student_id] = name
-                    break
-        else:
-            index = (value // 100000) % len(COMMUTER_ENTRANCES)
-            origins[student_id] = COMMUTER_ENTRANCES[index]
+        index = value % len(COMMUTER_ENTRANCES)
+        origins[student_id] = COMMUTER_ENTRANCES[index]
         counts[origins[student_id]] += 1
     return origins, counts
 
@@ -447,6 +483,15 @@ def build_campus(room_capacity, seen_floors, places, walks):
         entry = floors[(building, floor)]
         entry["capacity"] += seats
         entry["rooms"] += 1
+
+    # 강의가 없어진 중간 층도 이동 노드로 남겨 직결 계단이 생기지 않게 한다.
+    for building in {name for name, _level in floors}:
+        numbers = [-int(level[1:]) if level.startswith("B") else int(level)
+                   for name, level in floors if name == building]
+        for number in range(min(numbers), max(numbers) + 1):
+            if number != 0:
+                level = f"B{-number}" if number < 0 else str(number)
+                floors[(building, level)]
 
     building_names = sorted({b for b, _ in floors},
                             key=lambda b: -sum(v["capacity"] for (bb, _), v in floors.items() if bb == b))
@@ -499,7 +544,7 @@ def build_campus(room_capacity, seen_floors, places, walks):
     return building_rows, floor_rows, room_rows, link_rows
 
 
-def build_students_and_timetable(periods, dorms, dorm_total):
+def build_students_and_timetable(periods, dorms, dorm_total, provisional):
     """합성 수강배정 → 학생 / 수업 배정 / 출발지 분포."""
     stats = Stats()
     assignments = read_records(SYNTHETIC_XLSX, "수강배정")
@@ -539,23 +584,15 @@ def build_students_and_timetable(periods, dorms, dorm_total):
 
     sessions.sort(key=lambda s: (s[0], DAY_ORDER.get(s[1], 9), s[2]))
 
-    attending = set()
-    for student_id, _day, _start, _end, _node, _room, _subject in sessions:
-        attending.add(student_id)
-
     rows = []
     for record in read_records(SYNTHETIC_XLSX, "학생"):
         student_id = str(record["student_id"]).strip()
-        if student_id not in attending:
-            stats.bump("대면 수업 없는 학생 제외")
-            continue
         rows.append((student_id, record))
 
     # 출발 지점은 생활관 또는 캠퍼스 진입 지점이다. 예전에는 '주중 가장 이른
     # 수업이 열리는 층'이라는 대용값이었고, 그래서 그날 첫 수업이 그 층이면
     # 등교 이동이 아예 발생하지 않았다 (학생·요일 조합의 51.3%).
-    origins, counts = assign_origins([student_id for student_id, _ in rows],
-                                     dorms, dorm_total, len(rows))
+    origins, counts = assign_origins(rows, dorms, dorm_total, provisional)
 
     student_rows = []
     for student_id, record in rows:
@@ -613,12 +650,12 @@ def main():
     dorms, dorm_total, provisional = load_dorms(places)
     print(f"  생활관 {len(dorms)}개 동 / 총 수용 {dorm_total:,}명")
     if provisional:
-        print("  ※ 동 번호 ↔ 지도 건물 대응이 미확인이라 8개 동에 균등 배분한다.")
-        print("     총원은 맞지만 동별 인원은 대용값이다 — data/dorms.csv 의 place 참고.")
+        print("  ※ 동 번호 ↔ 지도 건물 대응이 미확인이라 출발 위치를 균등 대용한다.")
+        print("     숫자 동별 인원과 성별은 합성 원본에서 검증한다 — data/dorms.csv 참고.")
 
     print("\n합성 학생 시간표 추출 중...")
     students, timetable, origin_counts = build_students_and_timetable(
-        periods, dorms, dorm_total)
+        periods, dorms, dorm_total, provisional)
 
     print("\n산출물 작성 중...")
     write_csv("buildings.csv", ["buildingId", "name", "kind", "x", "y"], buildings)

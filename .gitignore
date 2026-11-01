@@ -21,6 +21,7 @@ __pycache__/
 
 # 엔진 산출 중간물 (docs/mockup.html에 주입됨)
 build/
+node_modules/
 
 # 출입구 비전 모델의 로컬 영상·대체 가중치·실행 결과
 vision/samples/
