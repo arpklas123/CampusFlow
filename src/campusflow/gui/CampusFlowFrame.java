@@ -34,9 +34,17 @@ import java.awt.event.ActionEvent;
 import java.awt.event.ActionListener;
 import java.awt.event.WindowAdapter;
 import java.awt.event.WindowEvent;
-import java.io.File;
+import java.awt.event.ComponentAdapter;
+import java.awt.event.ComponentEvent;
+import java.beans.PropertyChangeEvent;
+import java.beans.PropertyChangeListener;
 import java.text.SimpleDateFormat;
+import java.time.Clock;
+import java.time.ZoneId;
+import java.time.ZonedDateTime;
 import java.util.Date;
+import java.util.TimeZone;
+import java.io.File;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Set;
@@ -46,16 +54,23 @@ import java.util.Map;
 /**
  * 메인 창.
  *
- * 화면 설계는 {@code docs/mockup.html} 을 따른다. 전환축은 집계 단위 하나뿐이다 —
+ * 기존 지도와 엔진을 유지하고 대시보드 셸만 구성한다. 전환축은 집계 단위 하나뿐이다 —
  * 건물 뷰와 층 뷰로 같은 시점을 비교한다. 수업과 이동을 별도 화면으로 나누지 않는다.
  */
 public class CampusFlowFrame extends JFrame {
     /** 재생 한 번에 넘기는 캠퍼스 시간(분). */
     private static final int STEP_MINUTES = 1;
 
-    private static final int[] SPEEDS = {1, 4, 12};
+    /** 실제 안내창을 테스트에서 기록용 콜백으로 대체한다. */
+    public interface TimeNotice {
+        void show(String message);
+    }
+
+    private static final double[] SPEEDS = {1, 1.5, 2, 4, 12};
 
     private final SimulationEngine engine;
+    private final Clock campusClock;
+    private final TimeNotice timeNotice;
     private final CampusMapPanel mapPanel;
     private final FloorStackPanel floorPanel;
     private final StatsPanel statsPanel;
@@ -64,31 +79,52 @@ public class CampusFlowFrame extends JFrame {
     private final CardLayout stageLayout = new CardLayout();
     private final JPanel stage = new JPanel(stageLayout);
 
+    private final JLabel clockLabel = new JLabel();
     private final JLabel dayLabel = new JLabel();
     private final JLabel timeLabel = new JLabel();
-    private final JLabel clockLabel = new JLabel();
     private final JLabel phaseLabel = new JLabel();
     private final JLabel peakLabel = new JLabel();
+    private final JLabel startupNoticeLabel = new JLabel();
     private final JButton playButton;
     private final JButton speedButton;
     private final JButton backButton;
+    private final JButton currentTimeButton = new RoundedButton("현재 시각으로", false);
     private final Map<String, ViewButton> dayButtons = new HashMap<String, ViewButton>();
     private final Map<String, ViewButton> viewButtons = new HashMap<String, ViewButton>();
     private final Map<String, DaySeries> seriesCache = new HashMap<String, DaySeries>();
+    private final Map<Integer, ViewButton> hourButtons = new HashMap<Integer, ViewButton>();
     private final Set<String> pendingSeries = new HashSet<String>();
 
     private final Timer timer;
     private final Timer clockTimer;
-    private String currentDay = Days.MONDAY;
+    private final Timer minimumSizeTimer;
+    private String currentDay;
     private int currentMinutes;
     private String mode = "map";
-    private int speedIndex = 1;
+    private String detailOrigin = "floor";
+    private int speedIndex = 3;
     private SimulationSnapshot snapshot;
 
     public CampusFlowFrame(SimulationEngine engine, CampusLayout layout) {
+        this(engine, layout, Clock.system(ZoneId.of("Asia/Seoul")));
+    }
+
+    /** 시작 시각을 고정해 GUI의 날짜·경계 동작을 검증할 수 있다. */
+    public CampusFlowFrame(SimulationEngine engine, CampusLayout layout, Clock clock) {
+        this(engine, layout, clock, new TimeNotice() {
+            @Override
+            public void show(String message) {
+                JOptionPane.showMessageDialog(null, message, "요일 데이터 안내", JOptionPane.INFORMATION_MESSAGE);
+            }
+        });
+    }
+
+    public CampusFlowFrame(SimulationEngine engine, CampusLayout layout, Clock clock, TimeNotice timeNotice) {
         super("CampusFlow — 시간표 기반 캠퍼스 혼잡도 시뮬레이션");
         this.engine = engine;
-        this.currentMinutes = engine.getDayStartMinutes();
+        this.campusClock = clock.withZone(ZoneId.of("Asia/Seoul"));
+        this.timeNotice = timeNotice;
+        initializeTime(ZonedDateTime.now(campusClock));
 
         this.mapPanel = new CampusMapPanel(engine.getCampus(), layout,
                 engine.getCongestionAnalyzer());
@@ -98,47 +134,109 @@ public class CampusFlowFrame extends JFrame {
         this.timelinePanel = new TimelinePanel();
         this.floorScroll = new JScrollPane(floorPanel);
         this.playButton = new RoundedButton("재생", true);
-        this.speedButton = new RoundedButton(SPEEDS[speedIndex] + "×", false);
+        this.speedButton = new RoundedButton(speedText(), false);
         this.backButton = new RoundedButton("← 전체 건물", false);
 
-        this.timer = new Timer(200 / SPEEDS[speedIndex], new ActionListener() {
+        this.timer = new Timer((int) Math.round(200.0 / SPEEDS[speedIndex]), new ActionListener() {
             @Override
             public void actionPerformed(ActionEvent event) {
                 step(STEP_MINUTES);
             }
         });
+
         final SimpleDateFormat clockFormat = new SimpleDateFormat("HH:mm:ss");
-        clockLabel.setText("현재 시각 " + clockFormat.format(new Date()));
-        this.clockTimer = new Timer(1000, new ActionListener() {
+        clockFormat.setTimeZone(TimeZone.getTimeZone("Asia/Seoul"));
+        clockLabel.setText("현재 시각 " + clockFormat.format(Date.from(campusClock.instant())));
+        clockTimer = new Timer(1000, new ActionListener() {
             @Override
             public void actionPerformed(ActionEvent event) {
-                clockLabel.setText("현재 시각 " + clockFormat.format(new Date()));
+                clockLabel.setText("현재 시각 " + clockFormat.format(Date.from(campusClock.instant())));
             }
         });
-
-        setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
         addWindowListener(new WindowAdapter() {
             @Override
-            public void windowClosing(WindowEvent event) {
-                stopTimers();
-            }
+            public void windowClosing(WindowEvent event) { stopTimers(); }
         });
+        setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
         setLayout(new BorderLayout());
-        getContentPane().setBackground(Theme.GROUND);
+        getContentPane().setBackground(DashboardCard.BACKGROUND);
         buildLayout();
         wireActions();
 
         refresh();
         requestSeries(currentDay);
-        setMinimumSize(new Dimension(1180, 760));
+        setMinimumSize(new Dimension(1280, 800));
+        minimumSizeTimer = new Timer(180, new ActionListener() {
+            @Override
+            public void actionPerformed(ActionEvent event) {
+                if (!isDisplayable() || (getExtendedState() & JFrame.ICONIFIED) != 0) return;
+                Dimension minimum = getMinimumSize();
+                int width = Math.max(getWidth(), minimum.width);
+                int height = Math.max(getHeight(), minimum.height);
+                if (width != getWidth() || height != getHeight()) setSize(width, height);
+            }
+        });
+        minimumSizeTimer.setRepeats(false);
+        addComponentListener(new ComponentAdapter() {
+            @Override
+            public void componentResized(ComponentEvent event) {
+                Dimension minimum = getMinimumSize();
+                if ((getExtendedState() & JFrame.ICONIFIED) != 0
+                        || (getWidth() >= minimum.width && getHeight() >= minimum.height)) {
+                    minimumSizeTimer.stop();
+                    return;
+                }
+                // 크기 변경 이벤트마다 setSize를 호출하면 Windows의 드래그와 충돌한다.
+                // 이벤트가 멈춘 뒤 한 번만 보정한다.
+                minimumSizeTimer.restart();
+            }
+        });
+        setPreferredSize(new Dimension(1440, 960));
         pack();
         setLocationRelativeTo(null);
         clockTimer.start();
     }
 
+    // ────────────────────────────── 구성
+
+    private String speedText() {
+        double speed = SPEEDS[speedIndex];
+        return (speed == (int) speed ? Integer.toString((int) speed) : Double.toString(speed)) + "×";
+    }
+
+    private void initializeTime(ZonedDateTime now) {
+        int day = now.getDayOfWeek().getValue();
+        if (day > Days.all().size()) {
+            timeNotice.show("일요일 데이터가 없습니다.\n월요일의 현재 시각으로 대체 표시합니다.\n조회 범위 밖이면 시작 또는 종료 시각을 적용합니다.");
+        }
+        currentDay = day <= Days.all().size() ? Days.all().get(day - 1) : Days.MONDAY;
+        int requestedMinutes = now.getHour() * 60 + now.getMinute();
+        currentMinutes = Math.max(engine.getDayStartMinutes(),
+                Math.min(engine.getDayEndMinutes(), requestedMinutes));
+        String notice = day > Days.all().size() ? "일요일 데이터 없음 · 월요일로 대체했습니다. " : "";
+        if (currentMinutes != requestedMinutes) {
+            notice += "조회 가능 범위 밖이므로 "
+                    + (requestedMinutes < engine.getDayStartMinutes() ? "시작" : "종료")
+                    + " 시각으로 이동했습니다. ";
+        }
+        if (!notice.isEmpty()) notice += "적용: " + currentDay + "요일 " + Schedule.formatTime(currentMinutes);
+        startupNoticeLabel.setText(notice.trim());
+        startupNoticeLabel.setVisible(!notice.isEmpty());
+    }
+
+    private void moveToCurrentTime() {
+        setPlaying(false);
+        initializeTime(ZonedDateTime.now(campusClock));
+        String notice = startupNoticeLabel.getText();
+        setDay(currentDay);
+        startupNoticeLabel.setText(notice);
+        startupNoticeLabel.setVisible(!notice.isEmpty());
+    }
+
     private void stopTimers() {
         timer.stop();
         clockTimer.stop();
+        minimumSizeTimer.stop();
     }
 
     @Override
@@ -147,95 +245,114 @@ public class CampusFlowFrame extends JFrame {
         super.dispose();
     }
 
-    // ────────────────────────────── 구성
-
     private void buildLayout() {
         add(buildTopBar(), BorderLayout.NORTH);
-
         floorScroll.setBorder(BorderFactory.createEmptyBorder());
+        floorScroll.setHorizontalScrollBarPolicy(JScrollPane.HORIZONTAL_SCROLLBAR_NEVER);
         floorScroll.getVerticalScrollBar().setUnitIncrement(18);
         floorScroll.getViewport().setBackground(Theme.GROUND);
-
         stage.add(mapPanel, "map");
         stage.add(floorScroll, "floor");
-        stage.setBorder(BorderFactory.createEmptyBorder(10, 12, 12, 0));
-        stage.setOpaque(false);
 
-        JPanel center = new JPanel(new BorderLayout());
-        center.setOpaque(false);
-        center.add(buildTimelineBar(), BorderLayout.NORTH);
-        center.add(stage, BorderLayout.CENTER);
+        DashboardCard mapCard = new DashboardCard(new BorderLayout(0, 10));
+        JPanel tools = new JPanel(new BorderLayout(12, 0));
+        tools.setOpaque(false);
+        tools.add(buildViewSwitch(), BorderLayout.WEST);
+        JPanel trailing = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 0));
+        trailing.setOpaque(false);
+        trailing.add(DashboardCard.label("여유 <50%   ·   보통 50~80% 미만   ·   혼잡 ≥80%", 11, Theme.MUTED));
+        backButton.setVisible(false);
+        trailing.add(backButton);
+        tools.add(trailing, BorderLayout.EAST);
+        mapCard.add(tools, BorderLayout.NORTH);
+        mapCard.add(stage, BorderLayout.CENTER);
 
-        add(center, BorderLayout.CENTER);
-        add(statsPanel, BorderLayout.EAST);
+        JScrollPane analysis = new JScrollPane(statsPanel);
+        analysis.setBorder(BorderFactory.createEmptyBorder());
+        analysis.setHorizontalScrollBarPolicy(JScrollPane.HORIZONTAL_SCROLLBAR_NEVER);
+        analysis.getVerticalScrollBar().setUnitIncrement(18);
+        analysis.getViewport().setBackground(DashboardCard.BACKGROUND);
+        analysis.setPreferredSize(new Dimension(320, 0));
+        analysis.setMinimumSize(new Dimension(300, 0));
+        JPanel main = new JPanel(new BorderLayout(16, 0));
+        main.setOpaque(false);
+        main.add(mapCard, BorderLayout.CENTER);
+        main.add(analysis, BorderLayout.EAST);
+
+        JPanel body = new JPanel(new BorderLayout(0, 16));
+        body.setOpaque(false);
+        body.setBorder(BorderFactory.createEmptyBorder(18, 20, 18, 20));
+        body.add(statsPanel.getSummaryPanel(), BorderLayout.NORTH);
+        body.add(main, BorderLayout.CENTER);
+        body.add(buildTimelineBar(), BorderLayout.SOUTH);
+        add(body, BorderLayout.CENTER);
     }
 
     private JPanel buildTopBar() {
-        JPanel bar = new JPanel(new FlowLayout(FlowLayout.LEFT, 10, 8));
+        JPanel bar = new JPanel(new BorderLayout(20, 0));
         bar.setBackground(Theme.PANEL);
-        bar.setBorder(BorderFactory.createMatteBorder(0, 0, 1, 0, Theme.RULE));
-
-        JLabel brand = new JLabel("CampusFlow");
-        brand.setFont(Theme.sans(Font.BOLD, 15f));
-        brand.setForeground(Theme.INK);
-        clockLabel.setFont(Theme.mono(Font.PLAIN, 12f));
-        clockLabel.setForeground(Theme.MUTED);
-        bar.add(clockLabel);
-        bar.add(brand);
-        bar.add(Box.createHorizontalStrut(6));
-
-        bar.add(buildViewSwitch());
-        bar.add(Box.createHorizontalStrut(10));
-
-        dayLabel.setFont(Theme.sans(Font.BOLD, 15f));
-        dayLabel.setForeground(Theme.ACCENT_DEEP);
-        dayLabel.setBorder(BorderFactory.createEmptyBorder(2, 8, 2, 8));
-        dayLabel.setOpaque(true);
-        dayLabel.setBackground(Theme.ACCENT_WASH);
-        timeLabel.setFont(Theme.mono(Font.BOLD, 22f));
-        timeLabel.setForeground(Theme.INK);
-        phaseLabel.setFont(Theme.mono(Font.PLAIN, 11f));
-        phaseLabel.setForeground(Theme.MUTED);
-        bar.add(dayLabel);
-        bar.add(timeLabel);
-        bar.add(phaseLabel);
-        bar.add(Box.createHorizontalStrut(10));
-
-        bar.add(buildDaySwitch());
-        bar.add(Box.createHorizontalStrut(10));
-
-        bar.add(new RoundedButton("◀", false) {{
-            addActionListener(new ActionListener() {
-                @Override
-                public void actionPerformed(ActionEvent event) {
-                    setPlaying(false);
-                    step(-STEP_MINUTES);
-                }
-            });
-        }});
-        bar.add(playButton);
-        bar.add(new RoundedButton("▶", false) {{
-            addActionListener(new ActionListener() {
-                @Override
-                public void actionPerformed(ActionEvent event) {
-                    setPlaying(false);
-                    step(STEP_MINUTES);
-                }
-            });
-        }});
-        bar.add(speedButton);
-        bar.add(new RoundedButton("결과 저장", false) {{
-            addActionListener(new ActionListener() {
-                @Override
-                public void actionPerformed(ActionEvent event) {
-                    saveResult();
-                }
-            });
-        }});
-
-        backButton.setVisible(false);
-        bar.add(backButton);
+        bar.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createMatteBorder(0, 0, 1, 0, Theme.RULE),
+                BorderFactory.createEmptyBorder(14, 22, 14, 22)));
+        JPanel brand = new JPanel(new BorderLayout(0, 3));
+        brand.setOpaque(false);
+        brand.add(DashboardCard.label("CampusFlow", 20, Theme.ACCENT_DEEP), BorderLayout.NORTH);
+        brand.add(DashboardCard.label("캠퍼스 혼잡도 · 시간표 기반 시뮬레이션", 11, Theme.MUTED), BorderLayout.SOUTH);
+        bar.add(brand, BorderLayout.WEST);
+        JPanel actions = new JPanel(new FlowLayout(FlowLayout.RIGHT, 16, 0));
+        actions.setOpaque(false);
+        clockLabel.setFont(Theme.mono(Font.PLAIN, 13f));
+        clockLabel.setForeground(Theme.INK);
+        actions.add(clockLabel);
+        JButton save = new RoundedButton("결과 저장", true);
+        save.addActionListener(new ActionListener() {
+            @Override
+            public void actionPerformed(ActionEvent event) { saveResult(); }
+        });
+        actions.add(save);
+        bar.add(actions, BorderLayout.EAST);
         return bar;
+    }
+
+    private JPanel buildPlaybackControls() {
+        JPanel controls = new JPanel(new BorderLayout(12, 0));
+        controls.setOpaque(false);
+        controls.add(buildDaySwitch(), BorderLayout.WEST);
+        JPanel time = new JPanel(new FlowLayout(FlowLayout.CENTER, 8, 0));
+        time.setOpaque(false);
+        time.add(DashboardCard.label("시뮬레이션 시각", 11, Theme.MUTED));
+        dayLabel.setFont(Theme.sans(Font.BOLD, 14f));
+        dayLabel.setForeground(Theme.ACCENT_DEEP);
+        time.add(dayLabel);
+        timeLabel.setFont(Theme.mono(Font.BOLD, 25f));
+        timeLabel.setForeground(Theme.INK);
+        time.add(timeLabel);
+        phaseLabel.setFont(Theme.sans(Font.PLAIN, 11f));
+        phaseLabel.setForeground(Theme.MUTED);
+        time.add(phaseLabel);
+        controls.add(time, BorderLayout.CENTER);
+        JPanel buttons = new JPanel(new FlowLayout(FlowLayout.RIGHT, 6, 0));
+        buttons.setOpaque(false);
+        JButton previous = new RoundedButton("-", false);
+        previous.setToolTipText("이전 1분으로 이동");
+        previous.getAccessibleContext().setAccessibleName("이전 1분으로 이동");
+        previous.addActionListener(new ActionListener() {
+            @Override
+            public void actionPerformed(ActionEvent event) { setPlaying(false); step(-STEP_MINUTES); }
+        });
+        JButton next = new RoundedButton("+", false);
+        next.setToolTipText("다음 1분으로 이동");
+        next.getAccessibleContext().setAccessibleName("다음 1분으로 이동");
+        next.addActionListener(new ActionListener() {
+            @Override
+            public void actionPerformed(ActionEvent event) { setPlaying(false); step(STEP_MINUTES); }
+        });
+        buttons.add(previous);
+        buttons.add(playButton);
+        buttons.add(next);
+        buttons.add(speedButton);
+        controls.add(buttons, BorderLayout.EAST);
+        return controls;
     }
 
     private JPanel buildViewSwitch() {
@@ -278,20 +395,65 @@ public class CampusFlowFrame extends JFrame {
     }
 
     private JPanel buildTimelineBar() {
-        JPanel wrap = new JPanel(new BorderLayout(0, 4));
-        wrap.setBackground(Theme.PANEL);
-        wrap.setBorder(BorderFactory.createCompoundBorder(
-                BorderFactory.createMatteBorder(0, 0, 1, 0, Theme.RULE),
-                BorderFactory.createEmptyBorder(8, 12, 10, 12)));
-
-        peakLabel.setFont(Theme.mono(Font.PLAIN, 11f));
-        peakLabel.setForeground(Theme.FAINT);
-        wrap.add(peakLabel, BorderLayout.NORTH);
-        wrap.add(timelinePanel, BorderLayout.CENTER);
+        DashboardCard wrap = new DashboardCard(new BorderLayout(0, 10));
+        JPanel heading = new JPanel(new BorderLayout(0, 6));
+        heading.setOpaque(false);
+        startupNoticeLabel.setFont(Theme.sans(Font.PLAIN, 11f));
+        startupNoticeLabel.setForeground(Theme.MUTED);
+        heading.add(startupNoticeLabel, BorderLayout.NORTH);
+        heading.add(buildPlaybackControls(), BorderLayout.CENTER);
+        heading.add(buildHourSwitch(), BorderLayout.SOUTH);
+        wrap.add(heading, BorderLayout.NORTH);
+        peakLabel.setFont(Theme.sans(Font.PLAIN, 11f));
+        peakLabel.setForeground(Theme.MUTED);
+        JPanel chart = new JPanel(new BorderLayout(0, 6));
+        chart.setOpaque(false);
+        chart.add(peakLabel, BorderLayout.NORTH);
+        timelinePanel.setPreferredSize(new Dimension(0, 76));
+        chart.add(timelinePanel, BorderLayout.CENTER);
+        wrap.add(chart, BorderLayout.CENTER);
         return wrap;
     }
 
+    private JScrollPane buildHourSwitch() {
+        JPanel hours = new JPanel(new FlowLayout(FlowLayout.LEFT, 4, 2));
+        hours.setOpaque(false);
+        hours.add(currentTimeButton);
+        int firstHour = engine.getDayStartMinutes() / 60;
+        int lastHour = engine.getDayEndMinutes() / 60;
+        for (int hour = firstHour; hour <= lastHour; hour++) {
+            final int minutes = hour * 60;
+            ViewButton button = new ViewButton(hour + "시");
+            boolean available = minutes >= engine.getDayStartMinutes() && minutes <= engine.getDayEndMinutes();
+            button.setEnabled(available);
+            button.setToolTipText(available ? Schedule.formatTime(minutes) + "으로 이동"
+                    : "조회 가능 범위 " + Schedule.formatTime(engine.getDayStartMinutes()) + "~"
+                            + Schedule.formatTime(engine.getDayEndMinutes()) + " 밖의 시각입니다");
+            button.addActionListener(new ActionListener() {
+                @Override
+                public void actionPerformed(ActionEvent event) {
+                    setPlaying(false);
+                    startupNoticeLabel.setVisible(false);
+                    currentMinutes = minutes;
+                    refresh();
+                }
+            });
+            hourButtons.put(Integer.valueOf(hour), button);
+            hours.add(button);
+        }
+        JScrollPane scroll = new JScrollPane(hours, JScrollPane.VERTICAL_SCROLLBAR_NEVER,
+                JScrollPane.HORIZONTAL_SCROLLBAR_AS_NEEDED);
+        scroll.setBorder(BorderFactory.createEmptyBorder());
+        scroll.getViewport().setBackground(Theme.PANEL);
+        scroll.setPreferredSize(new Dimension(0, 48));
+        return scroll;
+    }
+
     private void wireActions() {
+        currentTimeButton.addActionListener(new ActionListener() {
+            @Override
+            public void actionPerformed(ActionEvent event) { moveToCurrentTime(); }
+        });
         playButton.addActionListener(new ActionListener() {
             @Override
             public void actionPerformed(ActionEvent event) {
@@ -302,20 +464,30 @@ public class CampusFlowFrame extends JFrame {
             @Override
             public void actionPerformed(ActionEvent event) {
                 speedIndex = (speedIndex + 1) % SPEEDS.length;
-                speedButton.setText(SPEEDS[speedIndex] + "×");
-                timer.setDelay(200 / SPEEDS[speedIndex]);
+                speedButton.setText(speedText());
+                timer.setDelay((int) Math.round(200.0 / SPEEDS[speedIndex]));
             }
         });
         backButton.addActionListener(new ActionListener() {
             @Override
             public void actionPerformed(ActionEvent event) {
                 floorPanel.setFocused(null);
-                backButton.setVisible(false);
+                setMode(detailOrigin);
+            }
+        });
+        floorPanel.addPropertyChangeListener("focusedBuilding", new PropertyChangeListener() {
+            @Override
+            public void propertyChange(PropertyChangeEvent event) {
+                if (event.getOldValue() == null && event.getNewValue() != null) {
+                    detailOrigin = mode;
+                }
+                updateBackButton();
             }
         });
         mapPanel.setBuildingListener(new CampusMapPanel.BuildingListener() {
             @Override
             public void onBuildingSelected(Building building) {
+                detailOrigin = "map";
                 floorPanel.setFocused(building);
                 setMode("floor");
             }
@@ -324,6 +496,7 @@ public class CampusFlowFrame extends JFrame {
             @Override
             public void onSeek(int minutes) {
                 setPlaying(false);
+                startupNoticeLabel.setVisible(false);
                 currentMinutes = minutes;
                 refresh();
             }
@@ -338,10 +511,16 @@ public class CampusFlowFrame extends JFrame {
         for (Map.Entry<String, ViewButton> entry : viewButtons.entrySet()) {
             entry.getValue().setActive(entry.getKey().equals(mode));
         }
+        updateBackButton();
+    }
+
+    private void updateBackButton() {
+        backButton.setText("map".equals(detailOrigin) ? "← 건물 뷰" : "← 전체 층 뷰");
         backButton.setVisible("floor".equals(mode) && floorPanel.getFocused() != null);
     }
 
     private void setDay(String day) {
+        startupNoticeLabel.setVisible(false);
         currentDay = day;
         for (Map.Entry<String, ViewButton> entry : dayButtons.entrySet()) {
             entry.getValue().setActive(entry.getKey().equals(day));
@@ -361,6 +540,7 @@ public class CampusFlowFrame extends JFrame {
     }
 
     private void step(int minutes) {
+        startupNoticeLabel.setVisible(false);
         currentMinutes += minutes;
         if (currentMinutes > engine.getDayEndMinutes()) {
             currentMinutes = engine.getDayStartMinutes();
@@ -387,7 +567,10 @@ public class CampusFlowFrame extends JFrame {
         floorPanel.setSnapshot(snapshot);
         statsPanel.update(snapshot);
         timelinePanel.setCurrentMinutes(currentMinutes);
-        backButton.setVisible("floor".equals(mode) && floorPanel.getFocused() != null);
+        for (Map.Entry<Integer, ViewButton> entry : hourButtons.entrySet()) {
+            entry.getValue().setActive(entry.getKey().intValue() * 60 == currentMinutes);
+        }
+        updateBackButton();
     }
 
     /**
@@ -435,7 +618,7 @@ public class CampusFlowFrame extends JFrame {
     private void updatePeakLabel(DaySeries series) {
         int index = series.getPeakMovingMinute() - series.getStartMinutes();
         peakLabel.setText(String.format(
-                "면적 = 캠퍼스 내 인원(수업+대기) · 선 = 이동 인원      %s요일 최대 이동 %s · %d명",
+                "면적 = 층 체류 인원(수업+수업 전후) · 선 = 이동 인원      %s요일 최대 이동 %s · %d명",
                 series.getDay(), Schedule.formatTime(series.getPeakMovingMinute()),
                 series.getMovingAt(index)));
     }
