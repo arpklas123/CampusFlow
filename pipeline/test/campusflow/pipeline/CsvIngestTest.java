@@ -34,6 +34,10 @@ public final class CsvIngestTest {
         try {
             sample(folder);
             CsvIngest.Data data = CsvIngest.validate(folder);
+            write(folder, "buildings", "buildingId,name,kind,x,y\nB1,본관,LECTURE,10,20\n"
+                    + "J1,합류점,JUNCTION,1,2\nE1,진입점,ENTRANCE,3,4\n");
+            check(CsvIngest.validate(folder).count("buildings") == 3, "실외 합류·진입 노드 허용");
+            sample(folder);
             check(data.count("timetable") == 1, "시간표 행 수");
             StringWriter sql = new StringWriter();
             CsvIngest.writeSql(data, sql, Path.of("pipeline", "csv_ingest", "schema_postgres.sql"));

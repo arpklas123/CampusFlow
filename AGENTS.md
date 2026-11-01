@@ -15,7 +15,7 @@
 ## 실외 보행로 업데이트 (2026-10-29)
 
 실제 장소 32곳 + 합류점 35곳 + 대표 진입점 11곳 = 장소 레코드 78개,
-경로 노드 118개, 간선 130개(계단 40·보도 90)다. 강의층 51개와 학생 8,096명은 유지한다.
+PR #54 통합 후 경로 노드 115개, 간선 127개(계단 37·보도 90), 강의층 48개, 학생 8,826명이다.
 `JUNCTION` / `ENTRANCE`는 정원 0인 실외 경로 노드이며 강의동·층 집계에서 제외한다.
 `campus_walks.csv`의 선택적 `via` 열은 `x:y;x:y` 꺾임점이다. 합류점은 별도 노드로 등록한다.
 지도와 목업은 실제 Link 점유를 같은 형상에 표시한다. 자유 이동 기준선은 고정 인원 색, 시나리오는 별도 병목 상태 색을 사용한다.
@@ -60,7 +60,7 @@ java -cp out campusflow.Verify
 ## 데이터와 문서
 
 - `data/generated/` CSV는 `tools/extract.py` 산출물이다. 손으로 고치지 않는다. 합성 엑셀은 `data/simulation_source/`의 원천 CSV에서 재생성할 수 있다.
-- `data/campus_places.csv`, `data/campus_walks.csv`, `data/dorms.csv`는 수기 자료다. 축척은 1px = 1.1063m이며 현재 32개 건물 노드, 69개 층, 83개 간선(계단 37·보도 46), 학생 8,826명이다.
+- `data/campus_places.csv`, `data/campus_walks.csv`, `data/dorms.csv`는 수기 자료다. 축척은 1px = 1.1063m이며 현재 장소 78곳, 경로 노드 115개, 간선 127개(계단 37·보도 90), 학생 8,826명이다.
 - Java 앱과 `tools/extract.py`는 외부 의존성이 없다. 선택적 원천 데이터 시뮬레이터와 합성 엑셀 생성기는 `requirements-simulation.txt`의 Python 패키지를 사용한다. xlsx는 `tools/peek_xlsx.py`로 확인한다.
 - 목업은 엔진의 `campusflow.Export` 결과를 표시한다. `docs/mockup.html`을 직접 수정하지 않고 `tools/mockup_template.html`과 생성 도구를 사용한다.
 - 결함 1~9는 해소 기록이 있다. 보행로 형상·용량, 계단 용량 해석, 생활관 동 대응, 통학생 배분은 별도의 결정 대기 사항이며 임의로 확정하지 않는다. 엘리베이터는 2차 범위다.
