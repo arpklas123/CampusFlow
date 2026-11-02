@@ -65,10 +65,20 @@ public class CampusLayout {
     public static class Walk {
         private final Place from;
         private final Place to;
+        private final List<Position> points;
 
         public Walk(Place from, Place to) {
+            this(from, to, Collections.<Position>emptyList());
+        }
+
+        public Walk(Place from, Place to, List<Position> bends) {
             this.from = from;
             this.to = to;
+            List<Position> path = new ArrayList<Position>();
+            path.add(new Position(from.getX(), from.getY()));
+            path.addAll(bends);
+            path.add(new Position(to.getX(), to.getY()));
+            this.points = Collections.unmodifiableList(path);
         }
 
         public Place getFrom() {
@@ -78,6 +88,17 @@ public class CampusLayout {
         public Place getTo() {
             return to;
         }
+
+        public List<Position> getPoints() { return points; }
+    }
+
+    /** 꺾임점에서는 연결하지 않는다. 합류 위치는 별도 Place로 등록한다. */
+    public static class Position {
+        private final int x;
+        private final int y;
+        public Position(int x, int y) { this.x = x; this.y = y; }
+        public int getX() { return x; }
+        public int getY() { return y; }
     }
 
     private final Map<String, Place> placesByName = new LinkedHashMap<String, Place>();
@@ -85,6 +106,9 @@ public class CampusLayout {
     private final List<Walk> walks = new ArrayList<Walk>();
 
     public void addPlace(Place place) {
+        if (placesByName.containsKey(place.getName())) {
+            throw new IllegalArgumentException("지도 지점 이름이 중복됩니다: " + place.getName());
+        }
         placesByName.put(place.getName(), place);
         if (place.isLecture() && !place.getBuildingName().isEmpty()) {
             placesByBuilding.put(place.getBuildingName(), place);
@@ -92,13 +116,24 @@ public class CampusLayout {
     }
 
     public void addWalk(String fromName, String toName) {
+        addWalk(fromName, toName, Collections.<Position>emptyList());
+    }
+
+    public void addWalk(String fromName, String toName, List<Position> bends) {
         Place from = placesByName.get(fromName);
         Place to = placesByName.get(toName);
         if (from == null || to == null) {
             throw new IllegalArgumentException("보행로가 참조하는 지점이 없습니다: "
                     + fromName + " - " + toName);
         }
-        walks.add(new Walk(from, to));
+        if (from == to) throw new IllegalArgumentException("보행로 양끝이 같습니다: " + fromName);
+        for (Walk walk : walks) {
+            if ((walk.getFrom() == from && walk.getTo() == to)
+                    || (walk.getFrom() == to && walk.getTo() == from)) {
+                throw new IllegalArgumentException("보행로가 중복됩니다: " + fromName + " - " + toName);
+            }
+        }
+        walks.add(new Walk(from, to, bends));
     }
 
     public List<Place> getPlaces() {

@@ -274,8 +274,8 @@ button{font:inherit; color:inherit; cursor:pointer}
 <header class="top">
   <div class="brand"><b>CampusFlow</b><span>시뮬레이션 인터페이스</span></div>
   <div class="views" role="group" aria-label="뷰 전환" id="views">
-    <button class="vbtn" data-m="map"   aria-pressed="true">건물 뷰 <i>현재</i></button>
-    <button class="vbtn" data-m="floor" aria-pressed="false">층 뷰 <i>제안</i></button>
+    <button class="vbtn" data-m="map"   aria-pressed="true">건물 뷰</button>
+    <button class="vbtn" data-m="floor" aria-pressed="false">층 뷰</button>
   </div>
   <div class="clock">
     <span class="day" id="cDay">월</span>
@@ -347,9 +347,7 @@ button{font:inherit; color:inherit; cursor:pointer}
     <p class="foot">
       수치는 <b>시뮬레이션 엔진이 직접 계산한 값</b>이다 (<code>campusflow.Export</code>).
       1분 단위로 하루 전체를 담고 있으며, 수업 인원과 이동 인원이 같은 시점에 함께 나타난다.<br><br>
-      건물 간 지상 이동은 거리 축척 미확보로 아직 계산되지 않는다.
-      등교 이동도 절반가량 빠져 있다 — 학생의 하루 출발 지점이 대용값이라
-      그날 첫 수업이 그 층이면 이동이 발생하지 않는다.
+      보행로 형상은 근사값이며, 폭·처리율은 시나리오 가정이다. 실제 관측 정체나 안전 판정이 아니다.
     </p>
   </aside>
 </div>
@@ -357,64 +355,33 @@ button{font:inherit; color:inherit; cursor:pointer}
 <script>
 const D = __SIM_DATA__;
 
-/* ══ 캠퍼스 배치 — 선문대 장애학생 안전보행지도에서 읽은 실제 배치.
-   좌표는 지도 이미지 픽셀 기준이며 미터 환산 축척은 미확정. ══ */
-const CAMPUS = [
-  {n:"스포츠과학관", k:"lecture", d:"스포", p:[203, 52]},
-  {n:"체육관",       k:"lecture", d:"체육", p:[148, 95]},
-  {n:"산학협력관",   k:"lecture", d:"산학", p:[202,218]},
-  {n:"공학관",       k:"lecture", d:"공학", p:[396,184]},
-  {n:"대학본관",     k:"lecture", d:"본관", p:[586,174]},
-  {n:"원화관",       k:"lecture", d:"원화", p:[752,190]},
-  {n:"자연과학관",   k:"lecture", d:"자연", p:[513,320]},
-  {n:"인문관",       k:"lecture", d:"인문", p:[656,326]},
-  {n:"보건의료관",   k:"lecture", d:"보건", p:[890,297]},
-  {n:"학군단",       k:"lecture", d:"학군", p:[856,350]},
-  {n:"운동장(서)",   k:"lecture", d:"야외", p:[390,310]},
-  {n:"오렌지식당",       k:"facility", p:[356,368]},
-  {n:"글로컬산학협력관", k:"facility", p:[448,374]},
-  {n:"야외음악당",       k:"facility", p:[415,437]},
-  {n:"중앙도서관",       k:"facility", p:[663,455]},
-  {n:"학생회관",         k:"facility", p:[772,462]},
-  {n:"천교관",           k:"facility", p:[232,655]},
-  {n:"운동장(중앙)", k:"field", p:[588,325]},
-  {n:"잔디구장",     k:"field", p:[752,322]},
-  {n:"N동",       k:"dorm", p:[222,448]},
-  {n:"S동",       k:"dorm", p:[222,474]},
-  {n:"애국관M동", k:"dorm", p:[128,558]},
-  {n:"B동",       k:"dorm", p:[238,583]},
-  {n:"A동",       k:"dorm", p:[292,618]},
-  {n:"애국관W동", k:"dorm", p:[127,625]},
-  {n:"C동",       k:"dorm", p:[117,712]},
-  {n:"D동",       k:"dorm", p:[152,745]},
-  {n:"체육관앞",   k:"stop", p:[266,110]},
-  {n:"본관앞",     k:"stop", p:[586,236]},
-  {n:"학생회관앞", k:"stop", p:[735,440]},
-  {n:"서문", k:"gate", p:[232, 22]},
-  {n:"동문", k:"gate", p:[1016,419]}
-];
+/* 엔진이 읽은 동일 배치와 보행로 형상을 사용한다. */
+const CAMPUS = D.layout.places.map(c => ({...c, k:c.k.toLowerCase()}));
 const AT = Object.fromEntries(CAMPUS.map(c => [c.n, c.p]));
 const POS = Object.fromEntries(CAMPUS.filter(c => c.d).map(c => [c.d, c.p]));
-const WALKS = [
-  ["서문","체육관앞"],["체육관앞","체육관"],["체육관앞","스포츠과학관"],
-  ["스포츠과학관","체육관"],["체육관","산학협력관"],["산학협력관","공학관"],
-  ["산학협력관","오렌지식당"],["산학협력관","운동장(서)"],
-  ["공학관","대학본관"],["공학관","자연과학관"],["공학관","운동장(서)"],
-  ["대학본관","본관앞"],["본관앞","운동장(중앙)"],["대학본관","원화관"],
-  ["대학본관","자연과학관"],["대학본관","인문관"],
-  ["자연과학관","운동장(중앙)"],["자연과학관","인문관"],["자연과학관","운동장(서)"],
-  ["운동장(중앙)","인문관"],["인문관","잔디구장"],["잔디구장","원화관"],
-  ["인문관","원화관"],["인문관","학군단"],["학군단","보건의료관"],["원화관","보건의료관"],
-  ["운동장(서)","오렌지식당"],["오렌지식당","글로컬산학협력관"],
-  ["글로컬산학협력관","야외음악당"],["야외음악당","중앙도서관"],
-  ["야외음악당","자연과학관"],["중앙도서관","인문관"],
-  ["중앙도서관","학생회관"],["학생회관","학생회관앞"],["학생회관앞","동문"],
-  ["학생회관앞","잔디구장"],
-  ["야외음악당","N동"],["N동","S동"],["S동","B동"],["B동","A동"],
-  ["애국관M동","B동"],["애국관M동","애국관W동"],["애국관W동","천교관"],
-  ["A동","천교관"],["애국관W동","C동"],["C동","D동"]
-];
+const WALKS = D.layout.walks;
 const MAP_BOX = [58, 8, 1012, 772];
+const lectureBuildings = D.buildings.map((b,bi) => ({b,bi})).filter(x => x.b.k === "LECTURE");
+const lectureFloors = D.floors.map((f,i) => ({f,i})).filter(x => x.f.lecture);
+const walkColor = n => n >= 300 ? "#1e3a8a" : n >= 150 ? "#1d4ed8" : n >= 50 ? "#3b82f6" : n > 0 ? "#93c5fd" : "var(--rule)";
+const escapeHtml = value => String(value).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+let selectedWalk = null;
+const metricAt = i => (D.frames[day].walk[minute] || {})[i] || [D.walkProfiles[i]?.[0] > 0 && D.links[i].distance > 0 ? 0 : null,0,0,0,0,0,0,D.walkProfiles[i]?.[1] > 0 ? '모델상 대기 없음' : '미정',0];
+const metricColor = (i,n) => {
+  const m=metricAt(i);
+  return m[7]==='예측 정체' ? '#dc2626' : m[7]==='병목 예상' ? '#d97706' : m[7]==='미정' ? '#9ca3af' : n>0 ? '#3b82f6' : 'var(--rule)';
+};
+const metricLines = i => {
+  const m=metricAt(i), p=D.walkProfiles[i] || [0,0,'미정'];
+  const fmt=n => n===null ? '미정' : Number(n).toFixed(2);
+  return [m[7]+' · '+p[2],
+    `폭 ${fmt(p[0]||null)}m · 구간 평균 밀도 ${fmt(m[0])}명/㎡`,
+    `수요 → ${fmt(m[1])} / ← ${fmt(m[2])}명/분`,
+    `공유 용량 ${fmt(p[1]||null)}명/분 · 진입 처리 ${fmt(m[3])}명/분`,
+    `진입 대기 → ${m[4]} / ← ${m[5]}명 · 최장 대기 ${fmt(m[6])}초`,
+    `최근 진입자의 평균 추가 지연 ${fmt(m[8])}초 (해당 구간)`];
+};
+
 
 /* 교시 경계 — 층 인원이 바뀌는 지점에서 읽는다 */
 const TOTAL_STUDENTS = 8096;
@@ -567,17 +534,19 @@ function render(){
   $("kClass").textContent = fmt(inClass);
   $("kWait").textContent = fmt(waiting);
   $("kMove").textContent = fmt(moving);
+  const queued = Object.values(D.frames[day].walk[minute] || {}).reduce((sum,m)=>sum+m[4]+m[5],0);
+  $("kMove").innerHTML += `<small>진입 대기 ${fmt(queued)}명 포함</small>`;
   const counts = {low:0, mid:0, high:0};
   let peakR = 0;
-  D.floors.forEach((f,i) => { const r = ratio(occ[i], f.cap);
+  lectureFloors.forEach(({f,i}) => { const r = ratio(occ[i], f.cap);
     counts[level(r)]++; if (r > peakR) peakR = r; });
   $("nLow").textContent = counts.low; $("nMid").textContent = counts.mid; $("nHigh").textContent = counts.high;
   $("kPeak").innerHTML = Math.round(peakR*100) + "<small>%</small>";
-  $("floorCount").textContent = D.floors.length + "개 층";
+  $("floorCount").textContent = lectureFloors.length + "개 강의층";
 
   /* 계단 통행 */
   const active = D.links.map((l,i) => ({l, i, n:linkCount[i]||0, r:ratio(linkCount[i]||0, l.cap)}))
-                        .filter(x => x.n > 0).sort((a,b) => b.r - a.r);
+                        .filter(x => x.n > 0 && x.l.t === "STAIR").sort((a,b) => b.r - a.r);
   $("stairCount").textContent = active.length ? `${active.length}개 구간` : "";
   $("stairs").innerHTML = active.length ? active.slice(0,10).map(x => `
     <div class="item item--${x.r >= .5 ? level(x.r) : "move"}">
@@ -586,7 +555,7 @@ function render(){
     </div>`).join("") : `<p class="empty">이동 중인 구간 없음</p>`;
 
   /* 혼잡 상위 층 */
-  const tops = D.floors.map((f,i) => ({f, n:occ[i], r:ratio(occ[i], f.cap)}))
+  const tops = lectureFloors.map(({f,i}) => ({f, n:occ[i], r:ratio(occ[i], f.cap)}))
                        .filter(x => x.n > 0).sort((a,b) => b.r - a.r).slice(0,8);
   $("topFloors").innerHTML = tops.length ? tops.map(x => `
     <div class="item item--${level(x.r)}">
@@ -604,9 +573,11 @@ function renderMap(occ, linkCount){
   const flows = flowsAt(minute);
   $("canvasHead").innerHTML =
     `<span class="canvas__title">캠퍼스 지도 · 건물 단위</span>
-     <span class="canvas__hint">현재 구현의 표현 방식입니다. 건물을 선택하면 층 뷰로 넘어갑니다</span>`;
+     <span class="canvas__hint">길은 병목·대기 예측 · 길 클릭: 근거·상세 · 건물 클릭: 층 뷰</span>
+     <select id="walkSelect" aria-label="보행로 선택"><option value="">구간 상세 선택</option>${WALKS.map((w,i)=>`<option value="${i}" ${selectedWalk===i?'selected':''}>${escapeHtml(w.a)} ↔ ${escapeHtml(w.b)}</option>`).join('')}</select>`;
+  $("walkSelect").onchange = e => { selectedWalk=e.target.value===''?null:Number(e.target.value); render(); };
 
-  const agg = D.buildings.map((b,bi) => {
+  const agg = lectureBuildings.map(({b,bi}) => {
     const now = b.fl.reduce((a,i) => a + occ[i], 0);
     const r = ratio(now, b.cap);
     return {b, bi, now, r, lv: level(r)};
@@ -614,11 +585,43 @@ function renderMap(occ, linkCount){
   const maxCap = Math.max(...D.buildings.map(b => b.cap));
   const rad = b => 15 + Math.sqrt(b.cap / maxCap) * 19;
 
-  const walks = WALKS.map(([p,q]) => { const a = AT[p], c = AT[q];
-    return (a && c) ? `<line class="maplink" x1="${a[0]}" y1="${a[1]}" x2="${c[0]}" y2="${c[1]}"/>` : ""; }).join("");
+  const walks = WALKS.map((w,i) => {
+    const n = linkCount[w.link] || 0;
+    const points = w.points.map(p => p.join(',')).join(' ');
+    const title = escapeHtml(`${w.a} ↔ ${w.b}: 현재 ${n}명 · `+metricLines(w.link).join(" / "));
+    return `<g data-w="${i}" style="cursor:pointer"><title>${title}</title>
+      ${selectedWalk === i ? `<polyline points="${points}" fill="none" stroke="var(--mid)" stroke-width="12"/>` : ''}
+      <polyline points="${points}" fill="none" stroke="${metricColor(w.link,n)}" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>
+      <polyline points="${points}" fill="none" stroke="transparent" stroke-width="14"/></g>`;
+  }).join("");
 
+  const occupiedLabels = CAMPUS.map(c => {
+    const b = D.buildings.find(b => b.n === (c.d || c.n));
+    const r = c.k === "lecture" ? rad(b) + 5 : 16;
+    return {x:c.p[0]-r,y:c.p[1]-r,w:2*r,h:2*r};
+  });
+  occupiedLabels.push({x:806,y:520,w:226,h:244});
+  let labelCount = 0;
+  const walkLabels = WALKS.map(w => ({w,n:linkCount[w.link]||0})).sort((a,b) => b.n-a.n).map(({w,n}) => {
+    if (n < 50 || labelCount >= 5) return '';
+    const k = Math.floor((w.points.length-1)/2), a=w.points[k], b=w.points[k+1];
+    const x=(a[0]+b[0])/2, y=(a[1]+b[1])/2, width=String(n).length*7+24;
+    const box={x:x-width/2,y:y-10,w:width,h:20};
+    if (occupiedLabels.some(r => box.x<r.x+r.w && box.x+box.w>r.x && box.y<r.y+r.h && box.y+box.h>r.y)) return '';
+    occupiedLabels.push(box); labelCount++;
+    return `<g pointer-events="none"><rect x="${box.x}" y="${box.y}" width="${width}" height="20" rx="6" fill="var(--panel)"/><text x="${x}" y="${y+4}" text-anchor="middle" font-size="11" font-weight="700" fill="${metricColor(w.link,n)}">${n}명</text></g>`;
+  }).join('');
+
+  const queues = {};
+  for (const w of WALKS) {
+    const m=metricAt(w.link), l=D.links[w.link];
+    const a=D.floors[l.a].b,b=D.floors[l.b].b;
+    queues[a]=(queues[a]||0)+m[4]; queues[b]=(queues[b]||0)+m[5];
+  }
   const others = CAMPUS.filter(c => c.k !== "lecture").map(c => {
     const [x,y] = c.p;
+    if (c.k === "junction" || c.k === "entrance")
+      return `<g><circle cx="${x}" cy="${y}" r="${queues[c.n]>0?6:3}" fill="${queues[c.n]>0?'#dc2626':'var(--panel)'}" stroke="var(--accent)"><title>${escapeHtml(c.n)} · 대기 ${queues[c.n]||0}명</title></circle>${queues[c.n]>0?`<text x="${x+8}" y="${y-5}" font-size="10" fill="#dc2626">대기 ${queues[c.n]}</text>`:''}</g>`;
     if (c.k === "stop")
       return `<g class="stop"><circle cx="${x}" cy="${y}" r="8"/>
         <text class="stopico" x="${x}" y="${y+3.2}">B</text>
@@ -629,22 +632,15 @@ function renderMap(occ, linkCount){
       <text class="chiptext" x="${x}" y="${y+3.6}">${c.n}</text></g>`;
   }).join("");
 
-  /* 건물 간 이동 — 같은 건물 안 이동은 건물 위 맥동으로 표시 */
-  const inter = flows.filter(([a,b]) => a !== b);
   const intra = {}; flows.filter(([a,b]) => a === b).forEach(([a,,n]) => intra[a] = n);
-  const maxFlow = Math.max(1, ...flows.map(f => f[2]));
-  const arcs = inter.slice(0,20).map(([a,b,n],k) => {
-    const p1 = POS[D.buildings[a].n], p2 = POS[D.buildings[b].n];
-    if (!p1 || !p2) return "";
-    const dx = p2[0]-p1[0], dy = p2[1]-p1[1];
-    const mx = (p1[0]+p2[0])/2 - dy*0.13, my = (p1[1]+p2[1])/2 + dx*0.13;
-    const w = 1.2 + (n/maxFlow) * 10;
-    const hot = n/maxFlow > .55;
-    return `<path class="flowline${hot?" hot":""}" stroke-width="${w.toFixed(1)}"
-       d="M${p1[0]},${p1[1]} Q${mx.toFixed(0)},${my.toFixed(0)} ${p2[0]},${p2[1]}"/>
-      ${k < 4 ? `<text class="flowlabel" x="${(0.25*p1[0]+0.5*mx+0.25*p2[0]).toFixed(0)}"
-         y="${(0.25*p1[1]+0.5*my+0.25*p2[1]).toFixed(0)}">${n}</text>` : ""}`;
-  }).join("");
+  const selected = selectedWalk === null ? null : WALKS[selectedWalk];
+  const detail = '';
+  const detailPanel = selected ? `<div class="cmp" role="region" aria-label="보행로 상세" style="margin:8px 0">
+    <b>${escapeHtml(D.floors[D.links[selected.link].a].b)} → ${escapeHtml(D.floors[D.links[selected.link].b].b)}</b>
+    <p>구간 이동 ${linkCount[selected.link]||0}명 · ${Math.round(D.links[selected.link].distance)}m</p>
+    ${metricLines(selected.link).map(line=>`<div>${escapeHtml(line)}</div>`).join('')}
+    <small>점 대기 모델 · 합류부 면적/역류 미반영</small></div>` : '';
+
 
   const nodes = agg.map(x => {
     const [cx,cy] = POS[x.b.n]; const rr = rad(x.b);
@@ -660,7 +656,7 @@ function renderMap(occ, linkCount){
   }).join("");
 
   const legend = `<g class="maplegend" transform="translate(806,520)">
-    <rect x="0" y="0" width="226" height="196" rx="10"/>
+    <rect x="0" y="0" width="226" height="244" rx="10"/>
     <text class="lt" x="16" y="24">혼잡도</text>
     ${["low","mid","high"].map((k,i) => `
       <rect x="18" y="${32+i*20}" width="13" height="13" rx="4" fill="var(--${k})" stroke="none"/>
@@ -671,15 +667,16 @@ function renderMap(occ, linkCount){
     <text x="42" y="140">강의동 — 시간표 있음</text>
     <rect x="17" y="151" width="16" height="12" rx="6" fill="var(--panel)" stroke="var(--rule)"/>
     <text x="42" y="161">편의시설 · 생활관</text>
-    <path class="flowline" stroke-width="5" d="M18,178 L44,178"/>
-    <text x="52" y="182">이동 인원</text>
+    <text class="lt" x="16" y="182">보행로 · 시나리오 예측</text>
+    ${["빨강: 진입 대기 발생","주황: 수요/용량 > 1","파랑: 모델상 대기 없음","회색: 미정 또는 이동 0명"].map((label,i) => `<line x1="18" y1="${195+i*12}" x2="40" y2="${195+i*12}" stroke="${['#dc2626','#d97706','#3b82f6','#9ca3af'][i]}" stroke-width="5"/><text x="48" y="${199+i*12}">${label}</text>`).join('')}
+
   </g>`;
 
   const bLv = {low:0,mid:0,high:0}; agg.forEach(x => bLv[x.lv]++);
   const fLv = {low:0,mid:0,high:0};
-  D.floors.forEach((f,i) => fLv[level(ratio(occ[i], f.cap))]++);
-  const overStairs = D.links.filter((l,i) => (linkCount[i]||0) > l.cap).length;
-  const worstF = D.floors.map((f,i) => ({f, r:ratio(occ[i], f.cap), n:occ[i]}))
+  lectureFloors.forEach(({f,i}) => fLv[level(ratio(occ[i], f.cap))]++);
+  const overStairs = D.links.filter((l,i) => l.t === "STAIR" && l.cap > 0 && (linkCount[i]||0) > l.cap).length;
+  const worstF = lectureFloors.map(({f,i}) => ({f, r:ratio(occ[i], f.cap), n:occ[i]}))
                          .sort((a,b) => b.r - a.r)[0];
 
   $("view").innerHTML = `
@@ -687,35 +684,39 @@ function renderMap(occ, linkCount){
       <svg viewBox="${MAP_BOX.join(' ')}" role="img" aria-label="캠퍼스 지도">
         <rect class="mapbg" x="${MAP_BOX[0]+4}" y="${MAP_BOX[1]+4}"
               width="${MAP_BOX[2]-8}" height="${MAP_BOX[3]-8}" rx="14"/>
-        ${walks}${others}${arcs}${nodes}${legend}
+        ${walks}${walkLabels}${others}${nodes}${legend}${detail}
       </svg>
-      <span class="map-note">배치·보행로 = 선문대 안전보행지도 기준 · 거리 축척 미확정 (#8)</span>
+      <span class="map-note">${escapeHtml(D.scenario)}</span>
     </div>
+    ${detailPanel}
     <div class="compare">
       <div class="cmp">
-        <p class="cmp__t">건물 단위로 보면 — 현재 모델</p>
+        <p class="cmp__t">건물 단위 집계</p>
         <p class="cmp__v"><b>HIGH ${bLv.high}</b> · MEDIUM ${bLv.mid} · LOW ${bLv.low}
-          <small>(건물 ${D.buildings.length}개)</small><br>
+          <small>(건물 ${lectureBuildings.length}개)</small><br>
           가장 붐비는 건물 ${agg.slice().sort((a,b)=>b.r-a.r)[0].b.n}
           ${Math.round(agg.slice().sort((a,b)=>b.r-a.r)[0].r*100)}%</p>
       </div>
       <div class="cmp cmp--new">
-        <p class="cmp__t">층 단위로 내리면 — 제안</p>
+        <p class="cmp__t">층 단위 집계</p>
         <p class="cmp__v"><b>HIGH ${fLv.high}</b> · MEDIUM ${fLv.mid} · LOW ${fLv.low}
-          <small>(층 ${D.floors.length}개)</small><br>
+          <small>(층 ${lectureFloors.length}개)</small><br>
           ${worstF.n ? `${worstF.f.id} ${Math.round(worstF.r*100)}%` : "수업 없음"}
           ${overStairs ? ` · 계단 ${overStairs}개 구간 초과` : ""}</p>
       </div>
       ${(bLv.high === 0 && fLv.high > 0) ? `
       <p class="verdict">
-        지금 이 순간 <b>건물 단위로는 ${D.buildings.length}개 건물 전부 LOW</b>입니다.
+        지금 이 순간 <b>건물 단위로는 건물 HIGH 0개</b>입니다.
         같은 데이터를 층으로 내리면 <b>HIGH ${fLv.high}개 층</b>이 드러납니다.
         건물 전체 정원으로 나누는 한 국소 포화는 평균에 묻힙니다.
       </p>` : ""}
     </div>`;
 
-  $("view").onclick = e => { const g = e.target.closest("[data-b]");
-    if (g){ mode = "floor"; focusBuilding = +g.dataset.b; render(); } };
+  $("view").onclick = e => {
+    const g = e.target.closest("[data-b]"), w = e.target.closest("[data-w]");
+    if (g){ mode = "floor"; focusBuilding = +g.dataset.b; render(); }
+    else { selectedWalk = w ? +w.dataset.w : null; render(); }
+  };
 }
 
 /* ── 건물 그리드 (층 + 계단을 한 스택에) ── */
@@ -724,7 +725,7 @@ function renderGrid(occ, linkCount){
     `<span class="canvas__title">층 단위 · 전체 건물</span>
      <span class="canvas__hint">굵은 막대는 층 점유율, 가는 막대는 그 사이 계단 통행량입니다</span>`;
 
-  $("view").innerHTML = `<div class="grid">` + D.buildings.map((b,bi) => {
+  $("view").innerHTML = `<div class="grid">` + lectureBuildings.map(({b,bi}) => {
     const now = b.fl.reduce((a,i) => a + occ[i], 0);
     const rows = [];
     const ordered = [...b.fl].reverse();

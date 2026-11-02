@@ -6,6 +6,7 @@ import campusflow.model.Floor;
 import campusflow.model.Link;
 import campusflow.model.Schedule;
 import campusflow.model.Student;
+import campusflow.model.WalkScenario;
 
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -67,8 +68,13 @@ public class SimulationEngine {
 
     private final int dayStartMinutes;
     private final int dayEndMinutes;
+    private final QueuedSimulation queuedSimulation;
 
     public SimulationEngine(Campus campus, List<Student> students) {
+        this(campus, students, null);
+    }
+
+    public SimulationEngine(Campus campus, List<Student> students, WalkScenario scenario) {
         this.campus = campus;
         this.students = students;
         this.routeFinder = new RouteFinder(campus);
@@ -87,8 +93,11 @@ public class SimulationEngine {
         // 창보다 오래 걸리는 학생은 그보다 일찍 나서므로, 그 출발이 화면과 집계
         // 바깥에서 일어나 버린다. 가장 오래 걸리는 등교만큼 더 당긴다.
         int lead = Math.max(MOVE_WINDOW_MINUTES, longestCommuteMinutes());
-        this.dayStartMinutes = earliest == Integer.MAX_VALUE ? 9 * 60 : earliest - lead;
-        this.dayEndMinutes = latest == Integer.MIN_VALUE ? 18 * 60 : latest;
+        int start = earliest == Integer.MAX_VALUE ? 9 * 60 : earliest - lead;
+        int end = latest == Integer.MIN_VALUE ? 18 * 60 : latest;
+        queuedSimulation = scenario == null ? null : new QueuedSimulation(this, scenario);
+        this.dayStartMinutes = queuedSimulation == null ? start : Math.min(start, queuedSimulation.start());
+        this.dayEndMinutes = queuedSimulation == null ? end : Math.max(end, queuedSimulation.end());
     }
 
     /**
@@ -119,6 +128,7 @@ public class SimulationEngine {
      * 그 시각의 캠퍼스 상태. 부작용이 없다.
      */
     public SimulationSnapshot snapshotAt(String day, int timeMinutes) {
+        if (queuedSimulation != null) return queuedSimulation.snapshotAt(day, timeMinutes);
         Occupancy occupancy = new Occupancy();
         List<String> logs = new ArrayList<String>();
         Map<String, Integer> flows = new LinkedHashMap<String, Integer>();
@@ -191,7 +201,7 @@ public class SimulationEngine {
      * 직전 수업 종료와 "다음 수업 시작 {@value #MOVE_WINDOW_MINUTES}분 전" 중 늦은 쪽이다.
      * 공강이 길면 수업 직전에야 움직인다. 그날 첫 수업이면 이 시각이 곧 등교 시각이 된다.
      */
-    private double earliestDeparture(Schedule previous, Schedule next) {
+    double earliestDeparture(Schedule previous, Schedule next) {
         double earliest = next.getStartMinutes() - MOVE_WINDOW_MINUTES;
         if (previous != null) {
             earliest = Math.max(earliest, previous.getEndMinutes());
@@ -208,7 +218,7 @@ public class SimulationEngine {
      *
      * 그날 첫 수업이면 등교 시각 전까지는 캠퍼스에 없다.
      */
-    private boolean isAtOrigin(Schedule previous, int timeMinutes, double earliest) {
+    boolean isAtOrigin(Schedule previous, int timeMinutes, double earliest) {
         if (previous == null) {
             return timeMinutes >= earliest;
         }
@@ -230,7 +240,7 @@ public class SimulationEngine {
      * 흩어진다. 흩어지는 폭은 학번에서 결정적으로 뽑으므로 난수를 쓰지 않는다 —
      * 순수성이 깨지면 같은 시각을 두 번 계산했을 때 결과가 달라진다.
      */
-    private Transit planTransit(Student student, Floor origin, Schedule previous,
+    Transit planTransit(Student student, Floor origin, Schedule previous,
                                 Schedule next, double earliest) {
         if (origin.equals(next.getFloor())) {
             return null;

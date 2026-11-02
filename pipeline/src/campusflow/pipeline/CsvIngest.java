@@ -36,7 +36,7 @@ public final class CsvIngest {
         "student_id, name, major, grade, start_floor_id, speed_mps",
         "timetable_id, student_id, day, start_minute, end_minute, floor_id, room, subject"
     };
-    private static final String[] KINDS = {"LECTURE", "DORM", "FACILITY", "FIELD", "GATE", "STOP"};
+    private static final String[] KINDS = {"LECTURE", "DORM", "FACILITY", "FIELD", "GATE", "STOP", "JUNCTION", "ENTRANCE"};
     private static final String[] DAYS = {"월", "화", "수", "목", "금", "토", "일"};
 
     private CsvIngest() { }

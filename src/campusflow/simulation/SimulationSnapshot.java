@@ -25,11 +25,22 @@ public class SimulationSnapshot {
     private final int movingCount;
     private final int waitingCount;
     private final Map<String, Integer> buildingFlows;
+    private final Map<Link, WalkMetrics> walkMetrics;
+    private final String scenarioLabel;
 
     public SimulationSnapshot(String day, int timeMinutes, Occupancy occupancy,
                               List<Link> bottlenecks, List<String> movementLogs,
                               int inClassCount, int movingCount, int waitingCount,
                               Map<String, Integer> buildingFlows) {
+        this(day, timeMinutes, occupancy, bottlenecks, movementLogs, inClassCount,
+                movingCount, waitingCount, buildingFlows, Collections.<Link, WalkMetrics>emptyMap(), "");
+    }
+
+    public SimulationSnapshot(String day, int timeMinutes, Occupancy occupancy,
+                              List<Link> bottlenecks, List<String> movementLogs,
+                              int inClassCount, int movingCount, int waitingCount,
+                              Map<String, Integer> buildingFlows, Map<Link, WalkMetrics> walkMetrics,
+                              String scenarioLabel) {
         this.day = day;
         this.timeMinutes = timeMinutes;
         this.occupancy = occupancy;
@@ -40,7 +51,13 @@ public class SimulationSnapshot {
         this.waitingCount = waitingCount;
         this.buildingFlows = Collections.unmodifiableMap(
                 new LinkedHashMap<String, Integer>(buildingFlows));
+        this.walkMetrics = Collections.unmodifiableMap(new LinkedHashMap<Link, WalkMetrics>(walkMetrics));
+        this.scenarioLabel = scenarioLabel;
     }
+
+    public WalkMetrics getWalkMetrics(Link link) { return walkMetrics.get(link); }
+    public Map<Link, WalkMetrics> getWalkMetrics() { return walkMetrics; }
+    public String getScenarioLabel() { return scenarioLabel; }
 
     public String getDay() {
         return day;

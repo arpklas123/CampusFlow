@@ -1,6 +1,11 @@
 package campusflow;
 
 import campusflow.io.DataLoader;
+import campusflow.io.WalkScenarioLoader;
+import campusflow.model.WalkScenario;
+import campusflow.simulation.WalkMetrics;
+import java.util.HashMap;
+import java.util.Map;
 import campusflow.io.DataLoader.CampusData;
 import campusflow.model.Building;
 import campusflow.model.Days;
@@ -34,8 +39,8 @@ public class Verify {
         Campus campus = data.getCampus();
         SimulationEngine engine = new SimulationEngine(campus, data.getStudents());
         out.println("로딩 " + (System.currentTimeMillis() - started) + "ms");
-        out.println("  건물 " + campus.getBuildings().size()
-                + " / 층 " + campus.getFloors().size()
+        out.println("  장소(실외 포함) " + campus.getBuildings().size()
+                + " / 경로 노드 " + campus.getFloors().size()
                 + " / 간선 " + campus.getLinks().size()
                 + " / 학생 " + data.getStudents().size());
         out.println("  시간대 " + Schedule.formatTime(engine.getDayStartMinutes())
@@ -72,6 +77,49 @@ public class Verify {
         }
         out.println("\n틱 " + ticks + "회 계산 " + (System.currentTimeMillis() - tickStart) + "ms"
                 + " (평균 " + ((System.currentTimeMillis() - tickStart) / Math.max(1, ticks)) + "ms)");
+        verifyScenario(out, data);
+    }
+
+    private static void verifyScenario(PrintStream out, CampusData data) throws Exception {
+        WalkScenario scenario = new WalkScenarioLoader().load(new File(WalkScenarioLoader.DEFAULT_FILE), data.getCampus());
+        long started = System.currentTimeMillis();
+        SimulationEngine queued = new SimulationEngine(data.getCampus(), data.getStudents(), scenario);
+        long built = System.currentTimeMillis() - started;
+        int peak = 0, peakMinute = 0, ticks = 0;
+        String peakDay = "";
+        for (String day : Days.all()) for (int minute = queued.getDayStartMinutes(); minute <= queued.getDayEndMinutes(); minute++) {
+            SimulationSnapshot snapshot = queued.snapshotAt(day, minute);
+            int queues = snapshot.getOccupancy().getTotalQueued();
+            if (queues > peak) { peak = queues; peakDay = day; peakMinute = minute; }
+            if (snapshot.getMovingCount() != snapshot.getOccupancy().getTotalOnLinks() + queues
+                    || snapshot.getWaitingCount() + snapshot.getInClassCount() != snapshot.getOccupancy().getTotalOnFloors()
+                    || snapshot.getMovingCount() + snapshot.getWaitingCount() + snapshot.getInClassCount() > data.getStudents().size()) {
+                throw new IllegalStateException("시나리오 인원 보존 실패: " + day + " " + minute);
+            }
+            ticks++;
+        }
+        out.println("\n시나리오 전수 " + ticks + "회: 인원 보존 통과 · 사전 계산 " + built + "ms · 전체 "
+                + (System.currentTimeMillis() - started) + "ms");
+        out.println("  최대 진입 대기 " + peak + "명 · " + peakDay + " " + Schedule.formatTime(peakMinute));
+        for (Map.Entry<Link, WalkMetrics> entry : queued.snapshotAt(peakDay, peakMinute).getWalkMetrics().entrySet()) {
+            if (entry.getValue().queued >= 20) out.println("  " + entry.getKey().getName() + " · 대기 " + entry.getValue().queued
+                    + "명 · 현재 최장 " + Math.round(entry.getValue().longestWaitSeconds) + "초");
+        }
+        for (double factor : new double[] {0.5, 2.0}) {
+            Map<Link, WalkScenario.Profile> profiles = new HashMap<Link, WalkScenario.Profile>();
+            for (Link link : data.getCampus().getLinks()) {
+                WalkScenario.Profile profile = scenario.get(link);
+                if (profile != null) profiles.put(link, new WalkScenario.Profile(profile.width,
+                        profile.flowPerMeterSecond * factor, "민감도 가정"));
+            }
+            SimulationEngine variant = new SimulationEngine(data.getCampus(), data.getStudents(),
+                    new WalkScenario("민감도", scenario.getWindowMinutes(), profiles));
+            int max = 0;
+            for (int time = variant.getDayStartMinutes(); time <= variant.getDayEndMinutes(); time++) {
+                max = Math.max(max, variant.snapshotAt("화", time).getOccupancy().getTotalQueued());
+            }
+            out.println("  처리율 " + factor + "배 시나리오 · 화요일 최대 대기 " + max + "명 (현장 검증 아님)");
+        }
     }
 
     /**
