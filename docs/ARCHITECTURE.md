@@ -3,7 +3,7 @@
 시간표 데이터로 캠퍼스 인원 이동을 재현하고, 건물·경로별 혼잡도와 병목 구간을 찾아내는 Java Swing 데스크톱 시뮬레이터.
 
 > **현재 데이터 기준(2026-2 최종본):** 학생 8,826명, 수강 신청 46,968건,
-> 대면 수업 구간 52,007행, 건물 32개·층 69개·간선 83개다.
+> 대면 수업 구간 52,007행, 장소 78개·경로 노드 115개·간선 127개다.
 > 아래 단계별 전환 이력과 과거 검증 예시에는 이전 8,096명 스냅샷의 수치가
 > 남아 있을 수 있다. 현재 원본·배정 분모와 재생성 절차는
 > [`data/simulation_source/README.md`](../data/simulation_source/README.md)를 따른다.
@@ -11,6 +11,26 @@
 - 언어/런타임: Java 21 (외부 의존성 없음, JDK 표준 라이브러리만 사용)
 - 실행 진입점: `campusflow.Main`
 - 빌드: `javac` 직접 호출 (Maven/Gradle 미사용)
+
+## 보행 병목 시나리오 업데이트 (2026-10-29, #58)
+
+앱과 Export는 `data/walk_scenario.csv`의 폭·처리율·근거·시간창으로 결정론적 점 대기 모델을 사용한다.
+기본 폭 3m·단위 폭당 1명/초는 현장 미검증 가정이며 논문의 권장값이 아니다.
+밀도는 간선 내부 이동만, 진입 대기는 노드에 별도 집계하되 이동 상태에 포함한다.
+수요/용량 > 1은 병목 예상, 대기 발생은 예측 정체, 용량 자료 누락은 미정이다.
+입장 용량은 WALK 양방향 공유이며 `Link.capacity`(동시 점유, WALK=0)와 구분한다.
+늦은 도착은 후속 이동에 반영한다. 모델은 생성 후 읽기 전용이며 임의 시점·동시 조회를 유지한다.
+현재 테스트는 **15묶음**이다. 상세 기준·근거·제약은 [병목 모델](BOTTLENECK_MODEL.md)을 따른다.
+
+## 실외 보행로 업데이트 (2026-10-29)
+
+실제 장소 32곳 + 합류점 35곳 + 대표 진입점 11곳 = 장소 레코드 78개,
+PR #54 통합 후 경로 노드 115개, 간선 127개(계단 37·보도 90), 강의층 48개, 학생 8,826명이다.
+`JUNCTION` / `ENTRANCE`는 정원 0인 실외 경로 노드이며 강의동·층 집계에서 제외한다.
+`campus_walks.csv`의 선택적 `via` 열은 `x:y;x:y` 꺾임점이다. 합류점은 별도 노드로 등록한다.
+지도와 목업은 실제 Link 점유를 같은 형상에 표시한다. 자유 이동 기준선은 고정 인원 색, 시나리오는 별도 병목 상태 색을 사용한다.
+보도 용량은 계속 0(미정), 지도 위치와 출입구는 근사값이다. 세부 근거·한계는 [보행로 설계](WALK_NETWORK.md)를 따른다.
+보행망만 반영한 당시 테스트는 14묶음이었다. 기존 2026-09-09의 13묶음 결과는 당시 이력으로 보존한다.
 
 ---
 
@@ -84,7 +104,7 @@
 | | `FloorStackPanel` | 층 뷰 — 건물 그리드와 층 상세 |
 | | `StatsPanel` | 우측 요약 |
 | | `Theme` | 색과 서체. 값은 목업과 같다 |
-| `test` | `TestRunner` | 묶음 13개를 돌리는 진입점. 실패 시 종료 코드 1 |
+| `test` | `TestRunner` | 묶음 15개를 돌리는 진입점. 실패 시 종료 코드 1 |
 | | `TestSuite` / `Assertions` | 묶음 규약과 검사 수집. 첫 실패에서 멈추지 않는다 |
 
 `test`는 예외로 모든 패키지에 의존하지만 **아무것도 `test`에 의존하지 않는다** — 잎으로만 둔다.
@@ -107,7 +127,7 @@ Main
      └─ data/campus_places.csv / campus_walks.csv → CampusLayout
         └─ 지도 배치. 없으면 빈 배치로 진행한다 — 지도 화면만 못 그릴 뿐 시뮬레이션은 돈다
  └─ new SimulationEngine(campus, students)
-     └─ 시간표에서 하루 범위 계산 (현재 09:11 ~ 22:20)
+     └─ 시간표에서 하루 범위 계산 (현재 09:13 ~ 22:20)
  └─ new CampusFlowFrame(engine, layout).setVisible(true)
 ```
 
@@ -174,7 +194,7 @@ snapshotAt(day, minutes)
 
 - **노드 id는 `{건물명}-{층}F`** — `본관-3F`, `인문-B1F`, `자연-B2F`
 - **`floors.csv`의 `capacity`가 0인 층이 있다.** 현재는 생활관·교문 등 비강의 노드 21개의 정원이 0이다. 강의동에 정원 0인 층이 다시 생겨도 정상 값으로 처리한다
-- **`links.csv`는 `STAIR` 37개 + `WALK` 46개다.** 층 그래프 69개가 **하나의 연결 요소**다
+- **`links.csv`는 `STAIR` 37개 + `WALK` 90개다.** 경로 노드 115개가 **하나의 연결 요소**다
 - **`links.csv`의 `WALK` 행은 `capacity`가 0이다.** '용량 미정'이라는 뜻이며 병목 판정에서 빠진다. 정원 0인 층과 같은 취급이다 (이슈 #8)
 - **`buildings.csv`의 `x`, `y`는 안전보행지도 픽셀 좌표다.** 미터 환산은 1픽셀 = 1.1063m (§5.5)
 - `data/periods.csv`, `data/campus_places.csv`, `data/campus_walks.csv`, `data/dorms.csv`는 **수기 관리** 파일이다. 산출물이 아니다
@@ -219,7 +239,7 @@ day,time,targetType,target,count,capacity,ratio,level,bottleneck
 
 **⑥ 테스트가 없다 — 해소 (이슈 #13)**
 
-`main()` 기반 자체 러너로 방안 (b)를 채택했다. `campusflow.test`에 묶음 13개가 있고 실패 시 종료 코드 1로 끝난다. 결함 8의 경계·실패 경로·집계 공백을 보강했다. `docs/DEFECTS.md`의 후속 수정 확인 참고.
+`main()` 기반 자체 러너로 방안 (b)를 채택했다. `campusflow.test`에 묶음 14개가 있고 실패 시 종료 코드 1로 끝난다. 결함 8의 경계·실패 경로·집계 공백을 보강했다. `docs/DEFECTS.md`의 후속 수정 확인 참고.
 
 ### 남은 한계
 
@@ -231,7 +251,7 @@ day,time,targetType,target,count,capacity,ratio,level,bottleneck
 
 **③′ 보행로의 용량과 형상이 미정이다**
 
-거리는 확정됐지만 두 가지가 남았다. 통행 용량이 없어 `WALK` 46개가 전부 `capacity 0`이고 **병목 판정에서 빠진다.** 그리고 `campus_walks.csv`에 꺾임점이 없어 구간을 직선 근사하므로 **거리가 하한값**이다. 이슈 #8.
+보도 90개는 용량 미정(`capacity 0`)으로 병목 판정에서 제외한다. 합류점·꺾임점 기반 근사 형상은 2026-10-29 반영했다. 정확한 통행 가능 여부·폭·실측 형상은 남아 있다. [실외 합류망](WALK_NETWORK.md) 참고.
 
 **④ 행동 가정에 근거가 없다**
 
@@ -385,7 +405,7 @@ period,startTime,endTime
 
 연강은 하나의 구간으로 묶는다. `"화1,2,3"` → 09:30~12:20. 교시가 연속하지 않으면 별도 구간으로 나눈다.
 
-현재 대면 수업은 **09:30~22:20**에 걸친다. `SimulationEngine`은 로드된 시간표의 최소 시작·최대 종료로 하루 범위를 계산해 09:11~22:20을 잡는다 (시작은 최장 등교 시간 19분을 앞당긴다). 상수로 되돌리지 말 것.
+현재 대면 수업은 **09:30~22:20**에 걸친다. `SimulationEngine`은 로드된 시간표의 최소 시작·최대 종료로 하루 범위를 계산해 09:13~22:20을 잡는다 (시작은 최장 등교 시간 17분을 앞당긴다). 상수로 되돌리지 말 것.
 
 ### 5.7 데이터 파이프라인
 
@@ -394,9 +414,9 @@ xlsx는 런타임이 읽지 않는다. **빌드 전 변환 → CSV 커밋 → �
 ```
 data/26-2_최종_시간표_수정본.xlsx      ─┐
 data/26-2_수강인원현황.xlsx            ─┤                        ┌─ buildings.csv     32행
-data/synthetic_student_timetables.xlsx ─┼─▶ tools/extract.py ─▶  ├─ floors.csv        69행
+data/synthetic_student_timetables.xlsx ─┼─▶ tools/extract.py ─▶  ├─ floors.csv        115행
 data/periods.csv  (수기 관리)          ─┘      (표준 라이브러리)   ├─ rooms.csv        295행
-                                                                 ├─ links.csv         83행
+                                                                 ├─ links.csv         127행
                                                                  ├─ students.csv   8,826행
                                                                  └─ timetable.csv 52,007행
                                                                     → data/generated/
@@ -447,7 +467,7 @@ type,from,to,distance,capacity
 STAIR,본관-2F,본관-3F,20,80
 WALK,본관-1F,원화-1F,184,0
 ```
-`STAIR` 37개 + `WALK` 46개 = 83개다. `WALK`의 `capacity 0`은 '용량 미정'이라는 뜻이다 (§4 ③′). 층이 하나뿐인 노드(학군·야외와 비강의 노드 21개)는 계단 간선이 없다.
+`STAIR` 37개 + `WALK` 90개 = 127개다. `WALK`의 `capacity 0`은 '용량 미정'이라는 뜻이다 (§4 ③′). 층이 하나뿐인 노드(학군·야외와 비강의 노드 21개)는 계단 간선이 없다.
 
 **`data/generated/students.csv`** — 학생
 ```csv
@@ -549,7 +569,7 @@ python tools/extract.py
 
 - **거리 축척** — 1.1063 m/px로 확정됐다 (§5.5). `WALK` 46개가 들어오면서 층 그래프가 하나로 이어졌다.
 - **생활관·정류장·교문 노드** — 도입됐다. 캠퍼스 32개 장소가 전부 노드이고 학생은 여기서 등교한다.
-- **시뮬레이션 시간대 확장** — 상수를 없애고 **로드된 시간표의 최소 시작·최대 종료로 계산**한다. 현재 09:11~22:20이다.
+- **시뮬레이션 시간대 확장** — 상수를 없애고 **로드된 시간표의 최소 시작·최대 종료로 계산**한다. 현재 09:13~22:20이다.
 
 **후속 결정 대기 (미착수)**
 
@@ -605,7 +625,7 @@ python tools/build_mockup.py
 
 **시뮬레이션 순수화.** `Student.currentBuilding`과 노드의 인원 필드를 제거하고 카운트를 `Occupancy`로 분리했다. 모델이 불변이 되면서 `snapshotAt(요일, 시각)`이 순수 함수가 됐고, 되감기와 임의 시점 조회가 열렸다.
 
-**성능.** `RouteFinder`가 출발 층별 탐색 결과를 캐싱한다. 현재 층 그래프는 69개 노드이며 실제 Dijkstra는 출발 층 수만큼만 돈다. `TimeTable`은 벌크 추가 후 1회만 정렬한다. 현재 전수 로딩은 약 0.6초, 틱당 계산은 밀리초 단위다.
+**성능.** `RouteFinder`가 출발 층별 탐색 결과를 캐싱한다. 현재 경로 그래프는 115개 노드이며 실제 Dijkstra는 출발 층 수만큼만 돈다. `TimeTable`은 벌크 추가 후 1회만 정렬한다. 현재 전수 로딩은 약 0.6초, 틱당 계산은 밀리초 단위다.
 
 > 이 캐시가 지연 채움이라 **배경 스레드와 EDT가 동시에 들어오면 경쟁이 난다.** 로딩 직후 전부 채워 두고 읽기 전용으로 굳혀야 한다. `DEFECTS.md` 결함 1.
 
@@ -643,7 +663,7 @@ simulation.stepMinutes=10
 
 프로젝트 성격상 **(b)**가 현실적이다. `campusflow.Verify`가 이미 (b)에 가까운 형태이므로 여기서 확장하면 된다.
 
-**(b)로 구현 완료.** `campusflow.test`에 묶음 13개가 있다. 기존 7개에 `LoaderFailureTest` · `InvariantTest` · `ConcurrencyTest` · `BoundaryTest` · `ModelSafetyTest` · `GuiStateTest`를 추가했다. 첫 실패에서 멈추지 않고 전부 돌린 뒤 실패가 있으면 종료 코드 1로 끝난다.
+**(b)로 구현 완료.** `campusflow.test`에 묶음 14개가 있다. 기존 7개에 `LoaderFailureTest` · `InvariantTest` · `ConcurrencyTest` · `BoundaryTest` · `ModelSafetyTest` · `GuiStateTest`를 추가했다. 첫 실패에서 멈추지 않고 전부 돌린 뒤 실패가 있으면 종료 코드 1로 끝난다.
 
 **남은 공백:** `SimulationEngine`의 인원 배치 로직, `Transit.getLinkAt` 경계, `DataLoader` 실패 경로, `escape` ↔ `splitCsvLine` 왕복, `Occupancy` 단독. `docs/DEFECTS.md` 결함 8에 이유와 함께 정리돼 있다.
 

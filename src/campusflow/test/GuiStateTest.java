@@ -15,6 +15,8 @@ import campusflow.simulation.CongestionAnalyzer;
 import campusflow.simulation.SimulationEngine;
 import campusflow.simulation.SimulationSnapshot;
 import campusflow.simulation.Occupancy;
+import campusflow.simulation.WalkMetrics;
+import campusflow.model.WalkScenario;
 
 import javax.swing.SwingUtilities;
 import javax.swing.JLabel;
@@ -356,6 +358,25 @@ public class GuiStateTest implements TestSuite {
                 stats.update(new SimulationEngine(campus, Collections.emptyList()).snapshotAt("월", 600));
                 check.truth("empty stairs explain current time", labelText((JPanel) field(stats, "stairs").get(stats)).contains("현재 계단 이동 인원이 없습니다"));
                 check.truth("zero counts have no NaN", !labelText(stats.getSummaryPanel()).contains("NaN"));
+                for (int queued : new int[] {3, 4, 0}) {
+                    Occupancy occupancy = new Occupancy();
+                    occupancy.addQueuedAt(first, queued);
+                    WalkMetrics metrics = new WalkMetrics(walk,
+                            new WalkScenario.Profile(3, 1, "검사 가정"), 0,
+                            0, 0, 0, queued, 0, 0);
+                    stats.update(new SimulationSnapshot("월", 600, occupancy,
+                            Collections.<Link>emptyList(), Collections.<String>emptyList(),
+                            0, queued, 0, Collections.<String, Integer>emptyMap(),
+                            Collections.singletonMap(walk, metrics), "검사 시나리오"));
+                    JPanel rows = (JPanel) field(stats, "walkQueues").get(stats);
+                    String text = labelText(rows);
+                    check.truth("scenario survives dashboard integration", text.contains("검사 시나리오"));
+                    check.truth("queue updates independently of link occupancy", text.contains("진입 대기 " + queued + "명 포함"));
+                    check.truth("queued-only links remain visible", queued == 0
+                            ? text.contains("모델상 병목·진입 대기 없음") : text.contains(walk.getName()) && text.contains("예측 정체"));
+                }
+                stats.update(new SimulationEngine(campus, Collections.emptyList()).snapshotAt("월", 600));
+                check.truth("baseline hides scenario card", !((JPanel) field(stats, "scenarioCard").get(stats)).isVisible());
             } catch (Exception failure) { throw new RuntimeException(failure); }
         } });
     }

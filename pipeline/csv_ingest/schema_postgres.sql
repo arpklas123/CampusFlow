@@ -1,10 +1,14 @@
 CREATE TABLE IF NOT EXISTS buildings (
     building_id text PRIMARY KEY,
     name text NOT NULL UNIQUE,
-    kind text NOT NULL CHECK (kind IN ('LECTURE', 'DORM', 'FACILITY', 'FIELD', 'GATE', 'STOP')),
+    kind text NOT NULL CHECK (kind IN ('LECTURE', 'DORM', 'FACILITY', 'FIELD', 'GATE', 'STOP', 'JUNCTION', 'ENTRANCE')),
     x integer NOT NULL,
     y integer NOT NULL
 );
+
+ALTER TABLE buildings DROP CONSTRAINT IF EXISTS buildings_kind_check;
+ALTER TABLE buildings ADD CONSTRAINT buildings_kind_check
+    CHECK (kind IN ('LECTURE', 'DORM', 'FACILITY', 'FIELD', 'GATE', 'STOP', 'JUNCTION', 'ENTRANCE'));
 
 CREATE TABLE IF NOT EXISTS floors (
     floor_id text PRIMARY KEY,

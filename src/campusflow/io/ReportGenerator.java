@@ -9,6 +9,7 @@ import campusflow.model.Schedule;
 import campusflow.simulation.CongestionAnalyzer;
 import campusflow.simulation.Occupancy;
 import campusflow.simulation.SimulationSnapshot;
+import campusflow.simulation.WalkMetrics;
 
 import java.io.BufferedWriter;
 import java.io.File;
@@ -37,26 +38,30 @@ public class ReportGenerator {
         BufferedWriter writer = new BufferedWriter(
                 new OutputStreamWriter(new FileOutputStream(file), StandardCharsets.UTF_8));
         try {
-            writer.write("day,time,targetType,target,count,capacity,ratio,level,bottleneck\n");
+            writer.write("day,time,targetType,target,count,capacity,ratio,level,bottleneck,scenario,width_m,density_per_m2,demand_forward_per_min,demand_reverse_per_min,flow_capacity_per_min,queued,oldest_wait_seconds,admitted_delay_seconds,walk_status,source\n");
 
             for (Building building : campus.getBuildings()) {
                 int count = occupancy.getBuildingCount(building);
                 double ratio = analyzer.getBuildingRatio(building, occupancy);
                 writeRow(writer, snapshot.getDay(), time, "BUILDING", building.getName(),
-                        count, building.getCapacity(), ratio, analyzer.toLevel(ratio), false);
+                        count, building.getCapacity(), ratio, analyzer.toLevel(ratio), false, snapshot, null);
             }
             for (Floor floor : campus.getFloors()) {
                 int count = occupancy.getFloorCount(floor);
                 double ratio = analyzer.getFloorRatio(floor, occupancy);
                 writeRow(writer, snapshot.getDay(), time, "FLOOR", floor.getId(),
-                        count, floor.getCapacity(), ratio, analyzer.toLevel(ratio), false);
+                        count, floor.getCapacity(), ratio, analyzer.toLevel(ratio), false, snapshot, null);
             }
             for (Link link : campus.getLinks()) {
                 int count = occupancy.getLinkCount(link);
                 double ratio = analyzer.getLinkRatio(link, occupancy);
                 writeRow(writer, snapshot.getDay(), time, link.getType().name(), link.getName(),
                         count, link.getCapacity(), ratio, analyzer.toLevel(ratio),
-                        analyzer.isBottleneck(link, occupancy));
+                        analyzer.isBottleneck(link, occupancy), snapshot, snapshot.getWalkMetrics(link));
+            }
+            for (Floor floor : campus.getFloors()) {
+                if (occupancy.getQueuedAt(floor) > 0) writeRow(writer, snapshot.getDay(), time, "QUEUE", floor.getId(),
+                        occupancy.getQueuedAt(floor), 0, 0, CongestionLevel.LOW, false, snapshot, null);
             }
         } finally {
             writer.close();
@@ -66,11 +71,21 @@ public class ReportGenerator {
 
     private void writeRow(BufferedWriter writer, String day, String time, String type,
                           String target, int count, int capacity, double ratio,
-                          CongestionLevel level, boolean bottleneck) throws IOException {
+                          CongestionLevel level, boolean bottleneck, SimulationSnapshot snapshot,
+                          WalkMetrics metrics) throws IOException {
         writer.write(day + "," + time + "," + type + "," + escape(target) + ","
-                + count + "," + capacity + "," + String.format("%.3f", ratio) + ","
-                + level.getCode() + "," + bottleneck + "\n");
+                + count + "," + capacity + "," + (metrics == null ? String.format(java.util.Locale.ROOT, "%.3f", ratio) : "") + ","
+                + (metrics == null ? level.getCode() : "") + "," + (metrics == null ? bottleneck : "")
+                + "," + escape(snapshot.getScenarioLabel()));
+        if (metrics == null) writer.write(",,,,,,,,,,\n");
+        else writer.write("," + number(metrics.width > 0 ? metrics.width : Double.NaN) + "," + number(metrics.density)
+                + "," + number(metrics.forwardDemand) + "," + number(metrics.reverseDemand)
+                + "," + number(metrics.capacity > 0 ? metrics.capacity : Double.NaN) + "," + metrics.queued
+                + "," + number(metrics.longestWaitSeconds) + "," + number(metrics.admittedDelaySeconds)
+                + "," + escape(metrics.getStatus()) + "," + escape(metrics.source) + "\n");
     }
+
+    private static String number(double value) { return Double.isFinite(value) ? Double.toString(value) : ""; }
 
     /**
      * CSV 이스케이프.

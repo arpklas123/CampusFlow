@@ -29,6 +29,7 @@ public class LoaderFailureTest implements TestSuite {
         try {
             writeValid(directory);
             check.truth("정상 데이터는 로딩된다", loads(directory));
+            checkWalkLayout(check, directory);
 
             // 칸이 모자란 행 — 예전에는 조용히 버렸다
             writeValid(directory);
@@ -98,6 +99,32 @@ public class LoaderFailureTest implements TestSuite {
             }
         } finally {
             deleteRecursively(directory);
+        }
+    }
+
+    private void checkWalkLayout(Assertions check, File directory) throws IOException {
+        write(directory, "campus_places.csv", "name,kind,building,x,y\n"
+                + "가,JUNCTION,,0,0\n나,ENTRANCE,,20,20\n");
+        write(directory, "campus_walks.csv", "from,to,via\n가,나,0:20\n");
+        check.same("꺾임점 포함 지도 로딩", 3,
+                new DataLoader().loadLayout(directory).getWalks().get(0).getPoints().size());
+        String[] invalid = {"가,나,0:x", "가,나,1:2:3", "가,나,0:20;", "가,다,", "가,가,"};
+        for (String row : invalid) {
+            write(directory, "campus_walks.csv", "from,to,via\n" + row + "\n");
+            try {
+                new DataLoader().loadLayout(directory);
+                check.fail("손상된 보행로가 로딩됨: " + row);
+            } catch (IllegalArgumentException expected) {
+                check.truth("보행로 오류에 파일명과 행 포함",
+                        expected.getMessage().contains("campus_walks.csv 2행"));
+            }
+        }
+        write(directory, "campus_walks.csv", "from,to,via\n가,나,\n나,가,\n");
+        try {
+            new DataLoader().loadLayout(directory);
+            check.fail("역방향 중복 보행로가 로딩됨");
+        } catch (IllegalArgumentException expected) {
+            check.truth("중복 보행로에 행 번호 포함", expected.getMessage().contains("3행"));
         }
     }
 

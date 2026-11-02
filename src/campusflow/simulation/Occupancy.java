@@ -16,6 +16,23 @@ import java.util.Map;
 public class Occupancy {
     private final Map<Floor, Integer> floorCounts = new HashMap<Floor, Integer>();
     private final Map<Link, Integer> linkCounts = new HashMap<Link, Integer>();
+    private final Map<Floor, Integer> queueCounts = new HashMap<Floor, Integer>();
+
+    /** 진입 전 대기는 해당 노드에 위치하되 이동 중 인원의 하위 상태다. */
+    public void addQueuedAt(Floor floor, int count) {
+        queueCounts.put(floor, getQueuedAt(floor) + count);
+    }
+
+    public int getQueuedAt(Floor floor) {
+        Integer count = queueCounts.get(floor);
+        return count == null ? 0 : count;
+    }
+
+    public int getTotalQueued() {
+        int total = 0;
+        for (Integer count : queueCounts.values()) total += count;
+        return total;
+    }
 
     public void addToFloor(Floor floor, int count) {
         Integer current = floorCounts.get(floor);

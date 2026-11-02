@@ -31,8 +31,11 @@ public class Transit {
         }
         this.totalDistance = sum;
         this.departure = departure;
-        double metersPerMinute = Math.max(0.1, speedMetersPerSecond) * 60.0;
-        this.duration = sum / metersPerMinute;
+        this.duration = travelMinutes(sum, speedMetersPerSecond);
+    }
+
+    static double travelMinutes(double distance, double speedMetersPerSecond) {
+        return distance / (Math.max(0.1, speedMetersPerSecond) * 60.0);
     }
 
     public Floor getOrigin() {

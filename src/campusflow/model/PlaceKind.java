@@ -3,9 +3,8 @@ package campusflow.model;
 /**
  * 캠퍼스 지도에 놓이는 지점의 종류.
  *
- * {@link #LECTURE}만 시뮬레이션 노드({@link Building})와 연결된다.
- * 나머지는 좌표만 확보해 둔 상태이며, 생활관과 정류장을 출발 노드로 도입하면
- * 그때 그래프에 들어온다.
+ * 실외 합류점과 진입점도 정원 0의 Floor로 경로 그래프에 참여한다.
+ * JUNCTION / ENTRANCE는 실제 건물이나 수업 장소가 아니다.
  */
 public enum PlaceKind {
     LECTURE("강의동"),
@@ -13,7 +12,13 @@ public enum PlaceKind {
     DORM("생활관"),
     FIELD("운동장"),
     STOP("정류장"),
-    GATE("교문");
+    GATE("교문"),
+    JUNCTION("보행로 합류점"),
+    ENTRANCE("건물 진입점");
+
+    public boolean isWalkNode() {
+        return this == JUNCTION || this == ENTRANCE;
+    }
 
     private final String description;
 
