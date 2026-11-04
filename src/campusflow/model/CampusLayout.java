@@ -17,12 +17,19 @@ public class CampusLayout {
     /** 지도 위의 한 지점. */
     public static class Place {
         private final String name;
+        private final String displayName;
         private final PlaceKind kind;
         private final String buildingName;      // LECTURE만 값이 있다
         private final int x;
         private final int y;
 
         public Place(String name, PlaceKind kind, String buildingName, int x, int y) {
+            this(name, kind, buildingName, x, y, name);
+        }
+
+        public Place(String name, PlaceKind kind, String buildingName, int x, int y,
+                     String displayName) {
+            this.displayName = displayName == null || displayName.trim().isEmpty() ? name : displayName;
             this.name = name;
             this.kind = kind;
             this.buildingName = buildingName;
@@ -32,6 +39,11 @@ public class CampusLayout {
 
         public String getName() {
             return name;
+        }
+
+        /** 화면에만 쓰는 이름. 식별자에는 getName() 을 쓴다. */
+        public String getDisplayName() {
+            return displayName;
         }
 
         public PlaceKind getKind() {
@@ -154,6 +166,19 @@ public class CampusLayout {
     public Place findByBuilding(String nodeName) {
         Place byBuilding = placesByBuilding.get(nodeName);
         return byBuilding != null ? byBuilding : placesByName.get(nodeName);
+    }
+
+    /** 번호가 등록된 생활관만 표시명을 바꾸고 나머지 노드명은 그대로 둔다. */
+    public String displayName(String nodeName) {
+        Place place = findByBuilding(nodeName);
+        return place != null && place.getKind() == PlaceKind.DORM
+                ? place.getDisplayName() : nodeName;
+    }
+
+    public String linkDisplayName(Link link) {
+        if (link.getType() != LinkType.WALK) return link.getName();
+        return displayName(link.getFrom().getBuilding().getName()) + " ↔ "
+                + displayName(link.getTo().getBuilding().getName());
     }
 
     public boolean isEmpty() {

@@ -166,6 +166,7 @@ public class Export {
             if (!first) json.append(",");
             first = false;
             json.append("{\"n\":").append(Json.quote(place.getName()))
+                    .append(",\"label\":").append(Json.quote(place.getDisplayName()))
                     .append(",\"k\":").append(Json.quote(place.getKind().name()))
                     .append(",\"d\":").append(Json.quote(place.getBuildingName()))
                     .append(",\"p\":[").append(place.getX()).append(",")

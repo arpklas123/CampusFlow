@@ -130,7 +130,7 @@ public class CampusFlowFrame extends JFrame {
                 engine.getCongestionAnalyzer());
         this.floorPanel = new FloorStackPanel(engine.getCampus(), engine.getCongestionAnalyzer());
         this.statsPanel = new StatsPanel(engine.getCampus(), engine.getCongestionAnalyzer(),
-                engine.getStudents().size());
+                engine.getStudents().size(), layout);
         this.timelinePanel = new TimelinePanel();
         this.floorScroll = new JScrollPane(floorPanel);
         this.playButton = new RoundedButton("재생", true);
