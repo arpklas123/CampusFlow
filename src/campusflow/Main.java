@@ -3,6 +3,7 @@ package campusflow;
 import campusflow.gui.CampusFlowFrame;
 import campusflow.io.DataLoader;
 import campusflow.io.WalkScenarioLoader;
+import campusflow.io.ElevatorLoader;
 import campusflow.io.DataLoader.CampusData;
 import campusflow.simulation.SimulationEngine;
 
@@ -23,6 +24,8 @@ public class Main {
                 try {
                     long started = System.currentTimeMillis();
                     CampusData data = new DataLoader().load(dataDirectory);
+                    new ElevatorLoader().load(new File(args.length > 2 ? args[2]
+                            : ElevatorLoader.DEFAULT_FILE), data.getCampus());
                     SimulationEngine engine =
                             new SimulationEngine(data.getCampus(), data.getStudents(),
                                     new WalkScenarioLoader().load(scenarioFile, data.getCampus()));

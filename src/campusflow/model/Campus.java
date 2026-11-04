@@ -21,6 +21,32 @@ public class Campus {
     private final Map<String, Floor> floorsById = new LinkedHashMap<String, Floor>();
     private final List<Link> links = new ArrayList<Link>();
     private final Map<Floor, List<Link>> adjacency = new HashMap<Floor, List<Link>>();
+    private final Map<String, Elevator> elevators = new LinkedHashMap<String, Elevator>();
+
+    /** 전체 호기와 간선을 검증한 뒤 등록한다. 중간 상태는 남기지 않는다. */
+    public void addElevator(Elevator elevator) {
+        if (elevators.containsKey(elevator.getId())) {
+            throw new IllegalArgumentException("엘리베이터 번호가 중복됩니다: " + elevator.getId());
+        }
+        List<Floor> stops = elevator.getStops();
+        List<Link> additions = new ArrayList<Link>();
+        for (Floor floor : stops) {
+            if (floorsById.get(floor.getId()) != floor) {
+                throw new IllegalArgumentException("엘리베이터는 등록된 층 객체를 참조해야 합니다: " + floor.getId());
+            }
+        }
+        for (int i = 0; i < stops.size(); i++) {
+            for (int j = i + 1; j < stops.size(); j++) {
+                additions.add(new ElevatorLink(elevator, stops.get(i), stops.get(j)));
+            }
+        }
+        elevators.put(elevator.getId(), elevator);
+        for (Link link : additions) addLink(link);
+    }
+
+    public List<Elevator> getElevators() {
+        return Collections.unmodifiableList(new ArrayList<Elevator>(elevators.values()));
+    }
 
     public void addBuilding(Building building) {
         if (buildingsByName.containsKey(building.getName())) {
@@ -46,6 +72,10 @@ public class Campus {
     }
 
     public void addLink(Link link) {
+        if (link.getType() == LinkType.ELEVATOR && (!(link instanceof ElevatorLink)
+                || elevators.get(((ElevatorLink) link).getElevator().getId()) != ((ElevatorLink) link).getElevator())) {
+            throw new IllegalArgumentException("엘리베이터 간선은 등록된 호기의 간선이어야 합니다.");
+        }
         if (floorsById.get(link.getFrom().getId()) != link.getFrom()
                 || floorsById.get(link.getTo().getId()) != link.getTo()) {
             throw new IllegalArgumentException("간선은 등록된 층 인스턴스를 참조해야 합니다.");
@@ -95,5 +125,21 @@ public class Campus {
             }
         }
         return null;
+    }
+
+    /** 종류를 지정한 직접 연결 조회. 병렬 이동 수단을 혼동하지 않는다. */
+    public Link findLink(Floor a, Floor b, LinkType type) {
+        for (Link link : getAdjacentLinks(a)) {
+            if (link.getType() == type && link.getOther(a) == b) return link;
+        }
+        return null;
+    }
+
+    public List<Link> findLinks(Floor a, Floor b) {
+        List<Link> matches = new ArrayList<Link>();
+        for (Link link : getAdjacentLinks(a)) {
+            if (link.getOther(a) == b) matches.add(link);
+        }
+        return Collections.unmodifiableList(matches);
     }
 }

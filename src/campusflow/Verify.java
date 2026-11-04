@@ -2,6 +2,7 @@ package campusflow;
 
 import campusflow.io.DataLoader;
 import campusflow.io.WalkScenarioLoader;
+import campusflow.io.ElevatorLoader;
 import campusflow.model.WalkScenario;
 import campusflow.simulation.WalkMetrics;
 import java.util.HashMap;
@@ -37,6 +38,8 @@ public class Verify {
         long started = System.currentTimeMillis();
         CampusData data = new DataLoader().load(new File(DataLoader.DEFAULT_DIRECTORY));
         Campus campus = data.getCampus();
+        new ElevatorLoader().load(new File(args.length > 0 ? args[0]
+                : ElevatorLoader.DEFAULT_FILE), campus);
         SimulationEngine engine = new SimulationEngine(campus, data.getStudents());
         out.println("로딩 " + (System.currentTimeMillis() - started) + "ms");
         out.println("  장소(실외 포함) " + campus.getBuildings().size()
@@ -166,13 +169,16 @@ public class Verify {
         // 용량 0 은 '미정'이다 (보도 간선 — 이슈 #8). 초과 판정에서 뺀다.
         int over = 0;
         int measured = 0;
+        int elevatorLinks = 0;
         for (Link link : ordered) {
+            if (link.getType() == LinkType.ELEVATOR) { elevatorLinks++; continue; }
             if (link.getCapacity() <= 0) continue;
             measured++;
             if (peak.get(link) > link.getCapacity()) over++;
         }
         out.println("  정원 초과 간선 " + over + "/" + measured + "개"
-                + "  (용량 미정 " + (ordered.size() - measured) + "개 제외)");
+                + "  (용량 미정 " + (ordered.size() - measured - elevatorLinks) + "개 제외"
+                + (elevatorLinks == 0 ? "" : " · 엘리베이터 수요 간선 " + elevatorLinks + "개 별도") + ")");
 
         // 보도와 계단을 나눠 본다. 등교 동선이 들어오면서 보도 통행량이 계단을
         // 압도해, 한 목록으로 두면 계단 병목이 묻힌다.

@@ -301,6 +301,12 @@ public class CampusFlowFrame extends JFrame {
         bar.add(brand, BorderLayout.WEST);
         JPanel actions = new JPanel(new FlowLayout(FlowLayout.RIGHT, 16, 0));
         actions.setOpaque(false);
+        int elevatorCount = engine.getCampus().getElevators().size();
+        JLabel elevatorStatus = DashboardCard.label(elevatorCount == 0 ? "엘리베이터 미적용"
+                : "엘리베이터 " + elevatorCount + "대 · 평균 대기", 11, Theme.MUTED);
+        elevatorStatus.setToolTipText(elevatorCount == 0 ? "정차 층과 시간 설정을 확정한 호기부터 적용합니다."
+                : "호기별 정원은 참고값이며 실제 배차와 만원 미탑승은 계산하지 않습니다.");
+        actions.add(elevatorStatus);
         clockLabel.setFont(Theme.mono(Font.PLAIN, 13f));
         clockLabel.setForeground(Theme.INK);
         actions.add(clockLabel);

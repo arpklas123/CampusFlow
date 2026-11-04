@@ -42,6 +42,19 @@ public class Link {
         return capacity;
     }
 
+    /** 이동 시간(분). 종류별 계산은 이 확장 지점에서만 바꾼다. */
+    public double getTravelMinutes(double speedMetersPerSecond) {
+        return distance / (Math.max(0.1, speedMetersPerSecond) * 60.0);
+    }
+
+    /** 시간 비용에 비례하는 보행 등가 거리. 기존 계단·보도의 동률을 보존한다. */
+    public double getRoutingCost(double speedMetersPerSecond) {
+        return distance;
+    }
+
+    /** 간선 진입 전 평균 대기. 보도 처리율로 발생하는 대기와는 별개다. */
+    public double getWaitingMinutes() { return 0; }
+
     /** 반대쪽 끝. 주어진 층이 이 간선에 속하지 않으면 null. */
     public Floor getOther(Floor floor) {
         if (from.equals(floor)) return to;

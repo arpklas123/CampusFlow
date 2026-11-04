@@ -4,6 +4,7 @@ import campusflow.algorithm.RouteFinder;
 import campusflow.model.Campus;
 import campusflow.model.Floor;
 import campusflow.model.Link;
+import campusflow.model.LinkType;
 import campusflow.model.Schedule;
 import campusflow.model.Student;
 import campusflow.model.WalkScenario;
@@ -14,6 +15,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.Collections;
 
 /**
  * 시뮬레이션 엔진.
@@ -64,6 +66,8 @@ public class SimulationEngine {
     private final Campus campus;
     private final List<Student> students;
     private final RouteFinder routeFinder;
+    private final Map<Double, RouteFinder> routesBySpeed;
+    private final boolean hasElevators;
     private final CongestionAnalyzer congestionAnalyzer = new CongestionAnalyzer();
 
     private final int dayStartMinutes;
@@ -78,6 +82,20 @@ public class SimulationEngine {
         this.campus = campus;
         this.students = students;
         this.routeFinder = new RouteFinder(campus);
+        Map<Double, RouteFinder> routes = new LinkedHashMap<Double, RouteFinder>();
+        routes.put(1.3, routeFinder);
+        boolean elevatorLinks = false;
+        for (Link link : campus.getLinks()) {
+            if (link.getType() == LinkType.ELEVATOR) elevatorLinks = true;
+        }
+        hasElevators = elevatorLinks;
+        if (hasElevators) {
+            for (Student student : students) {
+                double speed = Math.max(0.1, student.getWalkingSpeed());
+                if (!routes.containsKey(speed)) routes.put(speed, new RouteFinder(campus, speed));
+            }
+        }
+        routesBySpeed = Collections.unmodifiableMap(routes);
 
         int earliest = Integer.MAX_VALUE;
         int latest = Integer.MIN_VALUE;
@@ -95,7 +113,7 @@ public class SimulationEngine {
         int lead = Math.max(MOVE_WINDOW_MINUTES, longestCommuteMinutes());
         int start = earliest == Integer.MAX_VALUE ? 9 * 60 : earliest - lead;
         int end = latest == Integer.MIN_VALUE ? 18 * 60 : latest;
-        queuedSimulation = scenario == null ? null : new QueuedSimulation(this, scenario);
+        queuedSimulation = scenario == null && !hasElevators ? null : new QueuedSimulation(this, scenario);
         this.dayStartMinutes = queuedSimulation == null ? start : Math.min(start, queuedSimulation.start());
         this.dayEndMinutes = queuedSimulation == null ? end : Math.max(end, queuedSimulation.end());
     }
@@ -117,8 +135,11 @@ public class SimulationEngine {
                 if (!seen.add(schedule.getDay())) {
                     continue;               // 그날 첫 수업만 본다 (시간표는 정렬돼 있다)
                 }
-                double distance = routeFinder.getDistance(origin, schedule.getFloor());
-                longest = Math.max(longest, distance / student.getWalkingSpeed() / 60.0);
+                double duration = 0;
+                for (Link link : getRouteFinder(student.getWalkingSpeed()).findLinks(origin, schedule.getFloor())) {
+                    duration += link.getTravelMinutes(student.getWalkingSpeed());
+                }
+                longest = Math.max(longest, duration);
             }
         }
         return (int) Math.ceil(longest);
@@ -246,7 +267,7 @@ public class SimulationEngine {
             return null;
         }
 
-        List<Link> links = routeFinder.toLinks(routeFinder.findRoute(origin, next.getFloor()));
+        List<Link> links = getRouteFinder(student.getWalkingSpeed()).findLinks(origin, next.getFloor());
         if (links.isEmpty()) {
             // 서로 닿지 않는 두 층 사이는 정상적으로 빈 경로가 된다.
             return null;
@@ -305,6 +326,14 @@ public class SimulationEngine {
 
     public RouteFinder getRouteFinder() {
         return routeFinder;
+    }
+
+    /** 생성 시 준비한 학생 속도별 캐시만 조회한다. */
+    public RouteFinder getRouteFinder(double speed) {
+        RouteFinder finder = routesBySpeed.get(Math.max(0.1, speed));
+        if (finder != null) return finder;
+        if (!hasElevators) return routeFinder;
+        throw new IllegalArgumentException("초기화하지 않은 학생 보행 속도입니다: " + speed);
     }
 
     /** 데이터에서 계산한 하루 시작 시각. 상수로 박지 않는다. */

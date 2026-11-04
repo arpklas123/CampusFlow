@@ -3,6 +3,8 @@ package campusflow.simulation;
 import campusflow.model.Floor;
 import campusflow.model.Building;
 import campusflow.model.Link;
+import campusflow.model.Elevator;
+import campusflow.model.ElevatorLink;
 
 import java.util.HashMap;
 import java.util.Map;
@@ -17,6 +19,31 @@ public class Occupancy {
     private final Map<Floor, Integer> floorCounts = new HashMap<Floor, Integer>();
     private final Map<Link, Integer> linkCounts = new HashMap<Link, Integer>();
     private final Map<Floor, Integer> queueCounts = new HashMap<Floor, Integer>();
+    private final Map<Link, Integer> queuedLinks = new HashMap<Link, Integer>();
+
+    public void addQueuedFor(Link link, Floor floor, int count) {
+        addQueuedAt(floor, count);
+        Integer old = queuedLinks.get(link);
+        queuedLinks.put(link, (old == null ? 0 : old) + count);
+    }
+
+    /** 호기 전체의 동시 이용 수요. 평균 대기 모델이므로 실제 객실 탑승 인원이 아니다. */
+    public int getElevatorDemand(Elevator elevator) {
+        return elevatorCount(linkCounts, elevator);
+    }
+
+    public int getElevatorQueued(Elevator elevator) {
+        return elevatorCount(queuedLinks, elevator);
+    }
+
+    private int elevatorCount(Map<Link, Integer> counts, Elevator elevator) {
+        int total = 0;
+        for (Map.Entry<Link, Integer> entry : counts.entrySet()) {
+            if (entry.getKey() instanceof ElevatorLink
+                    && ((ElevatorLink) entry.getKey()).getElevator() == elevator) total += entry.getValue();
+        }
+        return total;
+    }
 
     /** 진입 전 대기는 해당 노드에 위치하되 이동 중 인원의 하위 상태다. */
     public void addQueuedAt(Floor floor, int count) {

@@ -3,7 +3,6 @@ package campusflow.algorithm;
 import campusflow.model.Campus;
 import campusflow.model.Floor;
 import campusflow.model.Link;
-
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
@@ -12,159 +11,140 @@ import java.util.List;
 import java.util.Map;
 import java.util.PriorityQueue;
 
-/**
- * 거리 가중 Dijkstra 최단 경로.
- *
- * 캠퍼스 그래프는 로딩 후 변하지 않으므로 <b>생성 시점에 모든 출발 층을 미리 계산해
- * 두고 이후에는 읽기만 한다.</b> 학생 8,096명이 매 틱 경로를 물어도 실제 탐색은
- * 출발 층 수만큼만, 그것도 생성 때 한 번만 일어난다.
- *
- * <p><b>조회는 내부 상태를 바꾸지 않는다.</b> 예전에는 지연 채움이라 조회할 때마다
- * {@code HashMap} 에 쓰기가 일어났고, 재생 타이머(EDT)와 하루 추이 계산
- * ({@code SwingWorker})이 같은 엔진을 동시에 쓰면서 리사이즈 중 항목이 사라져
- * {@code resolve()} 가 {@code null} 을 돌려주는 일이 있었다 (docs/DEFECTS.md 결함 1).
- * 읽기가 쓰기를 일으키지 않으면 그 경로 자체가 없어진다.
- *
- * <p>락을 걸어 지연 채움을 유지하는 방법도 있지만, {@code CLAUDE.md} 가
- * <i>"가변 상태는 {@code Occupancy} 하나뿐"</i> 이라고 못박고 있고 이 캐시가 그 규약의
- * 유일한 예외였다. 예외를 없애는 쪽을 택했다.
- */
+/** 시간에 비례하는 비용의 Dijkstra. 선택 간선을 생성 시 계산하고 읽기 전용으로 보관한다. */
 public class RouteFinder {
     private final Campus campus;
-    private final Map<Floor, Map<Floor, Floor>> previousByOrigin;
+    private final double walkingSpeed;
+    private final Map<Floor, Map<Floor, Link>> previousByOrigin;
     private final Map<Floor, Map<Floor, Double>> distanceByOrigin;
 
     public RouteFinder(Campus campus) {
+        this(campus, 1.3);
+    }
+
+    public RouteFinder(Campus campus, double walkingSpeed) {
         this.campus = campus;
-
-        List<Floor> floors = campus.getFloors();
-        Map<Floor, Map<Floor, Floor>> previous =
-                new HashMap<Floor, Map<Floor, Floor>>(floors.size() * 2);
-        Map<Floor, Map<Floor, Double>> distances =
-                new HashMap<Floor, Map<Floor, Double>>(floors.size() * 2);
-
-        for (Floor origin : floors) {
-            Search result = search(origin);
-            previous.put(origin, Collections.unmodifiableMap(result.previous));
-            distances.put(origin, Collections.unmodifiableMap(result.distance));
+        this.walkingSpeed = Math.max(0.1, walkingSpeed);
+        Map<Floor, Map<Floor, Link>> previous = new HashMap<Floor, Map<Floor, Link>>();
+        Map<Floor, Map<Floor, Double>> distances = new HashMap<Floor, Map<Floor, Double>>();
+        for (Floor origin : campus.getFloors()) {
+            Search search = search(origin);
+            previous.put(origin, Collections.unmodifiableMap(search.previous));
+            distances.put(origin, Collections.unmodifiableMap(search.physical));
         }
-
-        this.previousByOrigin = Collections.unmodifiableMap(previous);
-        this.distanceByOrigin = Collections.unmodifiableMap(distances);
+        previousByOrigin = Collections.unmodifiableMap(previous);
+        distanceByOrigin = Collections.unmodifiableMap(distances);
     }
 
-    /**
-     * 최단 경로. 출발지를 포함하고 도착지로 끝난다.
-     *
-     * 경로가 없으면 빈 리스트를 돌려준다. 서로 닿지 않는 두 층 사이는 정상적으로
-     * 빈 경로가 된다.
-     */
+    /** 출발 층을 포함한 경로. 서로 닿지 않으면 빈 리스트. */
     public List<Floor> findRoute(Floor origin, Floor destination) {
-        if (origin == null || destination == null) {
+        if (origin == null || destination == null) return Collections.emptyList();
+        if (origin == destination) return Collections.singletonList(origin);
+        List<Link> links = findLinks(origin, destination);
+        if (links.isEmpty()) return Collections.emptyList();
+        List<Floor> floors = new ArrayList<Floor>();
+        Floor current = origin;
+        floors.add(current);
+        for (Link link : links) {
+            current = link.getOther(current);
+            floors.add(current);
+        }
+        return Collections.unmodifiableList(floors);
+    }
+
+    /** 실제 선택한 등록 간선 객체. 병렬 이동 수단을 다시 추측하지 않는다. */
+    public List<Link> findLinks(Floor origin, Floor destination) {
+        if (origin == null || destination == null || origin == destination) {
             return Collections.emptyList();
         }
-        if (origin.equals(destination)) {
-            List<Floor> single = new ArrayList<Floor>(1);
-            single.add(origin);
-            return single;
-        }
-
-        Map<Floor, Floor> previous = previousByOrigin.get(origin);
-        if (previous == null || !previous.containsKey(destination)) {
-            return Collections.emptyList();
-        }
-
-        List<Floor> route = new ArrayList<Floor>();
+        Map<Floor, Link> previous = previousByOrigin.get(origin);
+        if (previous == null || !previous.containsKey(destination)) return Collections.emptyList();
+        List<Link> result = new ArrayList<Link>();
         Floor step = destination;
-        route.add(step);
-        while (previous.containsKey(step)) {
-            step = previous.get(step);
-            route.add(step);
+        while (step != origin) {
+            Link link = previous.get(step);
+            if (link == null) return Collections.emptyList();
+            result.add(link);
+            step = link.getOther(step);
         }
-        Collections.reverse(route);
-        return route;
+        Collections.reverse(result);
+        return Collections.unmodifiableList(result);
     }
 
-    /**
-     * 경로 총거리(m). 경로가 없으면 0.
-     *
-     * 같은 층일 때도 0 이므로 <b>거리만 보고 "닿는가"를 판단하면 안 된다.</b>
-     * 그 판단은 {@link #findRoute} 로 한다.
-     */
+    /** 선택 경로의 물리 거리. 경로가 없거나 같은 층이면 0. */
     public double getDistance(Floor origin, Floor destination) {
-        if (origin == null || destination == null) return 0.0;
         Map<Floor, Double> distances = distanceByOrigin.get(origin);
-        if (distances == null) return 0.0;
+        if (distances == null) return 0;
         Double distance = distances.get(destination);
-        return distance == null || distance == Double.MAX_VALUE ? 0.0 : distance;
+        return distance == null ? 0 : distance;
     }
 
-    /** 경로상 인접 층을 잇는 간선들. */
+    public double getTravelMinutes(Floor origin, Floor destination) {
+        double duration = 0;
+        for (Link link : findLinks(origin, destination)) duration += link.getTravelMinutes(walkingSpeed);
+        return duration;
+    }
+
+    /** 기존 호출 호환용. 인접 층 사이에서도 현재 속도의 최소 시간 간선을 고른다. */
     public List<Link> toLinks(List<Floor> route) {
-        if (route.size() < 2) return Collections.emptyList();
-        List<Link> links = new ArrayList<Link>(route.size() - 1);
-        for (int i = 0; i < route.size() - 1; i++) {
-            Link link = campus.findLink(route.get(i), route.get(i + 1));
-            if (link != null) {
-                links.add(link);
+        if (route == null || route.size() < 2) return Collections.emptyList();
+        List<Link> result = new ArrayList<Link>();
+        for (int i = 0; i + 1 < route.size(); i++) {
+            Link best = null;
+            for (Link link : campus.findLinks(route.get(i), route.get(i + 1))) {
+                if (best == null || link.getRoutingCost(walkingSpeed) < best.getRoutingCost(walkingSpeed)) {
+                    best = link;
+                }
             }
+            if (best == null) return Collections.emptyList();
+            result.add(best);
         }
-        return links;
+        return Collections.unmodifiableList(result);
     }
 
-    /** 출발 층 하나에 대한 전체 탐색. 결과를 돌려주기만 하고 공유 상태를 건드리지 않는다. */
     private Search search(Floor origin) {
         Map<Floor, Double> distance = new HashMap<Floor, Double>();
-        Map<Floor, Floor> previous = new HashMap<Floor, Floor>();
+        Map<Floor, Double> physical = new HashMap<Floor, Double>();
+        Map<Floor, Link> previous = new HashMap<Floor, Link>();
         PriorityQueue<Step> queue = new PriorityQueue<Step>(11, new Comparator<Step>() {
-            @Override
-            public int compare(Step a, Step b) {
-                return Double.compare(a.distance, b.distance);
-            }
+            public int compare(Step a, Step b) { return Double.compare(a.cost, b.cost); }
         });
-
         distance.put(origin, 0.0);
-        queue.add(new Step(origin, 0.0));
-
+        physical.put(origin, 0.0);
+        queue.add(new Step(origin, 0));
         while (!queue.isEmpty()) {
-            Step current = queue.poll();
-            Double known = distance.get(current.floor);
-            if (known != null && current.distance > known) continue;
-
+            Step current = queue.remove();
+            if (current.cost > distance.get(current.floor)) continue;
             for (Link link : campus.getAdjacentLinks(current.floor)) {
                 Floor next = link.getOther(current.floor);
-                if (next == null) continue;
-                double candidate = current.distance + link.getDistance();
+                double cost = link.getRoutingCost(walkingSpeed);
+                if (!Double.isFinite(cost) || cost < 0) {
+                    throw new IllegalArgumentException("이동 비용은 유한한 0 이상 값이어야 합니다: " + link.getName());
+                }
+                double candidate = current.cost + cost;
                 Double best = distance.get(next);
                 if (best == null || candidate < best) {
                     distance.put(next, candidate);
-                    previous.put(next, current.floor);
+                    previous.put(next, link);
+                    physical.put(next, physical.get(current.floor) + link.getDistance());
                     queue.add(new Step(next, candidate));
                 }
             }
         }
-
-        return new Search(previous, distance);
+        return new Search(previous, physical);
     }
 
-    /** 탐색 결과 한 벌. */
-    private static class Search {
-        private final Map<Floor, Floor> previous;
-        private final Map<Floor, Double> distance;
-
-        private Search(Map<Floor, Floor> previous, Map<Floor, Double> distance) {
-            this.previous = previous;
-            this.distance = distance;
+    private static final class Search {
+        final Map<Floor, Link> previous;
+        final Map<Floor, Double> physical;
+        Search(Map<Floor, Link> previous, Map<Floor, Double> physical) {
+            this.previous = previous; this.physical = physical;
         }
     }
 
-    private static class Step {
-        private final Floor floor;
-        private final double distance;
-
-        private Step(Floor floor, double distance) {
-            this.floor = floor;
-            this.distance = distance;
-        }
+    private static final class Step {
+        final Floor floor;
+        final double cost;
+        Step(Floor floor, double cost) { this.floor = floor; this.cost = cost; }
     }
 }
