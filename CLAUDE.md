@@ -8,11 +8,19 @@
 병렬 간선은 선택한 Link 객체로 보존하고, 학생 속도별 시간 경로 캐시는 생성 때 완성한다.
 승강장 대기는 이동 상태의 하위 집계이며 객실 이용 수요와 중복 계상하지 않는다.
 평균 대기 모델의 정원은 참고 사양이다. 실제 배차·만원 미탑승·객실 점유율을 구현했다고 표시하지 않는다.
-현재 테스트는 16묶음이다. 상세 입력·가정·제약은 `docs/ELEVATOR_MODEL.md`를 따른다.
+현재 테스트는 17묶음이다. 상세 입력·가정·제약은 `docs/ELEVATOR_MODEL.md`를 따른다.
 
 이 파일은 Claude Code가 이 저장소에서 작업할 때 참고하는 가이드다.
 
 공통 작업 지침은 `AGENTS.md`, 상세 설계는 `docs/ARCHITECTURE.md`, 결함 이력은 `docs/DEFECTS.md`를 함께 읽는다. 규칙이나 검증 절차가 바뀌면 `AGENTS.md`와 이 파일을 같이 갱신한다.
+
+## 생활관 표시명 (2026-11-04, PR #68 수정안 구현)
+
+`data/dorm_display_names.csv`는 화면용 번호와 근거만 관리한다. 장소명·건물/층 ID,
+경로·학생 출발지·수용 인원은 바꾸지 않는다. `data/dorms.csv`의 `place`는 이번 작업에서
+채우지 않는다. 파일 또는 개별 대응이 없으면 기존 이름을 쓴다. 화면에서는
+`Place.getDisplayName()` / `CampusLayout.displayName()` / `linkDisplayName()`을 쓰고,
+참조 키에는 기존 이름을 쓴다. Export는 `layout.places[].label`만 추가한다.
 
 ## 보행 병목 시나리오 업데이트 (2026-10-29, #58)
 
@@ -22,7 +30,7 @@
 수요/용량 > 1은 병목 예상, 대기 발생은 예측 정체, 용량 자료 누락은 미정이다.
 입장 용량은 WALK 양방향 공유이며 `Link.capacity`(동시 점유, WALK=0)와 구분한다.
 늦은 도착은 후속 이동에 반영한다. 모델은 생성 후 읽기 전용이며 임의 시점·동시 조회를 유지한다.
-현재 테스트는 **16묶음**이다. 상세 기준·근거·제약은 [병목 모델](docs/BOTTLENECK_MODEL.md)을 따른다.
+현재 테스트는 **17묶음**이다. 상세 기준·근거·제약은 [병목 모델](docs/BOTTLENECK_MODEL.md)을 따른다.
 
 ## 실외 보행로 업데이트 (2026-10-29)
 
@@ -82,7 +90,7 @@ run-tests.bat        :: Windows
 ./run-tests.sh       # macOS/Linux
 ```
 
-`campusflow.test.TestRunner`가 묶음 16개를 돌린다. 무의존성 원칙 때문에 JUnit을 못 써서 `main()` 기반 자체 러너다 (이슈 #13). 실패가 있으면 **종료 코드 1**로 끝난다. 헤드리스 환경에서는 JFrame 검사를 생략하고 JPanel 그리기 검사는 유지한다.
+`campusflow.test.TestRunner`가 묶음 17개를 돌린다. 무의존성 원칙 때문에 JUnit을 못 써서 `main()` 기반 자체 러너다 (이슈 #13). 실패가 있으면 **종료 코드 1**로 끝난다. 헤드리스 환경에서는 JFrame 검사를 생략하고 JPanel 그리기 검사는 유지한다.
 
 | 묶음 | 대상 |
 |---|---|
@@ -102,6 +110,7 @@ run-tests.bat        :: Windows
 | `WalkQueueTest` | 시나리오 로딩·합류/양방향 대기·인원 보존·지연·보고서 |
 | `ElevatorTest` | 호기 입력·속도별 수단 선택·평균 대기·보존·보고서·그리기 |
 | `WalkNetworkTest` | 실외 합류·지도 대응·형상·인원 보존 |
+| `DormDisplayNameTest` | 생활관 번호·폴백·CSV 오류·원래 ID·지도와 통계 표시 |
 | `GuiStateTest` | 층 화면 높이·중복 워커·정방향/역방향 시간 경계 |
 
 주의할 점:

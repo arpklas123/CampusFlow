@@ -40,6 +40,7 @@ public class TestRunner {
         suites.add(new WalkNetworkTest());
         suites.add(new WalkQueueTest());
         suites.add(new ElevatorTest());
+        suites.add(new DormDisplayNameTest());
 
         int totalChecks = 0;
         int failedSuites = 0;

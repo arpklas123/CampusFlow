@@ -290,18 +290,27 @@ public class CampusMapPanel extends JPanel {
 
     @Override
     public String getToolTipText(MouseEvent event) {
-        if (snapshot == null || layout.isEmpty()) return null;
+        if (layout.isEmpty()) return null;
+        updateTransform();
+        for (CampusLayout.Place place : layout.getPlaces()) {
+            if (place.getKind() == PlaceKind.DORM
+                    && Math.abs(event.getX() - px(place.getX())) <= 25
+                    && Math.abs(event.getY() - py(place.getY())) <= 10) {
+                return place.getDisplayName();
+            }
+        }
+        if (snapshot == null) return null;
         WalkSegment segment = findWalkAt(event.getX(), event.getY());
         if (segment == null) return null;
         WalkMetrics metrics = snapshot.getWalkMetrics(segment.link);
         if (metrics != null) {
             StringBuilder text = new StringBuilder("<html>");
-            text.append(html(segment.link.getFrom().getBuilding().getName() + " → "
-                    + segment.link.getTo().getBuilding().getName()));
+            text.append(html(layout.displayName(segment.link.getFrom().getBuilding().getName()) + " → "
+                    + layout.displayName(segment.link.getTo().getBuilding().getName())));
             for (String line : metrics.getDetailLines()) text.append("<br>").append(html(line));
             return text.append("</html>").toString();
         }
-        return segment.walk.getFrom().getName() + " ↔ " + segment.walk.getTo().getName()
+        return segment.walk.getFrom().getDisplayName() + " ↔ " + segment.walk.getTo().getDisplayName()
                 + " / " + walkDescription(segment);
     }
 
@@ -314,8 +323,8 @@ public class CampusMapPanel extends JPanel {
         WalkMetrics metrics = snapshot.getWalkMetrics(selectedWalk.link);
         if (metrics != null) {
             List<String> lines = new ArrayList<String>();
-            lines.add(selectedWalk.link.getFrom().getBuilding().getName() + " → "
-                    + selectedWalk.link.getTo().getBuilding().getName());
+            lines.add(layout.displayName(selectedWalk.link.getFrom().getBuilding().getName()) + " → "
+                    + layout.displayName(selectedWalk.link.getTo().getBuilding().getName()));
             lines.add("구간 이동 " + snapshot.getOccupancy().getLinkCount(selectedWalk.link) + "명 · "
                     + Math.round(selectedWalk.link.getDistance()) + "m");
             Collections.addAll(lines, metrics.getDetailLines());
@@ -340,8 +349,8 @@ public class CampusMapPanel extends JPanel {
             for (int i = 0; i < wrapped.size(); i++) g.drawString(wrapped.get(i), 26, y + 20 + i * 17);
             return;
         }
-        String title = selectedWalk.walk.getFrom().getName() + " ↔ "
-                + selectedWalk.walk.getTo().getName();
+        String title = selectedWalk.walk.getFrom().getDisplayName() + " ↔ "
+                + selectedWalk.walk.getTo().getDisplayName();
         g.setFont(Theme.sans(Font.BOLD, 12f));
         String detail = walkDescription(selectedWalk);
         int w = Math.max(g.getFontMetrics().stringWidth(title),
@@ -387,12 +396,12 @@ public class CampusMapPanel extends JPanel {
                 g.setStroke(new BasicStroke(2f));
                 g.drawOval(x - r, y - r, r * 2, r * 2);
                 g.setColor(Theme.MUTED);
-                g.drawString(place.getName(),
-                        x - fm.stringWidth(place.getName()) / 2, y + r + 12);
+                g.drawString(place.getDisplayName(),
+                        x - fm.stringWidth(place.getDisplayName()) / 2, y + r + 12);
                 continue;
             }
 
-            int w = fm.stringWidth(place.getName()) + 14;
+            int w = fm.stringWidth(place.getDisplayName()) + 14;
             int h = fm.getHeight() + 2;
             RoundRectangle2D box = new RoundRectangle2D.Double(x - w / 2.0, y - h / 2.0, w, h, 8, 8);
 
@@ -429,7 +438,7 @@ public class CampusMapPanel extends JPanel {
             }
             g.setColor(place.getKind() == PlaceKind.GATE
                     ? Theme.ACCENT_DEEP : Theme.MUTED);
-            g.drawString(place.getName(), x - fm.stringWidth(place.getName()) / 2,
+            g.drawString(place.getDisplayName(), x - fm.stringWidth(place.getDisplayName()) / 2,
                     y + fm.getAscent() / 2 - 1);
         }
     }

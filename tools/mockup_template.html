@@ -364,6 +364,8 @@ const D = __SIM_DATA__;
 const CAMPUS = D.layout.places.map(c => ({...c, k:c.k.toLowerCase()}));
 const AT = Object.fromEntries(CAMPUS.map(c => [c.n, c.p]));
 const POS = Object.fromEntries(CAMPUS.filter(c => c.d).map(c => [c.d, c.p]));
+const LABELS = Object.fromEntries(CAMPUS.map(c => [c.n, c.label || c.n]));
+const displayName = name => LABELS[name] || name;
 const WALKS = D.layout.walks;
 const MAP_BOX = [58, 8, 1012, 772];
 const lectureBuildings = D.buildings.map((b,bi) => ({b,bi})).filter(x => x.b.k === "LECTURE");
@@ -583,7 +585,7 @@ function renderMap(occ, linkCount){
   $("canvasHead").innerHTML =
     `<span class="canvas__title">캠퍼스 지도 · 건물 단위</span>
      <span class="canvas__hint">길은 병목·대기 예측 · 길 클릭: 근거·상세 · 건물 클릭: 층 뷰</span>
-     <select id="walkSelect" aria-label="보행로 선택"><option value="">구간 상세 선택</option>${WALKS.map((w,i)=>`<option value="${i}" ${selectedWalk===i?'selected':''}>${escapeHtml(w.a)} ↔ ${escapeHtml(w.b)}</option>`).join('')}</select>`;
+     <select id="walkSelect" aria-label="보행로 선택"><option value="">구간 상세 선택</option>${WALKS.map((w,i)=>`<option value="${i}" ${selectedWalk===i?'selected':''}>${escapeHtml(displayName(w.a))} ↔ ${escapeHtml(displayName(w.b))}</option>`).join('')}</select>`;
   $("walkSelect").onchange = e => { selectedWalk=e.target.value===''?null:Number(e.target.value); render(); };
 
   const agg = lectureBuildings.map(({b,bi}) => {
@@ -597,7 +599,7 @@ function renderMap(occ, linkCount){
   const walks = WALKS.map((w,i) => {
     const n = linkCount[w.link] || 0;
     const points = w.points.map(p => p.join(',')).join(' ');
-    const title = escapeHtml(`${w.a} ↔ ${w.b}: 현재 ${n}명 · `+metricLines(w.link).join(" / "));
+    const title = escapeHtml(`${displayName(w.a)} ↔ ${displayName(w.b)}: 현재 ${n}명 · `+metricLines(w.link).join(" / "));
     return `<g data-w="${i}" style="cursor:pointer"><title>${title}</title>
       ${selectedWalk === i ? `<polyline points="${points}" fill="none" stroke="var(--mid)" stroke-width="12"/>` : ''}
       <polyline points="${points}" fill="none" stroke="${metricColor(w.link,n)}" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>
@@ -630,22 +632,22 @@ function renderMap(occ, linkCount){
   const others = CAMPUS.filter(c => c.k !== "lecture").map(c => {
     const [x,y] = c.p;
     if (c.k === "junction" || c.k === "entrance")
-      return `<g><circle cx="${x}" cy="${y}" r="${queues[c.n]>0?6:3}" fill="${queues[c.n]>0?'#dc2626':'var(--panel)'}" stroke="var(--accent)"><title>${escapeHtml(c.n)} · 대기 ${queues[c.n]||0}명</title></circle>${queues[c.n]>0?`<text x="${x+8}" y="${y-5}" font-size="10" fill="#dc2626">대기 ${queues[c.n]}</text>`:''}</g>`;
+      return `<g><circle cx="${x}" cy="${y}" r="${queues[c.n]>0?6:3}" fill="${queues[c.n]>0?'#dc2626':'var(--panel)'}" stroke="var(--accent)"><title>${escapeHtml(displayName(c.n))} · 대기 ${queues[c.n]||0}명</title></circle>${queues[c.n]>0?`<text x="${x+8}" y="${y-5}" font-size="10" fill="#dc2626">대기 ${queues[c.n]}</text>`:''}</g>`;
     if (c.k === "stop")
       return `<g class="stop"><circle cx="${x}" cy="${y}" r="8"/>
         <text class="stopico" x="${x}" y="${y+3.2}">B</text>
-        <text class="chiplabel" x="${x}" y="${y+21}">${c.n}</text></g>`;
-    const w = c.n.length * 9.6 + 14, h = c.k === "field" ? 22 : 18;
+        <text class="chiplabel" x="${x}" y="${y+21}">${escapeHtml(displayName(c.n))}</text></g>`;
+    const w = displayName(c.n).length * 9.6 + 14, h = c.k === "field" ? 22 : 18;
     return `<g class="node-${c.k}">
       <rect x="${x-w/2}" y="${y-h/2}" width="${w}" height="${h}" rx="${c.k==='field'?4:8}"/>
-      <text class="chiptext" x="${x}" y="${y+3.6}">${c.n}</text></g>`;
+      <text class="chiptext" x="${x}" y="${y+3.6}">${escapeHtml(displayName(c.n))}</text></g>`;
   }).join("");
 
   const intra = {}; flows.filter(([a,b]) => a === b).forEach(([a,,n]) => intra[a] = n);
   const selected = selectedWalk === null ? null : WALKS[selectedWalk];
   const detail = '';
   const detailPanel = selected ? `<div class="cmp" role="region" aria-label="보행로 상세" style="margin:8px 0">
-    <b>${escapeHtml(D.floors[D.links[selected.link].a].b)} → ${escapeHtml(D.floors[D.links[selected.link].b].b)}</b>
+    <b>${escapeHtml(displayName(D.floors[D.links[selected.link].a].b))} → ${escapeHtml(displayName(D.floors[D.links[selected.link].b].b))}</b>
     <p>구간 이동 ${linkCount[selected.link]||0}명 · ${Math.round(D.links[selected.link].distance)}m</p>
     ${metricLines(selected.link).map(line=>`<div>${escapeHtml(line)}</div>`).join('')}
     <small>점 대기 모델 · 합류부 면적/역류 미반영</small></div>` : '';
