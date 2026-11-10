@@ -12,6 +12,18 @@
 - 실행 진입점: `campusflow.Main`
 - 빌드: `javac` 직접 호출 (Maven/Gradle 미사용)
 
+## 생활관 표시명 분리 (2026-11-04)
+
+PR #68 수정안을 구현했다. `DataLoader.loadLayout()`은 선택적
+`data/dorm_display_names.csv`의 `place,display_name,source`를 읽고, 등록된 DORM 장소,
+101~108동, 장소/표시명 중복과 빈 근거를 검증한다. 오류는 파일명과 실제 행 번호를 포함한다.
+파일이나 개별 대응이 없으면 원래 이름으로 폴백한다.
+`CampusLayout.Place`의 `name`은 기존 식별자이고 `displayName`은 불변 표시명이다.
+기존 생성자와 조회 키를 유지하며 지도·보행로 상세·통계만 표시명을 사용한다.
+Export는 기존 `n,d,a,b`와 시뮬레이션 수치를 보존하고 `layout.places[].label`을 추가한다.
+목업은 이 필드로 화면 문구만 바꾸며 좌표와 대기 집계는 기존 키로 조회한다.
+생활관별 학생 배분·수용 인원 보정은 별도 범위다.
+
 ## 보행 병목 시나리오 업데이트 (2026-10-29, #58)
 
 앱과 Export는 `data/walk_scenario.csv`의 폭·처리율·근거·시간창으로 결정론적 점 대기 모델을 사용한다.

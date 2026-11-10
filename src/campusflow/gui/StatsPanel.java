@@ -1,6 +1,7 @@
 package campusflow.gui;
 
 import campusflow.model.Campus;
+import campusflow.model.CampusLayout;
 import campusflow.model.CongestionLevel;
 import campusflow.model.Floor;
 import campusflow.model.Link;
@@ -32,6 +33,7 @@ import java.util.Map;
 /** 상단 인원 요약과 우측 분석. 데이터는 기존 스냅샷에서만 읽는다. */
 public class StatsPanel extends JPanel implements Scrollable {
     private final Campus campus;
+    private final CampusLayout layout;
     private final CongestionAnalyzer analyzer;
     private final int totalStudents;
     private final JPanel summary = new JPanel(new GridLayout(1, 4, 12, 0));
@@ -50,6 +52,11 @@ public class StatsPanel extends JPanel implements Scrollable {
 
 
     public StatsPanel(Campus campus, CongestionAnalyzer analyzer, int totalStudents) {
+        this(campus, analyzer, totalStudents, new CampusLayout());
+    }
+
+    public StatsPanel(Campus campus, CongestionAnalyzer analyzer, int totalStudents, CampusLayout layout) {
+        this.layout = layout;
         this.campus = campus;
         this.analyzer = analyzer;
         this.totalStudents = totalStudents;
@@ -199,7 +206,7 @@ public class StatsPanel extends JPanel implements Scrollable {
                 WalkMetrics metrics = entry.getValue();
                 if (metrics.queued == 0 && !(metrics.getRatio() > 1)) continue;
                 bottleneck = true;
-                row(walkQueues, entry.getKey().getName(),
+                row(walkQueues, layout.linkDisplayName(entry.getKey()),
                         metrics.getStatus() + " · 대기 " + metrics.queued + "명", Theme.HIGH);
             }
             if (!bottleneck) row(walkQueues, "모델상 병목·진입 대기 없음", "선택한 시각 기준 · 현장 미검증", Theme.MUTED);
@@ -246,7 +253,7 @@ public class StatsPanel extends JPanel implements Scrollable {
             Link link = activeWalks.get(i);
             String detail = String.format("이동 %,d명", occupancy.getLinkCount(link));
             if (link.getCapacity() > 0) detail += String.format(" · 용량 %,d명", link.getCapacity());
-            row(walks, link.getName(), detail, Theme.ACCENT_DEEP);
+            row(walks, layout.linkDisplayName(link), detail, Theme.ACCENT_DEEP);
         }
         if (activeWalks.isEmpty()) row(walks, "현재 이동 중인 구간이 없습니다", "선택한 시각 기준", Theme.MUTED);
         revalidate(); repaint();

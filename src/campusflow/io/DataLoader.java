@@ -86,11 +86,21 @@ public class DataLoader {
         if (!places.exists()) {
             return layout;
         }
-        for (Row row : readCsv(places)) {
+        List<Row> placeRows = readCsv(places);
+        Map<String, PlaceKind> kinds = new HashMap<String, PlaceKind>();
+        for (Row row : placeRows) {
+            row.require(5, "name,kind,building,x,y");
+            if (kinds.put(row.text(0), row.placeKind(1)) != null) {
+                throw row.fail("지도 지점 이름이 중복됩니다: " + row.text(0));
+            }
+        }
+        Map<String, String> displayNames = loadDormDisplayNames(directory, kinds);
+        for (Row row : placeRows) {
             row.require(5, "name,kind,building,x,y");
             try {
                 layout.addPlace(new CampusLayout.Place(row.text(0), row.placeKind(1),
-                        row.text(2), row.integer(3, "x"), row.integer(4, "y")));
+                        row.text(2), row.integer(3, "x"), row.integer(4, "y"),
+                        displayNames.get(row.text(0))));
             } catch (IllegalArgumentException invalid) {
                 throw row.fail(invalid.getMessage());
             }
@@ -119,6 +129,27 @@ public class DataLoader {
             }
         }
         return layout;
+    }
+
+    private Map<String, String> loadDormDisplayNames(File directory,
+                                                    Map<String, PlaceKind> kinds) throws IOException {
+        Map<String, String> names = new HashMap<String, String>();
+        File file = new File(directory, "dorm_display_names.csv");
+        if (!file.exists()) return names;
+        for (Row row : readCsv(file, "place,display_name,source")) {
+            row.require(3, "place,display_name,source");
+            if (row.values.length != 3) throw row.fail("형식은 place,display_name,source 입니다");
+            String place = row.text(0), label = row.text(1);
+            if (kinds.get(place) != PlaceKind.DORM) {
+                throw row.fail("등록된 생활관 장소가 아닙니다: " + place);
+            }
+            if (!label.matches("10[1-8]동")) throw row.fail("표시명은 101동~108동이어야 합니다: " + label);
+            if (row.text(2).isEmpty()) throw row.fail("표시명 대응 근거가 비어 있습니다");
+            if (names.containsKey(place)) throw row.fail("생활관 장소가 중복됩니다: " + place);
+            if (names.containsValue(label)) throw row.fail("생활관 표시명이 중복됩니다: " + label);
+            names.put(place, label);
+        }
+        return names;
     }
 
     /** buildingId,name,kind,x,y */
@@ -205,6 +236,10 @@ public class DataLoader {
     }
 
     private List<Row> readCsv(File file) throws IOException {
+        return readCsv(file, null);
+    }
+
+    private List<Row> readCsv(File file, String expectedHeader) throws IOException {
         if (!file.exists()) {
             throw new IOException("데이터 파일을 찾을 수 없습니다: " + file.getPath());
         }
@@ -218,12 +253,20 @@ public class DataLoader {
             while ((line = reader.readLine()) != null) {
                 lineNumber++;
                 line = line.trim();
+                if (lineNumber == 1 && line.startsWith("\uFEFF")) line = line.substring(1).trim();
                 if (line.isEmpty() || line.startsWith("#")) continue;
                 if (first) {
+                    if (expectedHeader != null && !expectedHeader.equals(line)) {
+                        throw new Row(file.getName(), lineNumber, new String[0]).fail(
+                                "헤더는 " + expectedHeader + " 이어야 합니다");
+                    }
                     first = false;
                     continue;
                 }
                 rows.add(new Row(file.getName(), lineNumber, splitCsvLine(line)));
+            }
+            if (first && expectedHeader != null) {
+                throw new Row(file.getName(), Math.max(1, lineNumber), new String[0]).fail("헤더가 없습니다");
             }
         } finally {
             reader.close();
