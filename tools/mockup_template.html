@@ -335,6 +335,11 @@ button{font:inherit; color:inherit; cursor:pointer}
       <div class="panel__t"><span>계단 통행</span><em id="stairCount"></em></div>
       <div class="list" id="stairs"></div>
     </div>
+    <div id="elevatorPanel" hidden>
+      <div class="panel__t"><span>엘리베이터 이용 수요</span></div>
+      <div class="list" id="elevators"></div>
+      <p class="empty">평균 대기 모델 · 실제 배차·만원 미탑승 제외</p>
+    </div>
     <div>
       <div class="panel__t"><span>혼잡 상위 층</span></div>
       <div class="list" id="topFloors"></div>
@@ -536,7 +541,9 @@ function render(){
   $("kClass").textContent = fmt(inClass);
   $("kWait").textContent = fmt(waiting);
   $("kMove").textContent = fmt(moving);
-  const queued = Object.values(D.frames[day].walk[minute] || {}).reduce((sum,m)=>sum+m[4]+m[5],0);
+  const liftFrame = D.frames[day].elevator?.[minute] || {};
+  const queued = Object.values(D.frames[day].walk[minute] || {}).reduce((sum,m)=>sum+m[4]+m[5],0)
+    + Object.values(liftFrame).reduce((sum,m)=>sum+m[1],0);
   $("kMove").innerHTML += `<small>진입 대기 ${fmt(queued)}명 포함</small>`;
   const counts = {low:0, mid:0, high:0};
   let peakR = 0;
@@ -555,6 +562,8 @@ function render(){
       <span class="item__n">${D.floors[x.l.a].b} ${lab(D.floors[x.l.a].f)}→${lab(D.floors[x.l.b].f)}</span>
       <span class="item__v">${x.n}/${x.l.cap} · ${Math.round(x.r*100)}%</span>
     </div>`).join("") : `<p class="empty">이동 중인 구간 없음</p>`;
+  $("elevatorPanel").hidden = !(D.elevators || []).length;
+  $("elevators").innerHTML = elevatorRows();
 
   /* 혼잡 상위 층 */
   const tops = lectureFloors.map(({f,i}) => ({f, n:occ[i], r:ratio(occ[i], f.cap)}))
@@ -722,6 +731,21 @@ function renderMap(occ, linkCount){
 }
 
 /* ── 건물 그리드 (층 + 계단을 한 스택에) ── */
+function elevatorRows(building){
+  const frame = D.frames[day].elevator?.[minute] || {};
+  const lifts = (D.elevators || []).filter(e=>!building || e.building === building);
+  return lifts.map(e=>{
+    const [demand, queued] = frame[e.id] || [0,0];
+    const bar = (label,count,color)=>`<div style="display:flex;align-items:center;gap:8px;font-size:11px;margin-top:5px">
+      <span>${label}</span><span style="flex:1;background:#d6dfe9;height:10px;border-radius:3px;overflow:hidden">
+      <span style="display:block;height:100%;width:${Math.min(100,count*5)}%;background:${color}"></span></span>
+      <span style="min-width:42px;text-align:right">${fmt(count)}명</span></div>`;
+    return `<div style="padding:8px;margin-top:4px;border-radius:6px;background:${queued?'#fdf2e0':'#f5f9fd'}">
+      <span class="item__n">${escapeHtml(e.building)} ${escapeHtml(e.id)} · ${queued?'대기 발생':'대기 없음'}</span>
+      ${bar('대기',queued,'#f5ab42')}${bar('수요',demand,'#2f6fed')}</div>`;
+  }).join("") + (lifts.length ? '<div style="font-size:10px;color:#5d6c7e;padding:6px">막대 20명 기준 · 객실 점유율 아님</div>' : '');
+}
+
 function renderGrid(occ, linkCount){
   $("canvasHead").innerHTML =
     `<span class="canvas__title">층 단위 · 전체 건물</span>
@@ -740,7 +764,7 @@ function renderGrid(occ, linkCount){
         <span class="fl__v">${occ[fi]}/${f.cap}</span></div>`);
       const below = ordered[k+1];
       if (below !== undefined){
-        const li = D.links.findIndex(l => (l.a===below && l.b===fi) || (l.a===fi && l.b===below));
+        const li = D.links.findIndex(l => l.t === "STAIR" && ((l.a===below && l.b===fi) || (l.a===fi && l.b===below)));
         if (li >= 0){
           const n = linkCount[li]||0, r2 = ratio(n, D.links[li].cap);
           rows.push(`<div class="st ${n?'':'st--idle'}">
@@ -754,7 +778,7 @@ function renderGrid(occ, linkCount){
     return `<button class="bcard" data-b="${bi}">
       <div class="bcard__head"><span class="bcard__name">${b.n}</span>
         <span class="bcard__stat">${fmt(now)}/${fmt(b.cap)}</span></div>
-      <div class="bcard__stack">${rows.join("")}</div></button>`;
+      <div class="bcard__stack">${rows.join("")}${elevatorRows(b.n)}</div></button>`;
   }).join("") + `</div>`;
 
   $("view").onclick = e => { const b = e.target.closest("[data-b]");
@@ -786,7 +810,7 @@ function renderDetail(occ, linkCount){
       <span class="drow__meta">정원 ${fmt(f.cap)}<br>강의실 ${f.rooms}</span></div>`);
     const below = ordered[k+1];
     if (below !== undefined){
-      const li = D.links.findIndex(l => (l.a===below && l.b===fi) || (l.a===fi && l.b===below));
+      const li = D.links.findIndex(l => l.t === "STAIR" && ((l.a===below && l.b===fi) || (l.a===fi && l.b===below)));
       if (li >= 0){
         const n = linkCount[li]||0, r2 = ratio(n, D.links[li].cap);
         rows.push(`<div class="stairrow">
@@ -797,7 +821,7 @@ function renderDetail(occ, linkCount){
       }
     }
   });
-  $("view").innerHTML = `<div class="detail"><div class="dstack">${rows.join("")}</div></div>`;
+  $("view").innerHTML = `<div class="detail"><div class="dstack">${rows.join("")}${elevatorRows(b.n)}</div></div>`;
 }
 
 drawTrack();

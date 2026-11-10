@@ -152,15 +152,15 @@ final class QueuedSimulation {
                 continue;
             }
             Link link = journey.route.get(event.stepIndex);
-            WalkScenario.Profile profile = link.getType() == LinkType.WALK ? scenario.get(link) : null;
+            WalkScenario.Profile profile = link.getType() == LinkType.WALK && scenario != null ? scenario.get(link) : null;
             double capacity = profile == null ? 0 : profile.capacityPerMinute();
-            double enter = event.time;
+            double enter = event.time + link.getWaitingMinutes();
             if (capacity > 0) {
                 Double next = available.get(link);
                 if (next != null) enter = Math.max(enter, next);
                 available.put(link, enter + 1.0 / capacity);
             }
-            double exit = enter + Transit.travelMinutes(link.getDistance(), journey.student.getWalkingSpeed());
+            double exit = enter + link.getTravelMinutes(journey.student.getWalkingSpeed()) - link.getWaitingMinutes();
             if (!Double.isFinite(exit) || exit > Integer.MAX_VALUE - 1) {
                 throw new IllegalArgumentException("시나리오 대기 시간이 표현 가능한 범위를 넘습니다. 처리율을 확인하세요.");
             }
@@ -183,7 +183,7 @@ final class QueuedSimulation {
         Floor origin = previous == null ? student.getStartFloor() : previous.getFloor();
         double earliest = engine.earliestDeparture(previous, next);
         Transit free = engine.planTransit(student, origin, previous, next, earliest);
-        List<Link> route = engine.getRouteFinder().toLinks(engine.getRouteFinder().findRoute(origin, next.getFloor()));
+        List<Link> route = engine.getRouteFinder(student.getWalkingSpeed()).findLinks(origin, next.getFloor());
         if (route.isEmpty() && origin != next.getFloor()) {
             throw new IllegalArgumentException("시나리오 이동 경로가 없습니다: " + origin.getId() + " → " + next.getFloor().getId());
         }
@@ -221,7 +221,7 @@ final class QueuedSimulation {
                         if (before(minute, step.request) || !before(minute, step.exit)) continue;
                         boolean queued = before(minute, step.enter);
                         if (queued) {
-                            occupancy.addQueuedAt(step.from, 1);
+                            occupancy.addQueuedFor(step.link, step.from, 1);
                             int[] counts = queues.get(step.link);
                             if (counts == null) { counts = new int[2]; queues.put(step.link, counts); }
                             counts[step.from == step.link.getFrom() ? 0 : 1]++;
@@ -244,7 +244,7 @@ final class QueuedSimulation {
         }
         Map<Link, WalkMetrics> metrics = new LinkedHashMap<Link, WalkMetrics>();
         for (Link link : engine.getCampus().getLinks()) {
-            if (link.getType() != LinkType.WALK) continue;
+            if (link.getType() != LinkType.WALK || scenario == null) continue;
             Counts counts = day == null ? null : day.counts.get(link);
             int[] queue = queues.get(link);
             double window = scenario.getWindowMinutes();
@@ -259,7 +259,8 @@ final class QueuedSimulation {
         return new SimulationSnapshot(dayName, minute, occupancy,
                 engine.getCongestionAnalyzer().findBottlenecks(engine.getCampus().getLinks(), occupancy),
                 logs, inClass, moving, waiting, flows, metrics,
-                "시나리오: " + scenario.getName() + " · 현장 미검증"
-                        + " · 최근 " + scenario.getWindowMinutes() + "분 수요");
+                (scenario == null ? "" : "시나리오: " + scenario.getName() + " · 현장 미검증"
+                        + " · 최근 " + scenario.getWindowMinutes() + "분 수요")
+                        + (engine.getCampus().getElevators().isEmpty() ? "" : " · 엘리베이터 평균 대기 · 정원은 참고값"));
     }
 }

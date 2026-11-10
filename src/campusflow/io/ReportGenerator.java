@@ -6,6 +6,8 @@ import campusflow.model.CongestionLevel;
 import campusflow.model.Floor;
 import campusflow.model.Link;
 import campusflow.model.Schedule;
+import campusflow.model.Elevator;
+import campusflow.model.ElevatorLink;
 import campusflow.simulation.CongestionAnalyzer;
 import campusflow.simulation.Occupancy;
 import campusflow.simulation.SimulationSnapshot;
@@ -54,10 +56,22 @@ public class ReportGenerator {
             }
             for (Link link : campus.getLinks()) {
                 int count = occupancy.getLinkCount(link);
+                if (link instanceof ElevatorLink) {
+                    referenceRow(writer, snapshot, "ELEVATOR_SEGMENT_DEMAND", link.getName(), count,
+                            link.getCapacity(), ((ElevatorLink) link).getElevator().getSource());
+                    continue;
+                }
                 double ratio = analyzer.getLinkRatio(link, occupancy);
                 writeRow(writer, snapshot.getDay(), time, link.getType().name(), link.getName(),
                         count, link.getCapacity(), ratio, analyzer.toLevel(ratio),
                         analyzer.isBottleneck(link, occupancy), snapshot, snapshot.getWalkMetrics(link));
+            }
+            for (Elevator elevator : campus.getElevators()) {
+                String name = elevator.getBuilding().getName() + " 엘리베이터 " + elevator.getId();
+                referenceRow(writer, snapshot, "ELEVATOR_DEMAND", name,
+                        occupancy.getElevatorDemand(elevator), elevator.getCapacity(), elevator.getSource());
+                referenceRow(writer, snapshot, "ELEVATOR_QUEUE", name,
+                        occupancy.getElevatorQueued(elevator), 0, elevator.getSource());
             }
             for (Floor floor : campus.getFloors()) {
                 if (occupancy.getQueuedAt(floor) > 0) writeRow(writer, snapshot.getDay(), time, "QUEUE", floor.getId(),
@@ -67,6 +81,23 @@ public class ReportGenerator {
             writer.close();
         }
         return file;
+    }
+
+    /** 참고 정원과 수요를 기록한다. 실제 객실 점유율·병목 열은 비워 둔다. */
+    private void referenceRow(BufferedWriter writer, SimulationSnapshot snapshot, String type,
+                              String name, int count, int capacity, String source) throws IOException {
+        String[] cells = new String[20];
+        java.util.Arrays.fill(cells, "");
+        cells[0] = snapshot.getDay(); cells[1] = Schedule.formatTime(snapshot.getTimeMinutes());
+        cells[2] = type; cells[3] = name; cells[4] = String.valueOf(count);
+        cells[5] = capacity > 0 ? String.valueOf(capacity) : "";
+        cells[9] = snapshot.getScenarioLabel();
+        cells[19] = source + " · 평균 대기 모델; 실제 탑승 제한 미반영";
+        for (int i = 0; i < cells.length; i++) {
+            if (i > 0) writer.write(",");
+            writer.write(escape(cells[i]));
+        }
+        writer.write("\n");
     }
 
     private void writeRow(BufferedWriter writer, String day, String time, String type,

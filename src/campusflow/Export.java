@@ -4,6 +4,7 @@ import campusflow.io.Json;
 
 import campusflow.io.DataLoader;
 import campusflow.io.WalkScenarioLoader;
+import campusflow.io.ElevatorLoader;
 import campusflow.simulation.WalkMetrics;
 import campusflow.io.DataLoader.CampusData;
 import campusflow.model.Building;
@@ -13,6 +14,7 @@ import campusflow.model.Days;
 import campusflow.model.Floor;
 import campusflow.model.Link;
 import campusflow.model.Schedule;
+import campusflow.model.Elevator;
 import campusflow.simulation.Occupancy;
 import campusflow.simulation.SimulationEngine;
 import campusflow.simulation.SimulationSnapshot;
@@ -46,6 +48,8 @@ public class Export {
         File output = new File(args.length > 0 ? args[0] : DEFAULT_OUTPUT);
         CampusData data = new DataLoader().load(new File(DataLoader.DEFAULT_DIRECTORY));
         Campus campus = data.getCampus();
+        new ElevatorLoader().load(new File(args.length > 2 ? args[2]
+                : ElevatorLoader.DEFAULT_FILE), campus);
         SimulationEngine engine = new SimulationEngine(campus, data.getStudents(),
                 new WalkScenarioLoader().load(new File(args.length > 1 ? args[1]
                         : WalkScenarioLoader.DEFAULT_FILE), campus));
@@ -67,6 +71,7 @@ public class Export {
         appendFloors(json, floors, floorIndex);
         appendBuildings(json, buildings, floorIndex);
         appendLinks(json, links, floorIndex);
+        appendElevators(json, campus, floorIndex);
         appendLayout(json, data.getLayout(), campus, links);
         SimulationSnapshot empty = engine.snapshotAt("일", 0);
         json.append(",\"scenario\":").append(Json.quote(empty.getScenarioLabel()));
@@ -158,6 +163,30 @@ public class Export {
         json.append("]");
     }
 
+    private static void appendElevators(StringBuilder json, Campus campus, Map<Floor, Integer> index) {
+        json.append(",\"elevators\":[");
+        boolean first = true;
+        for (Elevator elevator : campus.getElevators()) {
+            if (!first) json.append(",");
+            first = false;
+            json.append("{\"id\":").append(Json.quote(elevator.getId()))
+                    .append(",\"building\":").append(Json.quote(elevator.getBuilding().getName()))
+                    .append(",\"capacity\":").append(elevator.getCapacity())
+                    .append(",\"speed\":").append(elevator.getSpeed())
+                    .append(",\"floorHeight\":").append(elevator.getFloorHeight())
+                    .append(",\"waitSeconds\":").append(elevator.getWaitSeconds())
+                    .append(",\"doorSeconds\":").append(elevator.getDoorSeconds())
+                    .append(",\"source\":").append(Json.quote(elevator.getSource()))
+                    .append(",\"stops\":[");
+            for (int i = 0; i < elevator.getStops().size(); i++) {
+                if (i > 0) json.append(",");
+                json.append(index.get(elevator.getStops().get(i)));
+            }
+            json.append("]}");
+        }
+        json.append("]");
+    }
+
     private static void appendLayout(StringBuilder json, CampusLayout layout,
                                      Campus campus, List<Link> links) {
         json.append(",\"layout\":{\"places\":[");
@@ -214,11 +243,26 @@ public class Export {
             StringBuilder flow = new StringBuilder();
             StringBuilder stat = new StringBuilder();
             StringBuilder walk = new StringBuilder();
+            StringBuilder elevatorFrames = new StringBuilder();
             int[] previousFloorCounts = null;
 
             for (int minute = engine.getDayStartMinutes(); minute <= engine.getDayEndMinutes(); minute++) {
                 SimulationSnapshot snapshot = engine.snapshotAt(day, minute);
                 Occupancy occupancy = snapshot.getOccupancy();
+                StringBuilder elevatorFrame = new StringBuilder();
+                for (Elevator elevator : campus.getElevators()) {
+                    int demand = occupancy.getElevatorDemand(elevator);
+                    int queued = occupancy.getElevatorQueued(elevator);
+                    if (demand == 0 && queued == 0) continue;
+                    if (elevatorFrame.length() > 0) elevatorFrame.append(",");
+                    elevatorFrame.append(Json.quote(elevator.getId())).append(":[")
+                            .append(demand).append(",").append(queued).append("]");
+                }
+                if (elevatorFrame.length() > 0) {
+                    if (elevatorFrames.length() > 0) elevatorFrames.append(",");
+                    elevatorFrames.append(Json.quote(String.valueOf(minute))).append(":{")
+                            .append(elevatorFrame).append("}");
+                }
                 StringBuilder walkFrame = new StringBuilder();
                 for (int i = 0; i < links.size(); i++) {
                     WalkMetrics metrics = snapshot.getWalkMetrics(links.get(i));
@@ -299,6 +343,7 @@ public class Export {
             json.append(",\"flow\":{").append(flow).append("}");
             json.append(",\"stat\":{").append(stat).append("}");
             json.append(",\"walk\":{").append(walk).append("}");
+            json.append(",\"elevator\":{").append(elevatorFrames).append("}");
             json.append("}");
         }
         json.append("}");

@@ -4,6 +4,8 @@ import campusflow.model.Floor;
 import campusflow.model.Link;
 
 import java.util.List;
+import java.util.ArrayList;
+import java.util.Collections;
 
 /**
  * 한 번의 이동. 언제 출발해 어느 간선을 언제 지나는지를 담는다.
@@ -15,27 +17,21 @@ import java.util.List;
 public class Transit {
     private final Floor origin;
     private final List<Link> links;
-    private final double[] cumulative;      // 각 간선 끝까지의 누적 거리(m)
-    private final double totalDistance;
+    private final double[] cumulative;      // 각 간선 끝까지의 누적 소요 시간(분)
     private final double departure;         // 출발 시각(분)
     private final double duration;          // 총 소요 시간(분)
 
     public Transit(Floor origin, List<Link> links, double departure, double speedMetersPerSecond) {
         this.origin = origin;
-        this.links = links;
+        this.links = Collections.unmodifiableList(new ArrayList<Link>(links));
         this.cumulative = new double[links.size()];
         double sum = 0.0;
         for (int i = 0; i < links.size(); i++) {
-            sum += links.get(i).getDistance();
+            sum += links.get(i).getTravelMinutes(speedMetersPerSecond);
             cumulative[i] = sum;
         }
-        this.totalDistance = sum;
         this.departure = departure;
-        this.duration = travelMinutes(sum, speedMetersPerSecond);
-    }
-
-    static double travelMinutes(double distance, double speedMetersPerSecond) {
-        return distance / (Math.max(0.1, speedMetersPerSecond) * 60.0);
+        this.duration = sum;
     }
 
     public Floor getOrigin() {
@@ -71,13 +67,30 @@ public class Transit {
         if (duration <= 0.0) {
             return links.get(0);
         }
-        double travelled = (minutes - departure) / duration * totalDistance;
+        double travelled = minutes - departure;
         for (int i = 0; i < cumulative.length; i++) {
-            if (travelled < cumulative[i]) {
+            if (travelled < cumulative[i] - 1e-9) {
+                double started = i == 0 ? 0 : cumulative[i - 1];
+                if (travelled < started + links.get(i).getWaitingMinutes() - 1e-9) return null;
                 return links.get(i);
             }
         }
         return links.get(links.size() - 1);
+    }
+
+    /** 간선 진입 전 평균 대기가 있으면 승강장 층을 반환한다. */
+    public Floor getWaitingFloorAt(double minutes) {
+        if (!isInTransitAt(minutes)) return null;
+        Floor floor = origin;
+        double elapsed = minutes - departure;
+        for (int i = 0; i < links.size(); i++) {
+            double started = i == 0 ? 0 : cumulative[i - 1];
+            if (elapsed < cumulative[i] - 1e-9) {
+                return elapsed < started + links.get(i).getWaitingMinutes() - 1e-9 ? floor : null;
+            }
+            floor = links.get(i).getOther(floor);
+        }
+        return null;
     }
 
 }

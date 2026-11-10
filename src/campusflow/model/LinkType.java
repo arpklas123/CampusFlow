@@ -8,7 +8,8 @@ package campusflow.model;
  */
 public enum LinkType {
     STAIR("계단"),
-    WALK("도보");
+    WALK("도보"),
+    ELEVATOR("엘리베이터");
 
     private final String description;
 

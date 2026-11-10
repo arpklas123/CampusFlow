@@ -4,6 +4,8 @@ import campusflow.model.Building;
 import campusflow.model.Campus;
 import campusflow.model.Floor;
 import campusflow.model.Link;
+import campusflow.model.LinkType;
+import campusflow.model.Elevator;
 import campusflow.simulation.CongestionAnalyzer;
 import campusflow.simulation.Occupancy;
 import campusflow.simulation.SimulationSnapshot;
@@ -155,7 +157,56 @@ public class FloorStackPanel extends JPanel {
 
     private int cardHeight(Building building) {
         int floors = building.getFloors().size();
-        return HEADER + floors * FLOOR_ROW + Math.max(0, floors - 1) * STAIR_ROW + 12;
+        return HEADER + floors * FLOOR_ROW + Math.max(0, floors - 1) * STAIR_ROW
+                + elevatorHeight(building) + 12;
+    }
+
+    private int elevatorHeight(Building building) {
+        int count = 0;
+        for (Elevator elevator : campus.getElevators()) {
+            if (elevator.getBuilding() == building) count++;
+        }
+        return count == 0 ? 0 : count * 62 + 24;
+    }
+
+    private void drawElevators(Graphics2D g, Building building, Occupancy occupancy, int x, int y, int width) {
+        boolean shown = false;
+        for (Elevator elevator : campus.getElevators()) {
+            if (elevator.getBuilding() != building) continue;
+            shown = true;
+            int queued = occupancy.getElevatorQueued(elevator);
+            g.setColor(queued > 0 ? Theme.MEDIUM_WASH : Theme.SUNKEN);
+            g.fillRoundRect(x + 8, y + 2, width - 16, 58, 6, 6);
+            g.setFont(Theme.sans(Font.PLAIN, 10f));
+            g.setColor(queued > 0 ? Theme.INK : Theme.MUTED);
+            g.drawString("승강기 " + elevator.getId() + (queued > 0 ? " · 대기 발생" : " · 대기 없음"), x + 12, y + 14);
+            drawElevatorBar(g, "대기", queued, Theme.MEDIUM, x, y + 20, width);
+            drawElevatorBar(g, "수요", occupancy.getElevatorDemand(elevator), Theme.ACCENT, x, y + 38, width);
+            y += 62;
+        }
+        if (shown) {
+            g.setFont(Theme.sans(Font.PLAIN, 9f));
+            g.setColor(Theme.MUTED);
+            g.drawString("막대 20명 기준 · 객실 점유율 아님", x + 12, y + 14);
+        }
+    }
+
+    private void drawElevatorBar(Graphics2D g, String label, int count, Color color,
+                                 int x, int y, int width) {
+        int barX = x + 42;
+        int barWidth = Math.max(10, width - 102);
+        g.setFont(Theme.sans(Font.PLAIN, 10f));
+        g.setColor(Theme.MUTED);
+        g.drawString(label, x + 12, y + 10);
+        g.setColor(Theme.IDLE);
+        g.fillRoundRect(barX, y + 1, barWidth, 10, 3, 3);
+        if (count > 0) {
+            g.setColor(color);
+            g.fillRoundRect(barX, y + 1, Math.max(3, (int) Math.round(barWidth * Math.min(1.0, count / 20.0))), 10, 3, 3);
+        }
+        String value = count + "명";
+        g.setColor(count > 0 ? Theme.INK : Theme.FAINT);
+        g.drawString(value, x + width - 12 - g.getFontMetrics().stringWidth(value), y + 10);
     }
 
     private void drawCard(Graphics2D g, Building building, int x, int y, int height) {
@@ -183,10 +234,11 @@ public class FloorStackPanel extends JPanel {
             drawFloorRow(g, floors.get(i), occupancy, x, row);
             row += FLOOR_ROW;
             if (i > 0) {
-                drawStairRow(g, campus.findLink(floors.get(i - 1), floors.get(i)), occupancy, x, row);
+                drawStairRow(g, campus.findLink(floors.get(i - 1), floors.get(i), LinkType.STAIR), occupancy, x, row);
                 row += STAIR_ROW;
             }
         }
+        drawElevators(g, building, occupancy, x, row, CARD_WIDTH);
     }
 
     private void drawFloorRow(Graphics2D g, Floor floor, Occupancy occupancy, int x, int y) {
@@ -247,7 +299,7 @@ public class FloorStackPanel extends JPanel {
         List<Floor> floors = focused.getFloors();
         int width = Math.min(getWidth() - PADDING * 2, 720);
         int height = HEADER + 14 + floors.size() * DETAIL_FLOOR_ROW
-                + Math.max(0, floors.size() - 1) * DETAIL_STAIR_ROW + 16;
+                + Math.max(0, floors.size() - 1) * DETAIL_STAIR_ROW + elevatorHeight(focused) + 16;
 
         int x = PADDING;
         int y = PADDING;
@@ -273,11 +325,12 @@ public class FloorStackPanel extends JPanel {
             drawDetailFloor(g, floors.get(i), occupancy, x, row, width);
             row += DETAIL_FLOOR_ROW;
             if (i > 0) {
-                drawDetailStair(g, campus.findLink(floors.get(i - 1), floors.get(i)),
+                drawDetailStair(g, campus.findLink(floors.get(i - 1), floors.get(i), LinkType.STAIR),
                         occupancy, x, row, width);
                 row += DETAIL_STAIR_ROW;
             }
         }
+        drawElevators(g, focused, occupancy, x, row, width);
     }
 
     private void drawDetailFloor(Graphics2D g, Floor floor, Occupancy occupancy,
@@ -355,7 +408,7 @@ public class FloorStackPanel extends JPanel {
         if (focused != null) {
             int floors = focused.getFloors().size();
             height += HEADER + 14 + floors * DETAIL_FLOOR_ROW
-                    + Math.max(0, floors - 1) * DETAIL_STAIR_ROW + 16;
+                    + Math.max(0, floors - 1) * DETAIL_STAIR_ROW + elevatorHeight(focused) + 16;
         } else {
             int columns = Math.max(1, (getWidth() - PADDING) / (CARD_WIDTH + CARD_GAP));
             int column = 0;

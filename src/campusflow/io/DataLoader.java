@@ -192,6 +192,9 @@ public class DataLoader {
                 throw row.fail("간선이 참조하는 층이 없습니다: "
                         + row.text(1) + " - " + row.text(2));
             }
+            if (row.linkType(0) == LinkType.ELEVATOR) {
+                throw row.fail("엘리베이터는 호기·정차 층·시간을 elevator_scenario.csv에 지정해야 합니다.");
+            }
             campus.addLink(new Link(row.linkType(0), from, to,
                     row.decimal(3, "distance"), row.integer(4, "capacity")));
         }

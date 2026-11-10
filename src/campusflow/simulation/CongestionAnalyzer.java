@@ -4,6 +4,7 @@ import campusflow.model.Building;
 import campusflow.model.CongestionLevel;
 import campusflow.model.Floor;
 import campusflow.model.Link;
+import campusflow.model.LinkType;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -39,6 +40,8 @@ public class CongestionAnalyzer {
     }
 
     public double getLinkRatio(Link link, Occupancy occupancy) {
+        // 평균 대기 모델의 동시 이용 수요를 실제 객실 점유율로 표시하지 않는다.
+        if (link.getType() == LinkType.ELEVATOR) return 0;
         return getRatio(occupancy.getLinkCount(link), link.getCapacity());
     }
 

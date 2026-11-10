@@ -6,6 +6,7 @@ import campusflow.model.CongestionLevel;
 import campusflow.model.Floor;
 import campusflow.model.Link;
 import campusflow.model.LinkType;
+import campusflow.model.Elevator;
 import campusflow.simulation.CongestionAnalyzer;
 import campusflow.simulation.Occupancy;
 import campusflow.simulation.SimulationSnapshot;
@@ -48,6 +49,8 @@ public class StatsPanel extends JPanel implements Scrollable {
     private final JPanel walks = rowsPanel();
     private final JPanel walkQueues = rowsPanel();
     private final DashboardCard scenarioCard;
+    private final JPanel elevators = rowsPanel();
+    private final DashboardCard elevatorCard;
     private String lastDetails = "";
 
 
@@ -68,7 +71,7 @@ public class StatsPanel extends JPanel implements Scrollable {
             "수업 중 + 수업 전후 체류 + 이동 중 인원입니다. 공강 중 층을 떠난 학생 등은 집계하지 않습니다.",
             "선택한 요일과 시각에 대면 수업을 듣는 인원입니다.",
             "수업 후 출발 전 또는 다음 수업에 도착해 층에 머무는 인원입니다. 대기열 길이를 뜻하지 않습니다.",
-            "선택한 시각에 계단 또는 보행로를 이동 중이거나 보행로 진입을 기다리는 인원입니다."
+            "선택한 시각에 계단·보행로·엘리베이터를 이용 중이거나 진입·승강장 대기 중인 인원입니다."
         };
         Color[] colors = {Theme.ACCENT, Theme.LOW, Theme.MEDIUM, Theme.HIGH};
         for (int i = 0; i < names.length; i++) {
@@ -104,6 +107,10 @@ public class StatsPanel extends JPanel implements Scrollable {
         DashboardCard stairCard = section("계단 이용 현황", stairs);
         stairCard.add(DashboardCard.label("점유율 80% 이상 혼잡 · 용량은 가정값", 11, Theme.MUTED), BorderLayout.SOUTH);
         addSection(stairCard);
+        elevatorCard = section("엘리베이터 이용 수요", elevators);
+        elevatorCard.add(DashboardCard.label("평균 대기 모델 · 실제 배차·만원 미탑승 제외", 11, Theme.MUTED), BorderLayout.SOUTH);
+        elevatorCard.setVisible(!campus.getElevators().isEmpty());
+        addSection(elevatorCard);
         scenarioCard = section("보행 병목 시나리오", walkQueues);
         scenarioCard.setVisible(false);
         addSection(scenarioCard);
@@ -197,10 +204,21 @@ public class StatsPanel extends JPanel implements Scrollable {
         mediumValue.setText(String.valueOf(medium));
         highValue.setText(String.valueOf(high));
         scenarioCard.setVisible(!snapshot.getWalkMetrics().isEmpty());
+        elevators.removeAll();
+        for (Elevator elevator : campus.getElevators()) {
+            row(elevators, elevator.getBuilding().getName() + " · " + elevator.getId(),
+                    "이용 수요 " + occupancy.getElevatorDemand(elevator) + "명 · 승강장 대기 "
+                            + occupancy.getElevatorQueued(elevator) + "명 · 정원 " + elevator.getCapacity() + "명",
+                    Theme.ACCENT_DEEP);
+        }
+        elevatorCard.revalidate();
+        elevatorCard.repaint();
         walkQueues.removeAll();
         if (!snapshot.getWalkMetrics().isEmpty()) {
+            int walkQueued = 0;
+            for (WalkMetrics metrics : snapshot.getWalkMetrics().values()) walkQueued += metrics.queued;
             row(walkQueues, snapshot.getScenarioLabel(),
-                    "이동 중 인원에 진입 대기 " + occupancy.getTotalQueued() + "명 포함", Theme.MUTED);
+                    "이동 중 인원에 보행로 진입 대기 " + walkQueued + "명 포함", Theme.MUTED);
             boolean bottleneck = false;
             for (Map.Entry<Link, WalkMetrics> entry : snapshot.getWalkMetrics().entrySet()) {
                 WalkMetrics metrics = entry.getValue();
