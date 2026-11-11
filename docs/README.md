@@ -35,6 +35,12 @@
 | [합성 원천](../data/simulation_source/README.md) | 합성 학생·수강배정·자격 규칙·재생성·한계 |
 | [비전](../vision/README.md), [기준 모델](../vision/models/README.md) | 탐지 입출력·검증 조건·모델 출처·해시 |
 
+## 기능 도입 계획
+
+| 문서 | 범위와 상태 |
+| --- | --- |
+| [LLM 자연어 질의응답 사용 계획](requirements/LLM_QA_USAGE_PLAN.md), [Word](report/CampusFlow_LLM_QA_사용계획_20261111.docx) | 질문 해석·엔진 조회·근거 답변, 오류 대응, 단계별 일정과 평가 계획. API 연결·기능 구현 전 계획이며 Word는 같은 내용의 공유용 사본 |
+
 ## 조사 자료와 보관 원문
 
 | 자료 | 범위·주의 |
