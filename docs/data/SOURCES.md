@@ -1,10 +1,10 @@
 # CampusFlow 구현과 데이터의 자료 출처
 
-정리일: 2026-11-11. 코드 대조 기준: `develop`의 `8f7c66d4b75217618a32932ccb95747e046f14b1`.
+출처 정리일: 2026-11-11. 문서 재분류: 2026-11-11 (develop `18b9a73` 기준). 코드 대조 기준: `develop`의 `8f7c66d4b75217618a32932ccb95747e046f14b1`.
 
 이 문서는 현재 저장소의 데이터·코드·설계 문서에 남아 있는 참고 자료를 구현과 연결한다. 공식 자료, 합성 결과, 논문에서 참고한 개념, 사용자 결정, 출처가 불분명한 수치를 구분한다. **공식 자료가 있다는 사실만으로 그 자료를 해석해 만든 모델의 수치까지 검증되는 것은 아니다.**
 
-추적 중인 텍스트의 외부 링크·주석과 보관 DOCX의 텍스트·하이퍼링크를 확인했다. 과거 모든 대화·삭제된 파일·모든 PR의 첨부파일을 복원한 전수 목록은 아니다. 회의록 PDF의 이미지와 엑셀 내부 주석·숨김 시트까지 조사한 것은 아니다. 확인 범위 밖의 출처를 없다고 단정하지 않는다. 최근 건물 조사는 아직 미완료이므로 별도 절에 둔다.
+추적 중인 텍스트의 외부 링크·주석과 보관 DOCX의 텍스트·하이퍼링크를 확인했다. 과거 모든 대화·삭제된 파일·모든 PR의 첨부파일을 복원한 전수 목록은 아니다. 회의록 PDF의 이미지와 엑셀 내부 주석·숨김 시트까지 조사한 것은 아니다. 확인 범위 밖의 출처를 없다고 단정하지 않는다. 최근 건물 조사는 아직 미완료이므로 별도 절에 둔다. 문서 재분류에서는 경로와 현재 설명을 맞췄으며 외부 원문·바이너리 자료를 다시 조사하지 않았다.
 
 ## 근거 상태의 의미
 
@@ -27,15 +27,15 @@
 | `data/26-2_수강인원현황.xlsx` | 분반별 수강 목표와 강의실 정원 대체값 | **보관 원본.** 최종 시간표와 1,527개 분반 일치. 원본 `완료` 합 51,953석. 수집 시점 차이가 있을 수 있음 |
 | `data/simulation_inputs/재적 학생 현황 (대학)_2026_0행제거.xlsx` | 합성 학생 총원·학과·학년 등 집계 기준 | **보관 원본.** 총원 8,826명에 맞춘 기준 자료. 개인별 실제 명부가 아님. 공식 원문 URL·제거한 행의 원본 대조 경위가 부족함 |
 | `data/simulation_inputs/교양과목 성적 분포 (대학)_2026-10-279302499.xlsx`, `전공과목 성적 분포 (대학)_2026-10-2794048101.xlsx` | 가상 성적·GPA 분포 근사 | **보관 원본 → 합성.** 파일명의 날짜를 입수일로 확정할 수 없음. 과거 과목 성적 분포가 현재 개인의 누적 GPA를 증명하지 않음 |
-| [합성 원천 CSV와 보고서](../data/simulation_source/README.md) | 학생 프로필·수강 배정·거주 배정 | **합성.** 8,826명, 신청 46,968건. 실제 개인별 시간표가 아님. 46,968/51,953=90.40%를 실제 수강 등록률로 해석하면 안 됨 |
+| [합성 원천 CSV와 보고서](../../data/simulation_source/README.md) | 학생 프로필·수강 배정·거주 배정 | **합성.** 8,826명, 신청 46,968건. 실제 개인별 시간표가 아님. 46,968/51,953=90.40%를 실제 수강 등록률로 해석하면 안 됨 |
 | `data/synthetic_student_timetables.xlsx` | 추출기에 전달하는 완성된 합성 입력 | 위 CSV에서 만든 **산출물**. 새로운 독립 근거가 아님. 출처 정리를 위해 재생성하지 않음 |
-| [교시표](../data/periods.csv) | 교시를 자정 기준 분으로 변환 | 수기 입력. 대응되는 공식 학사 안내 URL·시행 학기 근거가 별도로 연결되어 있지 않아 **공식 교시표와 대조 필요** |
+| [교시표](../../data/periods.csv) | 교시를 자정 기준 분으로 변환 | 수기 입력. 대응되는 공식 학사 안내 URL·시행 학기 근거가 별도로 연결되어 있지 않아 **공식 교시표와 대조 필요** |
 
-처리 연결: [합성 배정 도구](../tools/simulate_sunmoon_2026_2.py) → [입력 CSV 생성](../tools/build_synthetic_inputs.py) → [엑셀 생성](../tools/build_synthetic_workbook.py) → [추출기](../tools/extract.py) → `data/generated/` → Java `DataLoader`.
+처리 연결: [합성 배정 도구](../../tools/simulate_sunmoon_2026_2.py) → [입력 CSV 생성](../../tools/build_synthetic_inputs.py) → [엑셀 생성](../../tools/build_synthetic_workbook.py) → [추출기](../../tools/extract.py) → `data/generated/` → Java `DataLoader`.
 
 런타임은 CSV를 읽는다. xlsx와 합성 도구가 실제 학생 이동을 관측하는 것은 아니다. 합성 생성기는 별도 Python 의존성을 사용하며 Java 런타임과 표준 라이브러리 기반 추출기는 구분해야 한다.
 
-건축·식품 관련 세부전공 인원은 원천 집계에 없어서, **사용자가 선택한 개설 전공별 완료 좌석 비중**으로 가상 배분했다. 최대 잔여 방식과 학번·seed의 CRC32는 재현 가능한 정수 배정을 위한 구현 정책이다. 실제 세부전공 인원 비율을 확인한 자료가 아니다. 학군후보생 자격 자료가 없어 해당 전용 과목은 배정하지 않는다. 합성 결과의 미배정·비대면·학점 부족 한계는 [원천 설명](../data/simulation_source/README.md)에 남아 있다.
+건축·식품 관련 세부전공 인원은 원천 집계에 없어서, **사용자가 선택한 개설 전공별 완료 좌석 비중**으로 가상 배분했다. 최대 잔여 방식과 학번·seed의 CRC32는 재현 가능한 정수 배정을 위한 구현 정책이다. 실제 세부전공 인원 비율을 확인한 자료가 아니다. 학군후보생 자격 자료가 없어 해당 전용 과목은 배정하지 않는다. 합성 결과의 미배정·비대면·학점 부족 한계는 [원천 설명](../../data/simulation_source/README.md)에 남아 있다.
 
 강의실 정원은 `제한인원`을 우선 사용하고 없으면 수강인원현황의 `계`로 대체한다. 같은 강의실의 정원은 최대값, 층 정원은 해당 강의실 정원의 합이다. 이는 **수업 데이터에서 유도한 모델 분모**이며 건축물대장·소방 기준의 법정 수용 인원이 아니다. 호수로 추출한 층 목록 역시 건물 전체 층수 장부가 아니다.
 
@@ -43,14 +43,14 @@
 
 | 출처 | 적용 위치 | 확인 상태와 한계 |
 |---|---|---|
-| 학교 장애학생지원센터 [안전보행 안내](https://support.sunmoon.ac.kr/html/data/data03.asp), [지도 원본](https://support.sunmoon.ac.kr/images/subpage/map02.jpg) | [장소 좌표](../data/campus_places.csv), [보행망](../data/campus_walks.csv), 화면 배경 | **공식 지도 → 수기 추출.** 지도상의 길·건물 위치가 출처이며 정확한 측량 좌표·보도 폭·출입 가능 시간의 근거는 아님 |
-| [브이월드](https://www.vworld.kr), [위성지도](https://map.vworld.kr/map/dtkmap.do?mode=MAPW201), [검색 API](https://api.vworld.kr/req/search), [WFS](https://api.vworld.kr/req/wfs) | [API 조사 도구](../MapApi/map.py), [축척 계산](../MapApi/campus_scale.py) | 공식 공간정보 서비스. POI 대응으로 축척을 추정했고 위성 영상으로 동선을 보조 확인. API가 있다는 사실만으로 캠퍼스 내부 보도 폭을 확보한 것은 아님 |
+| 학교 장애학생지원센터 [안전보행 안내](https://support.sunmoon.ac.kr/html/data/data03.asp), [지도 원본](https://support.sunmoon.ac.kr/images/subpage/map02.jpg) | [장소 좌표](../../data/campus_places.csv), [보행망](../../data/campus_walks.csv), 화면 배경 | **공식 지도 → 수기 추출.** 지도상의 길·건물 위치가 출처이며 정확한 측량 좌표·보도 폭·출입 가능 시간의 근거는 아님 |
+| [브이월드](https://www.vworld.kr), [위성지도](https://map.vworld.kr/map/dtkmap.do?mode=MAPW201), [검색 API](https://api.vworld.kr/req/search), [WFS](https://api.vworld.kr/req/wfs) | [API 조사 도구](../../MapApi/map.py), [축척 계산](../../MapApi/campus_scale.py) | 공식 공간정보 서비스. POI 대응으로 축척을 추정했고 위성 영상으로 동선을 보조 확인. API가 있다는 사실만으로 캠퍼스 내부 보도 폭을 확보한 것은 아님 |
 | [학교 캠퍼스맵](https://sunmoon.ac.kr/intro/campusmap/), [360 VR](https://sunmoon.ac.kr/360vr/) | 건물·출입구 후보 위치 대조 | **공식 안내 자료.** 현재 학생 주출입구·잠금·경사·무장애 경로를 현장에서 확인한 기록은 아님 |
-| [카카오맵 참조 위치](https://map.kakao.com/?urlX=516722.0&urlY=916937.0&itemId=17065189) 및 사용자 거리 문서 | [건물 쌍 45개 참고 CSV](../data/reference/lecture_entrance_distances_provisional.csv) | **잠정 참고 자료.** 본관–인문 경로의 약 209m를 210m로 기록. 나머지를 모두 독립 실측한 자료가 아니며 10m 반올림·왕복 동일 가정 포함 |
+| [카카오맵 참조 위치](https://map.kakao.com/?urlX=516722.0&urlY=916937.0&itemId=17065189) 및 사용자 거리 문서 | [건물 쌍 45개 참고 CSV](../../data/reference/lecture_entrance_distances_provisional.csv) | **잠정 참고 자료.** 본관–인문 경로의 약 209m를 210m로 기록. 나머지를 모두 독립 실측한 자료가 아니며 10m 반올림·왕복 동일 가정 포함 |
 
-축척 **1px=1.1063m**는 POI와 지도 좌표 8쌍을 2D 유사변환으로 적합한 **추정값**이다. [설계 기록](ARCHITECTURE.md)은 RMS 잔차 16.5m, 최대 33.1m와 대응점 제외 시 축척 변화를 남긴다. 정밀 측량이나 모든 구간의 오차 보증으로 해석하면 안 된다. 계산 도구가 요구하는 `build/vworld_places.json` 원자료 캐시는 이 기준 커밋에 추적되지 않아, 저장소만으로 당시 적합을 그대로 재현할 근거가 부족하다. 주석의 “잔차는 지도 왜곡이지 매칭 오류가 아님”이라는 단정도 별도 검증 자료가 부족하다.
+축척 **1px=1.1063m**는 POI와 지도 좌표 8쌍을 2D 유사변환으로 적합한 **추정값**이다. [설계 기록](../architecture/ARCHITECTURE.md)은 RMS 잔차 16.5m, 최대 33.1m와 대응점 제외 시 축척 변화를 남긴다. 정밀 측량이나 모든 구간의 오차 보증으로 해석하면 안 된다. 계산 도구가 요구하는 `build/vworld_places.json` 원자료 캐시는 이 기준 커밋에 추적되지 않아, 저장소만으로 당시 적합을 그대로 재현할 근거가 부족하다. 주석의 “잔차는 지도 왜곡이지 매칭 오류가 아님”이라는 단정도 별도 검증 자료가 부족하다.
 
-거리 문서에서 사용한 다른 캡처의 **30m/60px=0.5m/px**는 해당 이미지에만 적용한다. 런타임 지도 축척과 섞지 않는다. 건물 쌍 45개 자료는 런타임 입력이 아니며 개별 WALK 간선을 그 총거리로 치환하지 않는다. 자세한 출처는 [참고 거리 설명](../data/reference/README.md), [거리 문서](distances/README.md), [보행망 조사](WALK_NETWORK.md)에 있다.
+거리 문서에서 사용한 다른 캡처의 **30m/60px=0.5m/px**는 해당 이미지에만 적용한다. 런타임 지도 축척과 섞지 않는다. 건물 쌍 45개 자료는 런타임 입력이 아니며 개별 WALK 간선을 그 총거리로 치환하지 않는다. 자세한 출처는 [참고 거리 설명](../../data/reference/README.md), [거리 문서](../research/distances/README.md), [보행망 조사](../models/WALK_NETWORK.md)에 있다.
 
 보행망의 좌표·굴곡·건물 접속점은 수기로 근사한 부분이 있다. 실제 모든 문, 횡단 위치, 유효 폭, 경사, 상시 개방 여부가 확정된 네트워크는 아니다.
 
@@ -65,15 +65,15 @@
 | 학교 [105동 사진](https://smrc.sunmoon.ac.kr/dorm/img/b_105.JPG), [106동 사진](https://smrc.sunmoon.ac.kr/dorm/img/b_106.JPG) | C/D 건물군 보조 대조 | 기존 조사에서 같은 사진으로 기록되어 개별 105/106 식별 근거로 부족 |
 | [나무위키 보조 자료](https://m.namu.moe/w/선문대학교/캠퍼스) | N=101, S=102 등의 신·구 이름 교차 확인 | **비공식 자료.** 특히 N/S 개별 대응을 학교가 직접 확정한 근거와 동급으로 쓰지 않음 |
 | 2026-11-03 사용자 지정 “c 105 d 106으로 표기해줘” | C=105, D=106 표시명 | **사용자 결정.** 공식 공개 자료만으로 두 동을 각각 식별했다는 의미가 아님 |
-| [생활관 정원 CSV](../data/dorms.csv) | 합성 거주자의 동별 성별·인원 검증 | 주석에 “학교 제공 자료, 2026-08-16 확인”으로 기록. 합계 2,460명. **전달 원문·공식 URL·입사 현원/시설 정원의 구분이 부족함** |
+| [생활관 정원 CSV](../../data/dorms.csv) | 합성 거주자의 동별 성별·인원 검증 | 주석에 “학교 제공 자료, 2026-08-16 확인”으로 기록. 합계 2,460명. **전달 원문·공식 URL·입사 현원/시설 정원의 구분이 부족함** |
 
-[표시명 대응 조사](changes/DORM_DISPLAY_NAMES.md)와 [표시명 CSV](../data/dorm_display_names.csv)는 표시를 위한 자료다. **표시명 연결은 완료됐지만 `dorms.csv`의 `place`는 모두 비어 있다.** 따라서 추출기는 숫자 동별 합성 인원은 보존·검증하면서 지도 출발 위치만 8개 노드에 균등 대용한다. 동별 정원 비율이 실제 출발지에 반영됐다고 설명하면 잘못이다.
+[표시명 대응 조사](../archive/changes/DORM_DISPLAY_NAMES.md)와 [표시명 CSV](../../data/dorm_display_names.csv)는 표시를 위한 자료다. **표시명 연결은 완료됐지만 `dorms.csv`의 `place`는 모두 비어 있다.** 따라서 추출기는 숫자 동별 합성 인원은 보존·검증하면서 지도 출발 위치만 8개 노드에 균등 대용한다. 동별 정원 비율이 실제 출발지에 반영됐다고 설명하면 잘못이다.
 
 통학생은 5개 진입 지점에 CRC32로 균등 배분한다. 실제 교통수단·교문별 유입량·셔틀 배차 자료가 없어서 정한 **임시 정책**이다. 생활관은 캠퍼스 등교 출입 노드로 쓰며, 생활관 내부 층별 이동을 모델링하지 않는다.
 
 ## 4 보행 병목과 합류 관련 논문
 
-아래 5편은 [병목 모델 문서](BOTTLENECK_MODEL.md)에 인용되어 있다. 구현은 방향별 수요·공유 처리율·진입 대기·구간 이동을 나누는 데 참고했다. 논문별 실험 조건·수치·미시 행동을 그대로 재현한 모델은 아니다.
+아래 5편은 [병목 모델 문서](../models/BOTTLENECK_MODEL.md)에 인용되어 있다. 구현은 방향별 수요·공유 처리율·진입 대기·구간 이동을 나누는 데 참고했다. 논문별 실험 조건·수치·미시 행동을 그대로 재현한 모델은 아니다.
 
 | 문헌 | 구현과의 연결 | 이번 확인 수준 |
 |---|---|---|
@@ -89,11 +89,11 @@
 
 ## 5 엘리베이터
 
-출처는 [국가승강기정보센터](https://www.elevator.go.kr/opn/MainPage.do)의 개별 호기 등록정보다. 2026-11-02 조사 기록과 호기 식별자는 [조사 문서](research/ELEVATOR_RESEARCH.md), [20대 조사 JSON](../data/research/elevators_asan_2026-11-02.json)에 보관되어 있다. 이번 출처 정리에서 20대를 다시 조회한 것은 아니다.
+출처는 [국가승강기정보센터](https://www.elevator.go.kr/opn/MainPage.do)의 개별 호기 등록정보다. 2026-11-02 조사 기록과 호기 식별자는 [조사 문서](../research/ELEVATOR_RESEARCH.md), [20대 조사 JSON](../../data/research/elevators_asan_2026-11-02.json)에 보관되어 있다. 이번 출처 정리에서 20대를 다시 조회한 것은 아니다.
 
 등록 정원·하중·정격속도·운행구간·설치·검사 정보는 **공식 등록 사양**이다. 운행구간은 실제 정차 층 목록, 학생 이용 가능 여부 또는 현재 정상 운행의 보증이 아니다. 개별 상세 화면은 동적이어서 홈페이지 링크만으로 재현되지 않을 수 있으며 **승강기번호**로 재조회해야 한다.
 
-실제 적용은 [호기별 설정 CSV](../data/elevator_scenario.csv)와 [모델 문서](ELEVATOR_MODEL.md)를 따른다. 2026-11-04 사용자 승인으로 13대를 활성화했다. 평균 대기 30초, 문 개폐·승하차 8초, 층고 4m, 등록범위와 앱 등록층의 교집합 전층 정차는 모두 **임시가정**이다. 실제 배차·만차 미탑승·정원에 따른 동적 대기를 계산하지 않는다.
+실제 적용은 [호기별 설정 CSV](../../data/elevator_scenario.csv)와 [모델 문서](../models/ELEVATOR_MODEL.md)를 따른다. 2026-11-04 사용자 승인으로 13대를 활성화했다. 평균 대기 30초, 문 개폐·승하차 8초, 층고 4m, 등록범위와 앱 등록층의 교집합 전층 정차는 모두 **임시가정**이다. 실제 배차·만차 미탑승·정원에 따른 동적 대기를 계산하지 않는다.
 
 원화관 2대는 등록 2~7층과 앱 층 대응이 미확정이다. `이공학관-2` 1대의 건물 대응도 미확정이다. 도서관 3대·학생회관 1대는 앱의 단일 층 모델 때문에 비활성이다. 이 7대를 “학교에 엘리베이터가 없어서 제외”했다고 해석하면 안 된다. 조사 문서 중 “아직 반영하지 않았다”라는 과거 본문은 문서 머리의 후속 구현 기록과 시점이 다르다.
 
@@ -115,7 +115,7 @@
 | 엘리베이터 시간 | 대기 30초, 문·승하차 8초, 층고 4m | 사용자 승인 임시값. 등록 사양에서 얻은 값이 아님 |
 | 생활관·통학생 출발지 | 지도상 8곳·진입 5곳 균등 대용 | 관측 유입 비중 아님. 생활관 표시명 연결과 실제 배분 보정은 별개 |
 
-상수는 [추출기](../tools/extract.py), [시뮬레이션 엔진](../src/campusflow/simulation/SimulationEngine.java), [기존 혼잡도 분석](../src/campusflow/simulation/CongestionAnalyzer.java), [보행 설정](../data/walk_scenario.csv)에 있다. 사용자 승인 여부와 경험적 타당성은 서로 다른 문제다.
+상수는 [추출기](../../tools/extract.py), [시뮬레이션 엔진](../../src/campusflow/simulation/SimulationEngine.java), [기존 혼잡도 분석](../../src/campusflow/simulation/CongestionAnalyzer.java), [보행 설정](../../data/walk_scenario.csv)에 있다. 사용자 승인 여부와 경험적 타당성은 서로 다른 문제다.
 
 `RouteFinder`의 Dijkstra 탐색, 선착순 처리, 최소제곱 적합은 코드·설계에서 확인되는 알고리즘이다. **원 논문이나 특정 교재를 직접 참고했다는 기록은 확보하지 못했다.** 출처 목록을 채우려고 고전 논문을 소급해 “참고한 자료”로 추가하지 않았다. 회귀 테스트와 `Verify`는 구현의 일관성을 확인하며, 가정값이 실제 캠퍼스를 재현한다는 검증은 아니다.
 
@@ -123,15 +123,15 @@
 
 | 출처 | 용도 | 한계 |
 |---|---|---|
-| Google [MediaPipe Object Detector 공식 문서](https://developers.google.com/edge/mediapipe/solutions/vision/object_detector) | [영상 검출 설계](../vision/README.md), 탐지 결과·좌표·모델 사용 방식 | 이번 공식 문서 접근 확인. 객체 탐지와 사람 추적·출입 계수는 별도 기능 |
-| Google [EfficientDet-Lite0 int8 v1 모델 파일](https://storage.googleapis.com/mediapipe-models/object_detector/efficientdet_lite0/int8/1/efficientdet_lite0.tflite) | 저장소의 사람 탐지 기준 모델 | [모델 설명](../vision/models/README.md)에 크기·SHA-256 보관. 파일 식별과 캠퍼스 인식 정확도 검증은 구분 |
-| [PostgreSQL 18 연결 설정 공식 문서](https://www.postgresql.org/docs/18/runtime-config-connection.html) | [DB 설치 안내](POSTGRESQL_SETUP.md), 접속·수집 설정 | 운영 설정 참고. 시뮬레이터가 DB를 직접 조회한다는 증거가 아님 |
+| Google [MediaPipe Object Detector 공식 문서](https://developers.google.com/edge/mediapipe/solutions/vision/object_detector) | [영상 검출 설계](../../vision/README.md), 탐지 결과·좌표·모델 사용 방식 | 이번 공식 문서 접근 확인. 객체 탐지와 사람 추적·출입 계수는 별도 기능 |
+| Google [EfficientDet-Lite0 int8 v1 모델 파일](https://storage.googleapis.com/mediapipe-models/object_detector/efficientdet_lite0/int8/1/efficientdet_lite0.tflite) | 저장소의 사람 탐지 기준 모델 | [모델 설명](../../vision/models/README.md)에 크기·SHA-256 보관. 파일 식별과 캠퍼스 인식 정확도 검증은 구분 |
+| [PostgreSQL 18 연결 설정 공식 문서](https://www.postgresql.org/docs/18/runtime-config-connection.html) | [DB 설치 안내](../guides/POSTGRESQL_SETUP.md), 접속·수집 설정 | 운영 설정 참고. 시뮬레이터가 DB를 직접 조회한다는 증거가 아님 |
 | Tailscale [빠른 시작](https://tailscale.com/docs/how-to/quickstart), [다운로드](https://tailscale.com/download) | 팀 장비 간 DB 접속 안내 | 네트워크 설치 자료. 데이터 정확도·서비스 가용성의 근거가 아님 |
-| [DBeaver 공식 다운로드](https://dbeaver.io/download/) | [팀 DB 안내](POSTGRESQL_TEAM_GUIDE.md)의 접속 도구 | 도구 설치 출처 |
+| [DBeaver 공식 다운로드](https://dbeaver.io/download/) | [팀 DB 안내](../guides/POSTGRESQL_TEAM_GUIDE.md)의 접속 도구 | 도구 설치 출처 |
 
 영상 모델은 EfficientDet-Lite0 int8 기준이며 C270 실험 계획과 과거 요구사항 문서의 C920 표기가 서로 다르다. 문서 시점·목표 장비와 실제 측정 장비를 구분해야 한다. SSD MobileNetV2 같은 대안 검토를 이미 적용한 모델로 쓰지 않는다. 현재 자료만으로 교내 정확도·지속 FPS·추적 및 선 통과 계수·시뮬레이터 실시간 연동이 검증됐다고 말할 수 없다.
 
-[CSV 수집 파이프라인](../pipeline/README.md)은 검증·PostgreSQL 적재를 위한 별도 도구다. GUI의 CSV 입력 구조와 구분한다. 환경변수·비밀번호·장비 접속 주소는 출처 목록에 복사하지 않는다.
+[CSV 수집 파이프라인](../../pipeline/README.md)은 검증·PostgreSQL 적재를 위한 별도 도구다. GUI의 CSV 입력 구조와 구분한다. 환경변수·비밀번호·장비 접속 주소는 출처 목록에 복사하지 않는다.
 
 ## 8 최근 건물 층수 조사와 아직 쓰지 않은 자료
 
@@ -157,4 +157,4 @@
 5. 당시 VWorld 대응점 원자료와 적합 결과를 재현할 수 있게 보관한다. API 비밀키는 포함하지 않는다.
 6. 건축물대장 실제 응답을 확보한 뒤 건물·층·현재 이용 용도를 대조한다. 장부의 법적 용도와 학생의 실제 접근 가능성도 구분한다.
 
-보관 회의록·요구사항은 프로젝트 결정의 내부 기록이다. 외부 원천 자료를 대신하지 않으며, 과거 인원·테스트 수·장비명과 현재 구현이 다르면 작성 시점을 함께 확인한다. 관련 기록은 [아키텍처](ARCHITECTURE.md), [결함 이력](DEFECTS.md), [요구사항](CampusFlow_요구사항명세서.md)에 연결되어 있다.
+보관 회의록·요구사항은 프로젝트 결정의 내부 기록이다. 외부 원천 자료를 대신하지 않으며, 과거 인원·테스트 수·장비명과 현재 구현이 다르면 작성 시점을 함께 확인한다. 관련 기록은 [아키텍처](../architecture/ARCHITECTURE.md), [결함 이력](../quality/DEFECTS.md), [요구사항](../requirements/REQUIREMENTS.md)에 연결되어 있다.
