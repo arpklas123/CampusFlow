@@ -44,6 +44,9 @@ class Store:
 
     def save(self, events, timestamp, checkpoint, degraded=False, reasons=()):
         with self.db:
+            initial, ins, outs = self.db.execute("SELECT initial_count,ins,outs FROM sessions WHERE id=?",
+                                                (self.session_id,)).fetchone()
+            negative = initial is not None and initial + ins - outs < 0
             for event in events:
                 payload = encode(event)
                 found = self.db.execute("SELECT session,payload FROM events WHERE id=?", (event["event_id"],)).fetchone()
@@ -56,6 +59,16 @@ class Store:
                 self.db.execute("INSERT INTO outbox(event_id) VALUES (?)", (event["event_id"],))
                 self.db.execute("UPDATE sessions SET ins=ins+?,outs=outs+? WHERE id=?",
                                 (int(event["direction"] == "IN"), int(event["direction"] == "OUT"), self.session_id))
+                ins += int(event["direction"] == "IN")
+                outs += int(event["direction"] == "OUT")
+                negative = negative or (initial is not None and initial + ins - outs < 0)
+            if negative:
+                # Persist even when a later event (including in this batch) returns the count to zero.
+                self.db.execute("UPDATE sessions SET degraded=1 WHERE id=?", (self.session_id,))
+                recorded = self.db.execute("SELECT 1 FROM quality WHERE session=? AND reason='negative_occupancy' LIMIT 1",
+                                           (self.session_id,)).fetchone()
+                if recorded is None:
+                    self.db.execute("INSERT INTO quality VALUES (?,?,?)", (self.session_id, timestamp, "negative_occupancy"))
             for reason in reasons:
                 last = self.db.execute("SELECT timestamp,reason FROM quality WHERE session=? ORDER BY timestamp DESC LIMIT 1",
                                        (self.session_id,)).fetchone()

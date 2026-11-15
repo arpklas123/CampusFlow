@@ -171,6 +171,7 @@ class LocalTracker:
     def __init__(self, fps=10):
         import supervision as sv
         self.sv = sv
+        self.unconfirmed = []
         self.tracker = sv.ByteTrack(track_activation_threshold=0.25, lost_track_buffer=5,
                                     minimum_matching_threshold=0.8, frame_rate=fps,
                                     minimum_consecutive_frames=1)
@@ -186,9 +187,12 @@ class LocalTracker:
             data = sv.Detections.empty()
         tracked = self.tracker.update_with_detections(data)
         result = []
+        matched = set()
         if tracked.tracker_id is not None:
             for index, local_id in zip(tracked.data.get("source_index", []), tracked.tracker_id):
                 detection = detections[int(index)]
                 detection.local_id = int(local_id)
                 result.append(detection)
+                matched.add(int(index))
+        self.unconfirmed = [detection for index, detection in enumerate(detections) if index not in matched]
         return result

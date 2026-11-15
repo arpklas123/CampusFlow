@@ -108,6 +108,7 @@ class Frame:
     detections: list[Detection] = field(default_factory=list)
     timestamp_basis: str = "host_monotonic_receive"
     received_at: float | None = None
+    unconfirmed: list[Detection] = field(default_factory=list)
 
     def __post_init__(self):
         if self.camera not in ("a", "b") or isinstance(self.sequence, bool) or not isinstance(self.sequence, int) or self.sequence < 0:
