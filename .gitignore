@@ -29,3 +29,7 @@ vision/models/*
 !vision/models/README.md
 !vision/models/efficientdet_lite0_int8.tflite
 vision/output/
+vision/.venv/
+vision/.cache/
+vision/recordings/
+vision/local/

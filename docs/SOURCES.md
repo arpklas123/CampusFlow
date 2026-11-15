@@ -129,11 +129,98 @@
 | Tailscale [빠른 시작](https://tailscale.com/docs/how-to/quickstart), [다운로드](https://tailscale.com/download) | 팀 장비 간 DB 접속 안내 | 네트워크 설치 자료. 데이터 정확도·서비스 가용성의 근거가 아님 |
 | [DBeaver 공식 다운로드](https://dbeaver.io/download/) | [팀 DB 안내](POSTGRESQL_TEAM_GUIDE.md)의 접속 도구 | 도구 설치 출처 |
 
-영상 모델은 EfficientDet-Lite0 int8 기준이며 C270 실험 계획과 과거 요구사항 문서의 C920 표기가 서로 다르다. 문서 시점·목표 장비와 실제 측정 장비를 구분해야 한다. SSD MobileNetV2 같은 대안 검토를 이미 적용한 모델로 쓰지 않는다. 현재 자료만으로 교내 정확도·지속 FPS·추적 및 선 통과 계수·시뮬레이터 실시간 연동이 검증됐다고 말할 수 없다.
+영상 모델은 EfficientDet-Lite0 int8 기준이며 기존 C270 실험 계획과 과거 요구사항 문서의 C920 표기가 서로 다르다. **2026-11-11 사용자가 C920 두 대를 이용한 3차원 출입 측정 방향을 지정했다.** 이는 장비·측정 방식의 요구이며 현장 검증 완료를 뜻하지 않는다. 문서 시점·목표 장비와 실제 측정 장비를 구분해야 한다. SSD MobileNetV2 같은 대안 검토를 이미 적용한 모델로 쓰지 않는다. 현재 자료만으로 교내 정확도·지속 FPS·추적 및 선 통과 계수·시뮬레이터 실시간 연동이 검증됐다고 말할 수 없다.
 
 [CSV 수집 파이프라인](../pipeline/README.md)은 검증·PostgreSQL 적재를 위한 별도 도구다. GUI의 CSV 입력 구조와 구분한다. 환경변수·비밀번호·장비 접속 주소는 출처 목록에 복사하지 않는다.
 
+### C920 두 대의 3차원 측정 검토 2026년 11월 11일
+
+다음 자료는 [스테레오 비전 설계](../vision/docs/ARCHITECTURE.md)에 참고했다. 전부 제공 기관의 공개 문서를 2026-11-11 확인했으며 실행 코드에는 아직 적용하지 않았다. OpenCV 문서는 4.13.0 기준이고 Logitech 페이지의 발행일은 확정하지 못했다.
+
+| 자료와 제공 기관 | 참고 범위 | 확인 한계 |
+|---|---|---|
+| Logitech [C920 공식 사양](https://support.logi.com/hc/en-us/articles/360023307294-C920-Technical-Specifications) | USB/UVC·자동 초점·최대 1080p 30fps | 두 대 동시 성능·노출 동기화 보장 자료는 확보하지 못함 |
+| OpenCV [보정과 3차원 복원](https://docs.opencv.org/4.13.0/d9/d0c/group__calib3d.html) | 내부·스테레오 보정, 대응점 삼각측량 | 함수 제공과 해당 출입구의 복원 정확도는 별개 |
+| OpenCV [VideoCapture](https://docs.opencv.org/4.13.0/d8/dfe/classcv_1_1VideoCapture.html) | grab/retrieve로 다중 카메라 프레임 시차 감소 | 하드웨어 동시 노출이나 호스트 수신 시각의 정확한 촬영 시각 보장 아님 |
+| OpenCV [ArUco 마커 검출](https://docs.opencv.org/4.13.0/d5/dae/tutorial_aruco_detection.html) | 실측 마커와 보정값 기반 자세 추정 | 문틀 위치 등록에 사용하는 것은 프로젝트 제안. 일반적인 문 자동 인식 검증 아님 |
+| OpenCV [StereoSGBM](https://docs.opencv.org/4.13.0/d2/d85/classcv_1_1StereoSGBM.html) | 조밀한 깊이 영상 후보 | 채택·설치 각도 적합성·처리 성능 미검증 |
+| Google [Pose Landmarker](https://developers.google.com/edge/mediapipe/solutions/vision/pose_landmarker) | 두 영상의 신체 대응점 후보와 신체 좌표 정의 | 모델 추가 미결정. 신체 중심 3차원 좌표가 문 기준 월드 위치를 곧바로 제공하는 것은 아님 |
+
+문 통과면·중립 구간·상태 전이·불확실 관측 보류는 설계 제안이다. 보완 설계의 잠정 허용 오차·모델 선정은 현장 검증 전이며, 설치 간격·실제 처리 장치는 미확정이다. 문 자동 인식이나 Pi 4 성능을 확인된 사실로 취급하지 않는다.
+
+### 3차원 측정 모델과 검증 설계 보완
+
+2026-11-11 사용자가 비상업용 모델도 허용하며 구현·검증·수정에 사용할 설계 보완을 요청했다. 아래는 제공자 원문을 확인한 **설계 참고/선정**이며 모델 다운로드·패키지 설치·측정 완료가 아니다. 상세 설계는 [모델 선정](../vision/docs/MODEL_SELECTION.md), [구현 명세](../vision/docs/IMPLEMENTATION_SPEC.md), [검증 계획](../vision/docs/VALIDATION_PLAN.md)에 있다.
+
+| 출처와 제공자 | 적용 범위 | 확인 수준과 한계 |
+|---|---|---|
+| OpenMMLab [RTMPose 설명](https://github.com/open-mmlab/mmpose/blob/main/projects/rtmpose/README.md), [MMPose 조건](https://github.com/open-mmlab/mmpose/blob/main/LICENSE) | 다중 사람 2D 관절 기본 후보 | 코드 Apache-2.0 확인. 공식 벤치마크를 C920 두 스트림의 성능으로 전용하지 않음 |
+| Tau-J [RTMLib](https://github.com/Tau-J/rtmlib), [Body 모델 설정](https://github.com/Tau-J/rtmlib/blob/main/rtmlib/tools/solution/body.py), [코드 조건](https://github.com/Tau-J/rtmlib/blob/main/LICENSE) | YOLOX-m HumanArt + RTMPose-m balanced 및 경량 비교 모델 식별 | 코드 Apache-2.0, 공식 배포 URL 확인. 실제 ONNX 파일의 조건·SHA-256·리비전은 미확인 |
+| Megvii [YOLOX 조건](https://github.com/Megvii-BaseDetection/YOLOX/blob/main/LICENSE) | 사람 검출기 원 코드의 조건 확인 | Apache-2.0. 모든 학습 데이터/파생 체크포인트의 조건까지 자동 확정하지 않음 |
+| FoundationVision [ByteTrack 원 구현](https://github.com/FoundationVision/ByteTrack), [조건](https://github.com/FoundationVision/ByteTrack/blob/main/LICENSE) | 카메라별 로컬 추적 기본 후보 | 원 코드 MIT 확인. 카메라 간 동일 인물 대응이나 현장 ID 정확도 보장은 아님 |
+| IDEA-Research [Grounding DINO](https://github.com/IDEA-Research/GroundingDINO), [tiny 모델 카드](https://huggingface.co/IDEA-Research/grounding-dino-tiny), [코드 조건](https://github.com/IDEA-Research/GroundingDINO/blob/main/LICENSE) | 텍스트 기반 문 후보 제안 | 코드/카드 Apache-2.0 표기. 문틀 3D 모서리·문 방향을 직접 확정하는 모델은 아님 |
+| Meta [SAM 2](https://github.com/facebookresearch/sam2), 공식 README의 License 절 | 문 영역 보완 후보 | 공식 코드·체크포인트 Apache-2.0 명시 확인. 분할 경계가 물리 문틀 대응점이라는 보장은 없음 |
+| NVIDIA [FoundationStereo](https://github.com/NVlabs/FoundationStereo), [사용 조건](https://github.com/NVlabs/FoundationStereo/blob/master/LICENSE) | 선택적 스테레오 깊이 비교 | 2025 연구·공개 구현. 조건은 비상업 연구 목적 한정. 정렬된 좌우 영상·내부 파라미터·기선 요구 확인. 다운로드 파일별 조건·현장 성능 미검증 |
+| Ultralytics [YOLO11](https://docs.ultralytics.com/models/yolo11/), [추적 문서](https://docs.ultralytics.com/modes/track/), [제공자 조건 안내](https://www.ultralytics.com/license) | pose/추적 대안 검토와 기본 선정 제외 이유 | 제공자가 AGPL-3.0 또는 Enterprise 조건 안내. 사용자 비상업 허용을 코드 공개 승인으로 확대하지 않음 |
+
+전부 2026-11-11 확인했다. 구현 명세의 비용 가중치·골반 대표점·품질 보류·파일 계약과 검증 계획의 20ms·5cm·98% 등은 **프로젝트의 초기 설계/목표 제안**이다. 논문에서 도출된 캠퍼스 검증값이나 달성 결과로 인용하지 않는다.
+
+[로컬 3D 설명 화면](../vision/docs/overview.html)은 위 설계를 설명하기 위해 직접 만든 가상 좌표·투영·궤적·상태 전이 예시다. 카메라 입력·사람/깊이 모델·실제 관절 복원은 실행하지 않으며, 모든 공간 크기와 궤적·시간·초기 인원은 설명용 가정이다. 문 앞 되돌아감·가림·양방향 통과를 비교할 수 있지만 장비 정확도나 모델 성능 검증 자료로 사용하지 않는다.
+
+사용자 요청으로 문틀 양옆·위쪽 벽과 벽 투명 표시를 추가했다. 벽 두께·높이·개구부는 직접 설정한 설명용 도형이며 실제 건물 치수나 광학 시뮬레이션 결과가 아니다. 3D 시점과 양쪽 가상 투영의 가림 표시를 보완하며, 벽 표시 옵션은 기존 예시 계수 결과를 바꾸지 않는다.
+
+### Raspberry Pi 5 8GB 라이브 목표 확인
+
+2026-11-11 사용자가 Raspberry Pi 5 8GB를 사용할 것이라고 확인했다. 가속기 보유 여부는 미확인이다. 최종 목표를 Pi 5 단독 라이브로 두고 경량 YOLOX-tiny + RTMPose-s 프로필을 첫 시험으로 정했다. 이것은 설계 판단이며 실측 성능 보장이 아니다.
+
+- Raspberry Pi 공식 [Pi 5 제품 사양](https://www.raspberrypi.com/products/raspberry-pi-5/) — 장치의 CPU·메모리·I/O와 냉각/전원 안내 확인. 2026-11-11 접근. 사양만으로 이 두 스트림 파이프라인의 FPS를 계산하지 않음.
+- ONNX Runtime 공식 [Raspberry Pi 배포 예제](https://onnxruntime.ai/docs/tutorials/iot-edge/rasp-pi-cv.html)와 [추론 빌드 안내](https://onnxruntime.ai/docs/build/inferencing.html) — Raspberry Pi/ARM 실행 경로의 근거. 예제 모델의 실행 가능성을 현재 모델 조합의 실시간 성능으로 확대하지 않음. 2026-11-11 확인.
+- Raspberry Pi 공식 [AI HAT 문서](https://www.raspberrypi.com/documentation/accessories/ai-hat-plus.html) — Pi 5의 Hailo 가속기와 지원 워크로드 설명. 가속기는 선택지이며 보유·모든 선정 모델의 호환·동시 FPS를 확인한 것은 아님. 2026-11-11 확인.
+
+기존 문서의 Pi 4 가능성은 과거 검토이며 현재 사용자 장치와 구분한다. 10쌍/s 목표는 자체 초기 시험 제안이다. Grounding DINO/SAM은 초기 설정, FoundationStereo는 PC 오프라인 비교로 분리한다. 실제 Pi의 지속 처리율·발열·전원·USB 유실·복수 인물 정확도는 아직 미검증이다.
+
+### RTMO는 교체 확정 없이 비교 후보로 검토
+
+2026-11-11 사용자가 RTMO를 제안하고 “고려만” 하도록 지정했다. 기본 모델 교체·설치·벤치마크는 수행하지 않았다. [모델 선정 문서](../vision/docs/MODEL_SELECTION.md)에 비교 후보로만 기록했다.
+
+- Peng Lu 외, [RTMO 논문 서지·초록](https://arxiv.org/abs/2312.07526): 2023 최초 제출, 2024 개정·CVPR 2024 채택 표기 확인. 별도 검출기 없는 다중 인물 포즈 구조의 근거이며 이번에는 논문 전체를 재현하거나 평가하지 않았다.
+- OpenMMLab [RTMO 공식 README](https://github.com/open-mmlab/mmpose/blob/main/projects/rtmo/README.md): RTMO-t body7 416×416와 RTMO-s body7 640×640의 ONNX 배포 링크·COCO 지표, 지연 측정이 V100 GPU/ONNX Runtime이라는 조건 확인. Pi 5의 속도 근거로 전용하지 않는다.
+- Tau-J [RTMLib Body 설정](https://github.com/Tau-J/rtmlib/blob/main/rtmlib/tools/solution/body.py)과 [RTMO 어댑터](https://github.com/Tau-J/rtmlib/blob/main/rtmlib/tools/pose_estimation/rtmo.py): 원문 코드 확인. 공개 호출이 관절·관절 점수만 반환하고 내부 검출 박스·점수를 추적기로 전달하려면 어댑터 보완이 필요함을 확인했다.
+
+확인일은 모두 2026-11-11이다. 복수 인물에 유리할 가능성과 비교 순서는 프로젝트 판단이며, 현장 골반 정확도·Pi FPS·실제 파일 조건/해시는 미검증이다.
+
+### Pi 저장 장치 용량 검토
+
+2026-11-11 공식 [시작 안내](https://www.raspberrypi.com/documentation/computers/getting-started.html)와 [Raspberry Pi SD 카드 안내](https://www.raspberrypi.com/products/sd-cards/)를 확인했다. 공식 OS 권장 용량과 프로젝트 저장 예산은 구분한다. 공식 안내는 Raspberry Pi OS용 32GB 이상, Lite용 16GB 이상을 권장하며 공식 카드 제품은 A2 등급과 32/64/128GB 구성을 안내한다.
+
+현재 프로젝트의 제안은 원본 영상 미보관 위주이면 64GB, 개발·모델 비교·짧은 시험 영상까지 저장하면 128GB다. OS·개발 환경·경량 모델·캐시에 15~30GB를 잡는 것은 계획 여유분이며 설치 실측값이 아니다. 프레임/관절 로그는 이벤트만 저장하는 것보다 커질 수 있으므로 보존 기간·회전 정책을 별도 설정해야 한다.
+
+영상 저장량 예시: 카메라당 압축 비트레이트를 4~8Mbps로 가정하면 두 대 합계 3.6~7.2GB/시간이다(`총 Mbps × 3600 / 8 / 1000`, 십진 GB). 해상도만으로 실제 저장량을 확정할 수 없고 비트레이트·코덱·가변률·오디오·컨테이너에 따라 달라진다. MJPEG/무압축을 이 계산으로 취급하지 않는다. 장시간 보관은 SD 용량만 늘리기보다 외부 SSD 저장을 별도 검토하는 제안이다.
+
+### 비전 설계 재검토
+
+2026-11-11 [비전 검토 기록](../vision/docs/REVIEW.md)을 추가했다. RTMLib [Body](https://github.com/Tau-J/rtmlib/blob/main/rtmlib/tools/solution/body.py)·[RTMO 어댑터](https://github.com/Tau-J/rtmlib/blob/main/rtmlib/tools/pose_estimation/rtmo.py)와 OpenCV [VideoCapture](https://docs.opencv.org/4.13.0/d8/dfe/classcv_1_1VideoCapture.html) 원문을 재확인했다. 공개 호출의 박스/검출 점수 전달과 검출 없음 계약, grab/retrieve의 시간 차 감소 범위를 검토했으며 실행 재현은 하지 않았다.
+
+10Hz의 3회 관측 간격 0.2초, 한 쌍 누락 시 공백 0.2초, 가상 조건의 문 양측 관측 길이 약 0.45m 및 순차 작업자 처리 예산 100ms/쌍은 자체 산술 검토다. 실측 설치 범위·Pi 처리 속도·논문 권장값이 아니다. 설명 HTML의 30Hz 정답 궤적과 실제 관측 검증을 구분하며, RTMO는 고려 단계로 유지한다.
+
+### 비전 기본 런타임 구현과 노캠 검증 2026년 11월 15일
+
+`vision/campusvision/`에 기본 경로를 구현했다. 공식 배포 [YOLOX-tiny HumanArt ZIP](https://download.openmmlab.com/mmpose/v1/projects/rtmposev1/onnx_sdk/yolox_tiny_8xb8-300e_humanart-6f3252f9.zip)과 [RTMPose-s body7 ZIP](https://download.openmmlab.com/mmpose/v1/projects/rtmposev1/onnx_sdk/rtmpose-s_simcc-body7_pt-body7_420e-256x192-acd4a1ef_20230504.zip)을 실제 내려받아 ONNX/ZIP SHA-256을 `models.py`에 고정했다. 로컬 manifest의 가중치 조건은 미확인 상태로 유지한다. Python 패키지 설치 메타데이터에서 RTMLib 0.0.16 Apache-2.0, Supervision 0.27.0.post2 MIT, ONNX Runtime 1.23.2 MIT 표기를 확인했다.
+
+- Tau-J [RTMLib YOLOX](https://github.com/Tau-J/rtmlib/blob/main/rtmlib/tools/object_detection/yolox.py)·[RTMPose](https://github.com/Tau-J/rtmlib/blob/main/rtmlib/tools/pose_estimation/rtmpose.py): 전처리·포즈 호출/좌표 계약에 사용했다. 실제 검출 신뢰도를 ByteTrack에 보존하기 위해 검출 해독 어댑터를 작성했고, 빈 박스에서 전신 포즈를 호출하지 않도록 했다.
+- Roboflow [Supervision 0.27.0.post2 ByteTrack](https://github.com/roboflow/supervision/blob/0.27.0.post2/supervision/tracker/byte_tracker/core.py): 카메라별 추적 인스턴스와 원 검출 인덱스를 유지하는 실제 실행 경로다. 원 ByteTrack 직접 포팅이라는 초기 제안을 이 MIT 배포 구현으로 구체화했다.
+- 기존 OpenCV 보정/삼각측량·VideoCapture 자료: 가상/실제 공통 `Rig`, 카메라 수집, 생성 체커보드 이미지의 보정 경로에 적용했다. 단조 수신 시각과 offset을 보존하며 노출 동기화를 검증한 것으로 표시하지 않는다.
+- OpenCV [4.12.0 공개 샘플 이미지](https://raw.githubusercontent.com/opencv/opencv/4.12.0/samples/data/messi5.jpg): 모델이 실제 이미지에서 검출·17관절 출력을 만드는 API 연결 시험에만 사용했다. 정답 주석이 없어 탐지 수·점수를 정확도라고 해석하지 않는다. 샘플 파일은 로컬 ignored 폴더에만 있고 재배포하지 않는다.
+
+사용자 요청으로 합성 사람 관절을 두 2D 시점에 투영한 뒤 같은 추적·대응·삼각측량·집계 코어로 재구성하는 시험을 추가했다. 서로 다른 높이의 통제된 2/4/6명 장면과 구분 근거가 없는 별도 장면을 나눴다. 이 결과는 실제 동시 측정 가능 인원·Pi FPS·카메라 성능의 근거가 아니다. 생성 체커보드도 이미지 처리/보정 논리 시험이며 실제 인쇄판이나 C920의 오차를 측정한 것이 아니다.
+
+SQLite 트랜잭션·유한 큐·로그 회전·이벤트 일대일 평가는 프로젝트 구현이며, 검증 기록은 [TEST_RESULTS](../vision/docs/TEST_RESULTS.md), 실행 범위는 [RUNBOOK](../vision/docs/RUNBOOK.md)에 있다. 자동 문 제안·선택적 깊이 모델·외부 DB 전송과 실제 장비 검증은 후속 범위다.
+
 ## 8 최근 건물 층수 조사와 아직 쓰지 않은 자료
+
+
+
+
 
 다음은 최근 대화에서 조사한 자료다. 위 기준 커밋의 건물·층 CSV를 이 자료로 바꾼 상태가 아니다. 모든 건물의 공적 장부를 확보한 것으로 설명하면 안 된다.
 

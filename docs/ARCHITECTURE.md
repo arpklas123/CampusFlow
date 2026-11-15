@@ -1,5 +1,9 @@
 # CampusFlow 아키텍처
 
+## C920 두 대의 3차원 출입 측정 검토
+
+사용자 지정 장비는 C920 두 대와 Raspberry Pi 5 8GB다. [측정 아키텍처](../vision/docs/ARCHITECTURE.md)에 따라 2026-11-15 Python 실행 코어를 구현했다. YOLOX-tiny HumanArt·RTMPose-s·ByteTrack과 좌우 대응·삼각측량·문 통과면 판정·SQLite 저장을 연결했으며 노캠 합성 입력, 녹화 재생, 보정, 수동 문 등록과 실험용 라이브 경로를 제공한다. 실행은 [절차서](../vision/docs/RUNBOOK.md), 검증 범위는 [결과](../vision/docs/TEST_RESULTS.md)를 따른다. 문 자동 인식, 현장 정확도와 Pi 5 처리 성능은 미검증이며 Java 시뮬레이터와 별도 비전 처리의 경계는 유지한다.
+
 ## 엘리베이터 평균 대기 모델 (2026-11-02)
 
 `Elevator`는 호기별 정차 층·정원·정격속도·시간 시나리오를 보존하며 `ElevatorLink`가
