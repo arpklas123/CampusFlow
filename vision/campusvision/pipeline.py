@@ -1,5 +1,7 @@
 import time
 
+import numpy as np
+
 from .association import WorldTracker, stereo_match
 from .crossing import CrossingCounter
 
@@ -15,12 +17,31 @@ class Pipeline:
         self.last_time = None
         self.processed = 0
         self.latencies = []
+        # Conservative 2D ROI of the finite doorway and a surrounding 3D slab.
+        self.door_rois = {}
+        for name, camera in (("a", rig.a), ("b", rig.b)):
+            corners = np.array([door.origin + door.width_axis * side * door.width / 2
+                                + door.up * height * door.height + door.normal * depth * settings.max_world_distance
+                                for side in (-1, 1) for height in (0, 1) for depth in (-1, 1)])
+            pixels = camera.project(corners)
+            front = (corners @ camera.R.T + camera.t)[:, 2] > .01
+            self.door_rois[name] = (np.r_[pixels.min(axis=0)-10, pixels.max(axis=0)+10]
+                                    if front.all() and np.isfinite(pixels).all() else None)
 
     def process(self, pair):
         start = time.perf_counter()
         t = pair.timestamp
         if self.last_time is not None and t <= self.last_time:
             raise ValueError("프레임 쌍 시각이 중복되거나 역순입니다.")
+        unconfirmed = 0
+        for frame in (pair.a, pair.b):
+            roi = self.door_rois[frame.camera]
+            for detection in frame.unconfirmed:
+                box = detection.bbox
+                if roi is None or (np.all(box[:2] <= roi[2:]) and np.all(box[2:] >= roi[:2])):
+                    unconfirmed += 1
+        if unconfirmed:
+            self.counter.invalidate("unconfirmed_detection_near_door")
         if pair.delta > self.settings.max_pair_dt + 1e-9:
             self.counter.invalidate("pair_time_delta")
             observations, unmatched = [], 0
@@ -55,7 +76,7 @@ class Pipeline:
         if len(self.latencies) > 10000:
             self.latencies.pop(0)
         return {"timestamp": t, "events": events, "tracks": tracks,
-                "unmatched": unmatched, "summary": self.store.summary()}
+                "unmatched": unmatched, "unconfirmed_near_door": unconfirmed, "summary": self.store.summary()}
 
     def interrupt(self, timestamp, reason):
         self.counter.invalidate(reason)

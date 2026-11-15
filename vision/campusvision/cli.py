@@ -109,6 +109,7 @@ def run_pairs(pairs, rig, door, settings, output, session_id, initial, experimen
                             frame.detections = detector.detect(frame.image)
                         if trackers:
                             frame.detections = trackers[frame.camera].update(frame.detections)
+                            frame.unconfirmed = list(trackers[frame.camera].unconfirmed)
                         if detector:
                             frame.detections = detector.estimate_pose(frame.image, frame.detections)
                     result = pipeline.process(pair)
@@ -119,6 +120,9 @@ def run_pairs(pairs, rig, door, settings, output, session_id, initial, experimen
                     result["observations2d"] = {frame.camera: [
                         {"bbox": d.bbox.tolist(), "score": d.score, "joints": d.joints.tolist(), "local_id": d.local_id}
                         for d in frame.detections] for frame in (pair.a, pair.b)}
+                    result["unconfirmed2d"] = {frame.camera: [
+                        {"bbox": d.bbox.tolist(), "score": d.score} for d in frame.unconfirmed]
+                        for frame in (pair.a, pair.b)}
                     log.write(result)
                     processed += 1
                     if display and display.show(pair, result) in (27, ord("q")):
@@ -169,7 +173,7 @@ def simulate(args):
 
 
 def replay(args):
-    from .capture import recorded_pairs
+    from .capture import recorded_pairs, recording_source_id
     from .geometry import Rig
     from .models import PoseDetector, sha256
     from .synthetic import read_detection_pairs
@@ -185,7 +189,7 @@ def replay(args):
     result = run_pairs(source, rig, door, Settings.load(args.config), args.output,
                        args.session, args.initial, args.experimental, timing, detector,
                        args.preview, max_pairs=args.max_pairs,
-                       source_id=sha256(directory / ("detections.jsonl" if synthetic else "frames.jsonl")))
+                       source_id=sha256(directory / "detections.jsonl") if synthetic else recording_source_id(directory))
     emit(result)
 
 

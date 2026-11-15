@@ -7,7 +7,7 @@ from pathlib import Path
 import cv2
 
 from .pairing import Pairer
-from .types import Frame, Pair
+from .types import Frame, Pair, fingerprint
 
 
 def source_value(value):
@@ -33,6 +33,7 @@ class StereoCapture:
         self.pairer = Pairer(max_dt, pair_capacity)
         self.threads, self.errors, self.cameras = [], [], []
         self.dropped = 0
+        self.last_received = {}
 
     def _worker(self, name, cap):
         sequence = 0
@@ -42,6 +43,7 @@ class StereoCapture:
                 received = time.monotonic()
                 if not ok:
                     raise RuntimeError(f"카메라 {name}: 프레임 수신 실패")
+                self.last_received[name] = received
                 offset = float(self.timing.get("offset_seconds", {}).get(name, 0))
                 frame = Frame(name, sequence, received + offset, image,
                               timestamp_basis="host_receive_plus_offset" if offset else "host_monotonic_receive",
@@ -80,6 +82,7 @@ class StereoCapture:
                                      "autofocus_readback": cap.get(cv2.CAP_PROP_AUTOFOCUS)})
                 thread = threading.Thread(target=self._worker, args=(name, cap), daemon=True)
                 self.threads.append(thread)
+                self.last_received[name] = time.monotonic()
                 thread.start()
         except Exception:
             self.__exit__(None, None, None)
@@ -87,21 +90,28 @@ class StereoCapture:
         return self
 
     def pairs(self, timeout=4.0):
-        last_pair = time.monotonic()
+        active_wait = 0.0
         while not self.stop_event.is_set():
             if self.errors:
                 raise RuntimeError("; ".join(self.errors))
+            now = time.monotonic()
+            for name, received in tuple(self.last_received.items()):
+                if now - received > timeout:
+                    raise RuntimeError(f"카메라 {name}: 프레임 수신 시간 초과")
+            waiting_since = now
             try:
                 frame = self.messages.get(timeout=.2)
             except queue.Empty:
-                if time.monotonic() - last_pair > timeout:
+                active_wait += time.monotonic() - waiting_since
+                if active_wait > timeout:
                     raise RuntimeError("카메라 시간 정렬/프레임 수신 시간 초과")
                 continue
             paired = self.pairer.push(frame)
+            active_wait += time.monotonic() - waiting_since
             for pair in paired:
-                last_pair = time.monotonic()
+                active_wait = 0.0
                 yield pair
-            if time.monotonic() - last_pair > timeout:
+            if active_wait > timeout:
                 raise RuntimeError("유효한 프레임 쌍이 없습니다. 시간 프로필과 카메라를 확인하세요.")
 
     def __exit__(self, *args):
@@ -143,6 +153,12 @@ class Recorder:
         for writer in self.writers.values():
             writer.release()
         self.metadata.close()
+
+
+def recording_source_id(directory):
+    from .models import sha256
+    directory = Path(directory)
+    return fingerprint({name: sha256(directory / name) for name in ("frames.jsonl", "a.avi", "b.avi")})
 
 
 def recorded_pairs(directory):
