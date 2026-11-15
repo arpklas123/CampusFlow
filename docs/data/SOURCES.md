@@ -244,7 +244,16 @@ SQLite 트랜잭션·유한 큐·로그 회전·이벤트 일대일 평가는 �
 - 근거 상태와 한계: 사용자 전달 제안과 개발 계획이다. 실제 API 연결·성능·비용·정확도 검증을 완료한 근거가 아니다. 약 4주 일정, 평가 질문 약 100개와 조건 해석 95% 목표는 제안값이며 실측 결과가 아니다. 모델·주소·인증 방식·한도는 API 제공 시 확인한다.
 - 사용자 편집 결정: 문서 제목 아래 팀·이름·작성일과 프로젝트 주제 표기는 삭제했다. 문서 본문의 사용·구현 계획은 유지했다.
 
-## 9 모호한 근거를 보완할 순서
+## 9 문 후보 자동 탐지 구현 추가 (2026-11-15)
+
+- 자료: IDEA Research 제공 `IDEA-Research/grounding-dino-tiny` [모델 카드](https://huggingface.co/IDEA-Research/grounding-dino-tiny/blob/a2bb814dd30d776dcf7e30523b00659f4f141c71/README.md), 리비전 `a2bb814dd30d776dcf7e30523b00659f4f141c71`. 원 논문은 Liu 외, 2023 공개/2024 ECCV이며 배포 체크포인트 자체 발행일은 미확인이다. 확인일 2026-11-15. 원문 모델 카드·저장소 API 파일 메타데이터를 확인하고 실제 safetensors 689,359,096바이트를 내려받았다. SHA-256은 `1a2412ef99bd74bcd3c2a246fa1e48581f8889a1300c9051974741314fc042f3`로 고정했다. 로컬 가중치는 Git 제외 `vision/models/door/`에 보관한다.
+- 자료: Hugging Face [Transformers 4.57.3 Grounding DINO 공식 문서](https://huggingface.co/docs/transformers/v4.57.3/en/model_doc/grounding-dino), 제공 Hugging Face, 버전 4.57.3, 페이지 발행일 미확인. 확인일 2026-11-15. 원문을 확인하여 `AutoProcessor`·`AutoModelForZeroShotObjectDetection`·박스 후처리를 `vision/campusvision/door_detection.py`에 적용했다. 실제 설치는 PyTorch 2.9.1 CPU, torchvision 0.24.1 CPU, Transformers 4.57.3이며 PC 초기 설정 선택 의존성이다.
+- 적용: `door-model`의 고정 리비전 다운로드/해시, `detect-door`의 문 후보, `accept-door`의 승인/기하 재검사와 모델·보정·입력 식별 기록. 프롬프트는 `a door. a doorway. a door frame.`이다. [자동 문 설정](../../vision/docs/AUTO_DOOR.md)을 따른다.
+- 프로젝트 설계/임시가정: 문 ROI에서 OpenCV Canny/윤곽 사각형을 찾고 좌우 에피폴라·삼각측량·평면·직각·크기를 검사한다. 직립/가시 사각형 가정, 0.3/0.25 검출 임계값, 기하 오차·폭/높이 한도는 첫 실험 설정이며 논문 권장값이나 현장 검증값이 아니다. 검출 박스 모서리를 물리 대응점으로 간주하지 않는다. 같은 고정 문틀인지는 운영자가 확인해야 한다.
+- 확인 범위: 가상 문 이미지 두 장에 실제 모델 추론을 수행하고 기하 유효 후보 1개를 얻었다. 후보 기반 문 설정으로 합성 사람 입력을 재생하여 IN 1 / OUT 0을 확인했다. 원 이미지·결과는 Git 제외 `vision/local/auto-door-fixture`, `vision/output/auto-door-model-smoke`, `vision/output/door-model-replay`에 보관한다. 통제된 생성 이미지의 기능 시험이며 실제 문 탐지 정확도·Pi 처리율 평가가 아니다.
+- 한계: 모델 카드의 Apache-2.0 표기와 프로젝트 사용 조건 검토 완료를 구분하여 `unverified_checkpoint`를 유지한다. SAM 2.1은 아직 구현/다운로드하지 않았다. 후보 승인과 보정 내부 적합은 실측 기하·노출 동기화 검증을 대신하지 않는다.
+
+## 10 모호한 근거를 보완할 순서
 
 1. 보관 엑셀의 공식 게시 URL 또는 수령 경위·기준일·원본 파일 식별자를 남긴다. 특히 재적·성적 집계와 생활관 정원의 기준을 명확히 한다.
 2. 생활관 동별 정원과 지도 위치 연결을 별도 검토한다. 표시명 근거의 강약을 보존하고, 균등 출발 대용이 남아 있음을 해결 전까지 명시한다.

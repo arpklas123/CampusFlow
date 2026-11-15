@@ -2,6 +2,8 @@
 
 기준일: 2026-11-15. 현재 로컬 구현의 파일과 호출 관계다. 전체 목표를 설명한 [설계 아키텍처](ARCHITECTURE.md)와 구분한다. 설치와 명령은 [RUNBOOK](RUNBOOK.md), 실행 검증은 [TEST_RESULTS](TEST_RESULTS.md)를 따른다.
 
+추가 구현: 초기 문 설정은 `door_detection.py`의 Grounding DINO tiny → 윤곽 사각형 → 좌우 기하 후보 → 명시적 승인 경로도 제공한다. [자동 문 설정](AUTO_DOOR.md)의 별도 다이어그램을 따른다. 라이브 추론과 분리되어 있으며 아래 수동 경로도 유지한다.
+
 ## 측정 데이터 흐름
 
 ```mermaid
@@ -65,6 +67,7 @@ flowchart LR
 | `capture.py`, `pairing.py` | 독립 수신 스레드, 유한 큐, 프레임 대응, 녹화와 원 시각 재생 |
 | `models.py` | 모델 다운로드/고정 해시 검증, ONNX 추론, 카메라별 ByteTrack 어댑터 |
 | `calibration.py`, `geometry.py` | 체커보드 보정, 카메라 기하, 문 등록, 삼각측량과 오차 검사 |
+| `door_detection.py` | 초기 문 의미 검출, 영상 윤곽과 좌우 기하 후보, 승인과 출처 보존 |
 | `association.py` | 좌우 사람 대응과 시간에 따른 3D 추적 |
 | `pipeline.py` | 대응부터 이벤트 저장까지 한 프레임 쌍의 처리를 조율 |
 | `crossing.py` | 실외·중립·실내 상태, 안정 확인, 유한 통과면, 이벤트 고유키 |
@@ -79,5 +82,5 @@ flowchart LR
 - 카메라 수신은 별도 스레드이고 모델 추론과 계수는 현재 하나의 실행 루프에서 순서대로 처리한다. 그림의 A/B 경로가 병렬 추론을 뜻하지 않는다.
 - 저장소의 원장은 SQLite다. outbox의 외부 서버 전송은 아직 없으며 JSON은 내보내기 결과다.
 - Java CampusFlow 앱과 Python 비전은 별도 실행이다. 자동 실시간 연동은 아직 구현하지 않았다.
-- Grounding DINO/SAM 자동 문 후보, FoundationStereo 고밀도 깊이, RTMO는 현재 실행 경로에 없다. 기존 HTML 3D 화면은 설명용 모식도이며 Python 측정 화면과 연결되지 않았다.
+- Grounding DINO는 초기 문 후보 제안에만 사용한다. SAM 보완, FoundationStereo 고밀도 깊이, RTMO는 현재 실행 경로에 없다. 기존 HTML 3D 화면은 설명용 모식도이며 Python 측정 화면과 연결되지 않았다.
 - 실제 C920/Pi 5 성능과 현장 정확도는 장비 도착 후 검증한다. 기본 임계값은 실측 최적값을 의미하지 않는다.

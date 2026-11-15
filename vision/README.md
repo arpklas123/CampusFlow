@@ -1,5 +1,9 @@
 # 출입구 사람 탐지 모델
 
+## 문 자동 탐지 추가 (2026-11-15)
+
+Grounding DINO tiny로 좌우 문 후보를 탐지하고 영상 윤곽과 스테레오 검사를 거쳐 미승인 3D 후보를 제안한다. `door-model` → `detect-door` → 양쪽 PNG 확인 → `accept-door --approve` → 기존 `live` 순서다. 선택 의존성은 `requirements-door.txt`이며 Pi 라이브 모델 조합은 유지한다. [자동 문 설정](docs/AUTO_DOOR.md)을 따른다. 아래 자동 문 미구현 표기는 이 추가 전 상태다. SAM 보완과 완전 무인 등록은 아직 없다.
+
 ## 실행 코드 2026년 11월 15일
 
 독립 Python 패키지 `campusvision/`를 구현했다. **[설치·노캠 시험·카메라 도착 후 순서](docs/RUNBOOK.md)**를 먼저 따른다.

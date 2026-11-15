@@ -1,5 +1,9 @@
 # 출입 측정 모델 선정과 적용 범위
 
+## 후속 문 모델 구현 (2026-11-15)
+
+Grounding DINO tiny 고정 리비전 `a2bb814dd30d776dcf7e30523b00659f4f141c71`을 실제 내려받아 CPU 추론을 확인했다. 생성 문 이미지에서 검출·영상 윤곽·스테레오 기하 후보를 얻고 시험용 승인 후 기존 계수에 연결했다. 별도 초기 설정 명령이며 프레임별 라이브 경로에는 넣지 않는다. [자동 문 설정](AUTO_DOOR.md)을 따른다. 아래 DINO 미설치 문구는 이 추가 전 상태다. SAM·RTMO·FoundationStereo는 여전히 설치/실행하지 않았으며 실제 문 탐지 정확도와 Pi 성능은 미검증이다.
+
 ## 구현 확인 2026년 11월 15일
 
 YOLOX-tiny HumanArt와 RTMPose-s의 공식 ONNX를 내려받아 원본 ZIP/ONNX 해시를 고정하고 생성 영상의 추론·COCO17 출력 형식을 실행 확인했다. `campusvision/models.py`의 고정 해시와 로컬 `vision/models/runtime/manifest.json`을 따른다. 공개 OpenCV 샘플 영상 파일에서도 검출·포즈 출력을 생성했지만 정답 정확도는 평가하지 않았다.

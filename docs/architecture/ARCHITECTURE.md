@@ -2,6 +2,8 @@
 
 ## C920 두 대의 3차원 출입 측정 검토
 
+2026-11-15 후속: Grounding DINO tiny의 문 후보 검출과 영상 윤곽·스테레오 기하 검사·운영자 승인 경로를 추가했다. 초기 설정용이며 Pi 라이브 추론과 분리된다. [자동 문 설정](../../vision/docs/AUTO_DOOR.md)을 따른다. 생성 이미지 기능 시험은 확인했으나 실제 문 탐지 정확도는 여전히 미검증이다.
+
 사용자 지정 장비는 C920 두 대와 Raspberry Pi 5 8GB다. [측정 아키텍처](../../vision/docs/ARCHITECTURE.md)에 따라 2026-11-15 Python 실행 코어를 구현했다. YOLOX-tiny HumanArt·RTMPose-s·ByteTrack과 좌우 대응·삼각측량·문 통과면 판정·SQLite 저장을 연결했으며 노캠 합성 입력, 녹화 재생, 보정, 수동 문 등록과 실험용 라이브 경로를 제공한다. 실행은 [절차서](../../vision/docs/RUNBOOK.md), 검증 범위는 [결과](../../vision/docs/TEST_RESULTS.md)를 따른다. 문 자동 인식, 현장 정확도와 Pi 5 처리 성능은 미검증이며 Java 시뮬레이터와 별도 비전 처리의 경계는 유지한다.
 
 기준: 2026-11-11 develop `18b9a73`. 이 문서는 현재 구조와 설계 이유를 설명한다. 요구 범위는 [요구사항](../requirements/REQUIREMENTS.md), 입력·출력 형식은 [데이터](../data/DATA.md), 가정의 근거는 [출처](../data/SOURCES.md)를 따른다. 과거 전환 과정과 비교표는 [정리 전 설계 기록](../archive/plans/FLOOR_MODEL_TRANSITION.md)에 보존한다.

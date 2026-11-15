@@ -145,10 +145,13 @@ class Door:
     width: float
     height: float
     approved: bool = False
+    registration: dict = field(default_factory=dict)
 
     def __post_init__(self):
         if not isinstance(self.approved, bool):
             raise ValueError("문 승인 값은 JSON true/false여야 합니다.")
+        if not isinstance(self.registration, dict):
+            raise ValueError("문 등록 근거는 JSON 객체여야 합니다.")
         self.origin = finite(self.origin, "문 원점")
         self.width_axis = unit(self.width_axis)
         self.normal = unit(self.normal)
@@ -180,9 +183,12 @@ class Door:
         return (point, alpha) if self.contains(point) else None
 
     def to_dict(self):
-        return {"door_id": self.door_id, "origin": self.origin.tolist(),
+        result = {"door_id": self.door_id, "origin": self.origin.tolist(),
                 "width_axis": self.width_axis.tolist(), "normal": self.normal.tolist(),
                 "width": self.width, "height": self.height, "approved": self.approved}
+        if self.registration:
+            result["registration"] = self.registration
+        return result
 
     @classmethod
     def load(cls, path):

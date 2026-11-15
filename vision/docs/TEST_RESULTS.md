@@ -1,5 +1,15 @@
 # 비전 구현 검증 결과
 
+## 자동 문 후보 추가 검증 (2026-11-15)
+
+기존 43개에 `test_door_detection.py`의 문 관련 13개를 추가했다. 생성 문틀 이미지의 윤곽 검출·좌우 기하·승인·계수 연결과 검출 없음·빈 영상·잘못된 대응·찌그러진 평면·창 크기·중복·해상도/보정/조건 불일치를 검사한다. 실제 Grounding DINO 사용 경로는 [자동 문 설정](AUTO_DOOR.md)을 따른다. 아래 기본 구현의 자동 문 미구현 설명은 이 추가 전 결과다.
+
+최종 `vision/run.py test`: **56개 통과**. Java UTF-8 전체 컴파일 후 TestRunner **17/17묶음·75,239개 검사**, Verify **4,746개 시나리오 인원 보존**도 재확인했다. 로그는 `vision/output/door-final-tests.txt`, `door-java-tests.txt`, `door-java-verify.txt`에 보관한다.
+
+별도 실제 모델 시험: Grounding DINO tiny 고정 리비전의 689,359,096바이트 safetensors를 내려받아 SHA-256을 확인하고 CPU로 로딩했다. 가상 문틀 3D 네 점을 투영해 채운 좌우 1280×720 이미지에 실제 문 프롬프트 추론을 수행하여 기하 유효 후보 **1개**를 얻었다. 오버레이에서 네 모서리와 대응 번호를 확인했다. 생성 문 후보를 시험용으로 승인한 설정으로 기존 합성 입장 입력 81쌍을 replay하여 **IN 1 / OUT 0 / 초기 4 → 최종 5**를 확인했다. 이 결과는 생성 이미지의 기능 시험이며 실제 건물 사진의 문 탐지 정확도·물리 문틀 인식·노출 동기화·Pi 성능 검증이 아니다.
+
+출력은 Git 제외 `vision/output/auto-door-model-smoke/`, `vision/output/door-model-replay/`에 있다. 모델 추론은 선택 의존성 PyTorch 2.9.1 CPU·torchvision 0.24.1 CPU·Transformers 4.57.3을 사용했으며 Pi 라이브 기본 의존성에는 추가하지 않았다. SAM은 미구현이다.
+
 확인일: 2026-11-15. 환경: Windows x64, Python 3.13.2, OpenCV 4.12.0, ONNX Runtime 1.23.2 CPU. 로컬 미커밋 구현 기준이며 Raspberry Pi/C920 실물 검증 결과는 없다. 실행 방법은 [RUNBOOK](RUNBOOK.md), 설계상 전체 목표는 [검증 계획](VALIDATION_PLAN.md)을 따른다.
 
 ## 자동 테스트
