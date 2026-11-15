@@ -69,7 +69,11 @@ def stereo_match(left, right, rig, settings, history=(), timestamp=None):
             costs[i, j] = ((.6 * geometric + .4 * temporal) if temporal is not None else geometric) + .2 * (1 - confidence)
             candidates[i, j] = Observation3D(position, joints, (a.local_id, b.local_id), float(np.max(error)))
     selected = assignment(costs, 2.1, settings.association_margin)
-    return [candidates[key] for key in selected], len(left) + len(right) - 2 * len(selected)
+    matched_a = {a for a, b in selected}
+    matched_b = {b for a, b in selected}
+    unmatched = {"a": [detection for index, detection in enumerate(left) if index not in matched_a],
+                 "b": [detection for index, detection in enumerate(right) if index not in matched_b]}
+    return [candidates[key] for key in selected], unmatched
 
 
 class WorldTracker:

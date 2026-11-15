@@ -256,7 +256,7 @@ class IntegrationTest(unittest.TestCase):
         p = list(pairs("two"))[10]
         obs, unmatched = stereo_match(p.a.detections, p.b.detections, rig(), Settings())
         self.assertEqual(len(obs), 2)
-        self.assertEqual(unmatched, 0)
+        self.assertEqual(unmatched, {"a": [], "b": []})
         self.assertAlmostEqual(obs[0].position[0], -.7, places=5)
 
     def test_lost_observation_is_not_confident_zero(self):

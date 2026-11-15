@@ -5,15 +5,71 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
+import numpy as np
+
 from campusvision.capture import StereoCapture, recording_source_id
+from campusvision.association import stereo_match
 from campusvision.cli import run_pairs
 from campusvision.models import LocalTracker
 from campusvision.synthetic import pairs, rig, door
 from campusvision.storage import Store
-from campusvision.types import Frame, Settings
+from campusvision.types import Detection, Frame, Settings
 
 
 class ReviewRegressionTest(unittest.TestCase):
+    def test_unmatched_return_preserves_camera_and_original_detection(self):
+        pair = list(pairs("two"))[10]
+        extra = Detection(np.array([1, 1, 10, 10], float), .95, np.zeros((17, 3)))
+        pair.b.detections.insert(0, extra)
+        observations, unmatched = stereo_match(pair.a.detections, pair.b.detections, rig(), Settings())
+        self.assertEqual(len(observations), 2)
+        self.assertEqual(unmatched["a"], [])
+        self.assertEqual(len(unmatched["b"]), 1)
+        self.assertIs(unmatched["b"][0], extra)
+
+    def run_with_unmatched_candidate(self, score, near=False, side=None):
+        def source():
+            for pair in pairs("enter"):
+                for frame in (pair.a, pair.b):
+                    if side and frame.camera != side:
+                        continue
+                    box = [550, 300, 620, 400] if near else [1, 1, 10, 10]
+                    frame.detections.append(Detection(np.array(box, float), score, np.zeros((17, 3))))
+                yield pair
+        with tempfile.TemporaryDirectory() as directory:
+            result = run_pairs(source(), rig(), door(), Settings(), directory,
+                               "unmatched-roi", 4, False, "verified_synthetic")
+            return result
+
+    def test_far_tracked_unmatched_candidate_preserves_true_crossing(self):
+        result = self.run_with_unmatched_candidate(.95)
+        self.assertEqual(result["in_count"], 1)
+        self.assertEqual(result["occupancy_quality"], "valid")
+
+    def test_far_unconfirmed_candidate_preserves_true_crossing(self):
+        result = self.run_with_unmatched_candidate(.2)
+        self.assertEqual(result["in_count"], 1)
+        self.assertEqual(result["occupancy_quality"], "valid")
+
+    def test_near_tracked_unmatched_candidate_still_holds_count(self):
+        result = self.run_with_unmatched_candidate(.95, near=True)
+        self.assertEqual(result["in_count"], 0)
+        self.assertEqual(result["occupancy_quality"], "degraded")
+
+    def test_one_camera_far_unmatched_candidate_preserves_crossing(self):
+        for side in ("a", "b"):
+            with self.subTest(camera=side):
+                result = self.run_with_unmatched_candidate(.95, side=side)
+                self.assertEqual(result["in_count"], 1)
+                self.assertEqual(result["occupancy_quality"], "valid")
+
+    def test_one_camera_near_unmatched_candidate_still_degrades(self):
+        for side in ("a", "b"):
+            with self.subTest(camera=side):
+                result = self.run_with_unmatched_candidate(.95, near=True, side=side)
+                self.assertEqual(result["in_count"], 0)
+                self.assertEqual(result["occupancy_quality"], "degraded")
+
     def test_unconfirmed_detection_is_not_valid_empty_scene(self):
         def low_confidence():
             for pair in pairs("enter"):
