@@ -13,12 +13,12 @@
 호기 단위로 합산하지만 실제 한 객실의 탑승 인원으로 해석하지 않는다. 정원은 등록 사양의 참고값이며,
 객실 점유율·병목으로 환산하지 않는다. 계단·보도만 있는 기존 그래프의 경로 동률과 회귀값은 유지한다.
 
-관련: [조사 보고서](research/ELEVATOR_RESEARCH.md), [#62](https://github.com/arpklas123/CampusFlow/issues/62),
+관련: [조사 보고서](../research/ELEVATOR_RESEARCH.md), [#62](https://github.com/arpklas123/CampusFlow/issues/62),
 [#63](https://github.com/arpklas123/CampusFlow/issues/63).
 
 ## 설정과 활성화
 
-운영 입력은 [data/elevator_scenario.csv](../data/elevator_scenario.csv)다.
+운영 입력은 [data/elevator_scenario.csv](../../data/elevator_scenario.csv)다.
 조사한 20대의 번호·정원·정격속도를 옮겼다. **2026-11-04 사용자 승인 임시가정으로 13대를 활성화했다.**
 평균 대기 30초·문 개폐 및 승하차 8초·층고 4m를 사용하고, 등록범위와 앱 등록층의 교집합을 전층 정차로 가정한다.
 이는 실측 정차·시간 자료가 아니다. 본관 6대, 공학·자연·인문·산학·스포츠 각 1대, 보건 2대를 적용한다.

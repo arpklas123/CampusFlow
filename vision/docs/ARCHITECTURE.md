@@ -150,4 +150,4 @@ flowchart TD
 - [S5 OpenCV 4.13 StereoSGBM](https://docs.opencv.org/4.13.0/d2/d85/classcv_1_1StereoSGBM.html) — 깊이 후보 API, 2026-11-11 확인.
 - [S6 Google MediaPipe Pose Landmarker](https://developers.google.com/edge/mediapipe/solutions/vision/pose_landmarker) — 랜드마크 후보·좌표 정의, 2026-11-11 확인. 채택·현장 성능은 미확정.
 
-수학적 통과 판정, 상태 전이, 품질에 따른 보류와 모듈 분할은 이 프로젝트에 대한 **설계 제안**이다. 위 공식 API 문서가 이 전체 구성의 C920 현장 정확도나 처리 성능을 검증한 것은 아니다. 출처 총목록은 [SOURCES.md](../../docs/SOURCES.md)를 따른다.
+수학적 통과 판정, 상태 전이, 품질에 따른 보류와 모듈 분할은 이 프로젝트에 대한 **설계 제안**이다. 위 공식 API 문서가 이 전체 구성의 C920 현장 정확도나 처리 성능을 검증한 것은 아니다. 출처 총목록은 [SOURCES.md](../../docs/data/SOURCES.md)를 따른다.

@@ -38,7 +38,7 @@
 
 공식 SDK ZIP과 ONNX의 고정 SHA-256을 검증하고 실제 YOLOX-tiny HumanArt·RTMPose-s를 ONNX Runtime CPU로 로딩했다. 빈 영상의 검출 0건과 지정 ROI의 `(1,17,2)` 관절 좌표 출력을 확인했다. OpenCV 공개 샘플 이미지에서도 검출 → 포즈 출력 연결을 확인했다. 낮은 검출 임계값으로 나온 후보 수는 정답 인원수가 아니며 검출/관절 정확도는 평가하지 않았다.
 
-기본 ONNX 두 파일은 합계 약 42MB다. RTMO·Grounding DINO·SAM·FoundationStereo를 설치하거나 실행한 결과는 없다. 체크포인트 사용 조건은 `unverified_checkpoint`이며 코드 저장소의 라이선스와 구분한다. 원문·파일 해시·적용 한계는 [출처](../../docs/SOURCES.md)에 기록했다.
+기본 ONNX 두 파일은 합계 약 42MB다. RTMO·Grounding DINO·SAM·FoundationStereo를 설치하거나 실행한 결과는 없다. 체크포인트 사용 조건은 `unverified_checkpoint`이며 코드 저장소의 라이선스와 구분한다. 원문·파일 해시·적용 한계는 [출처](../../docs/data/SOURCES.md)에 기록했다.
 
 ## Java 회귀 확인
 

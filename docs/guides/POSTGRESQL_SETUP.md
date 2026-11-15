@@ -25,7 +25,7 @@ DBeaver + Tailscale  ──────────>  Tailscale + PostgreSQL 18
 |---|---|---|
 | 필수 프로그램 | PostgreSQL 18, Tailscale, JDK 21 이상 | Tailscale, DBeaver |
 | DBeaver | 관리자 작업에 사용 가능 | 서버 DB 접속·조회 |
-| 프로젝트 파일 | 최신 main의 적재 도구와 CSV 필요 | DB 조회만 하면 필요 없음 |
+| 프로젝트 파일 | 운영에 적용할 동일 커밋의 적재 도구와 CSV 필요 | DB 조회만 하면 필요 없음 |
 | 데이터 적재 | 서버에서 실행 | 따로 적재하지 않음 |
 | DB 주소 | 로컬 적재 시 `127.0.0.1` | 서버의 Tailscale IP |
 
@@ -147,7 +147,7 @@ SHOW port;
 
 ## 6. 서버에서 CSV 검증·적재
 
-최신 main의 프로젝트 전체를 준비한다. 오래된 데이터 브랜치에는 지도 경로 변경이 없을 수 있으므로 CSV와 적재 도구를 같은 버전으로 사용한다. 수정 중인 프로젝트를 덮어쓰지 말고 별도 폴더를 사용한다.
+운영에 적용할 커밋의 프로젝트 전체를 준비한다. 배포 기준은 main, 개발 검증 기준은 develop이며 임의로 개발 데이터를 운영 DB에 반영하지 않는다. 오래된 데이터 브랜치에는 지도 경로 변경이 없을 수 있으므로 CSV와 적재 도구를 같은 버전으로 사용한다. 수정 중인 프로젝트를 덮어쓰지 말고 별도 폴더를 사용한다.
 
 서버 PowerShell에서 프로젝트 루트로 이동한다. `C:\Windows\System32`에서 컴파일하지 않는다.
 
@@ -354,7 +354,9 @@ listen_addresses 변경은 PostgreSQL 재시작이 필요하다. 다른 팀원 �
 - links·timetable의 키는 CSV 행 번호에 기반하므로 재적재 후 영구적으로 같은 의미의 ID라고 가정하지 않는다.
 - 비밀번호·Tailscale 초대 링크는 커밋하지 않는다. 이 문서에 기재한 서버 주소는 팀 접속 안내용이며, 주소 변경 시 두 가이드를 함께 갱신한다.
 
-## 12. 완료 여부와 후속 작업
+## 12. 2026-11-03 확인 상태와 후속 작업
+
+아래는 당시 운영 점검 기록이다. 문서가 저장소에 있다는 사실만으로 팀원 추가·권한·재부팅 검증까지 완료한 것으로 보지 않는다. 이후 문서 정리와 당시 운영 검증은 구분한다.
 
 - [x] 학교 네트워크의 Tailscale 사용 허용 여부 확인 — 사용자 확인 기준
 - [x] 서버 PostgreSQL 및 JDK 설치
@@ -378,3 +380,5 @@ listen_addresses 변경은 PostgreSQL 재시작이 필요하다. 다른 팀원 �
 - [PostgreSQL 스키마](https://github.com/arpklas123/CampusFlow/blob/main/pipeline/csv_ingest/schema_postgres.sql)
 - [Tailscale 빠른 시작](https://tailscale.com/docs/how-to/quickstart)
 - [PostgreSQL 18 접속 설정](https://www.postgresql.org/docs/18/runtime-config-connection.html)
+
+문서 체계와 현재 입력 구조는 [문서 목차](../README.md), [데이터 안내](../data/DATA.md)를 참고한다. 이 가이드의 127개 links는 생성 CSV·DB 행 수이며 승강기를 추가한 실행 그래프 314개와 범위가 다르다.

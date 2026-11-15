@@ -48,9 +48,11 @@ RTMO 어댑터의 검출 없음 경로는 0 점수 관절 자리표시자를 생
 
 ### P2 최신 develop의 문서 이동과 로컬 변경을 통합해야 한다
 
-검토 시 확인한 `origin/develop`의 `61380dc`는 기준 문서를 `docs/data/SOURCES.md`, `docs/architecture/ARCHITECTURE.md`, `docs/quality/DEFECTS.md`로 이동했다. 현재 비전 브랜치는 그 이전 구조에서 미커밋 작업 중이며 `docs/SOURCES.md`와 이전 링크를 사용한다.
+검토 당시 확인한 `origin/develop`의 `61380dc`는 기준 문서를 `docs/data/SOURCES.md`, `docs/architecture/ARCHITECTURE.md`, `docs/quality/DEFECTS.md`로 이동했다. 당시 비전 브랜치는 이전 구조에서 미커밋 작업 중이었다.
 
 조치 제안: 문서 PR을 준비할 때 최신 develop의 경로로 비전 출처 추가분과 아키텍처 참조를 옮기고 링크를 다시 검사한다. 이번 검토에서 사용자 미커밋 변경을 이동·리베이스하거나 기존 문서 구조를 덮어쓰지는 않았다. 일부 설명에 남은 Pi 4와 과거 C270 표기도 최종 Pi 5/C920 요구와 역사 기록을 구분해 정리해야 한다.
+
+2026-11-15 PR 준비 시 조치: 구현을 커밋한 뒤 `origin/develop`의 `81d19fe`를 작업 브랜치에 통합했다. 비전 출처·현재 아키텍처·결함 해소 기록을 위 새 경로에 반영하고 이전 안내 파일을 유지했다. 비전 문서와 HTML의 출처 링크를 새 위치에 맞췄다. 과거 장비 표기는 설계 이력으로 남기며 현재 구현 대상은 Pi 5/C920다.
 
 ## 권장 다음 작업
 
