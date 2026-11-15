@@ -1,5 +1,44 @@
 # 출입구 사람 탐지 모델
 
+## 실행 코드 2026년 11월 15일
+
+독립 Python 패키지 `campusvision/`를 구현했다. **[설치·노캠 시험·카메라 도착 후 순서](docs/RUNBOOK.md)**를 먼저 따른다.
+
+실제 파일명과 연결 흐름은 **[코드베이스 아키텍처와 다이어그램](docs/CODE_ARCHITECTURE.md)**에서 확인한다.
+
+- 기본 모델: 실제 YOLOX-tiny HumanArt + RTMPose-s ONNX, 파일 해시 고정. 검출 점수와 관절 점수를 분리하고, ByteTrack의 유효 추적 결과에 포즈를 적용한다.
+- 실제 처리 코어: 카메라별 ByteTrack → 좌우 관절 대응 → 왜곡 보정/삼각측량 → 3D 추적 → 문 통과 상태 전이 → SQLite 이벤트/집계/outbox.
+- 카메라 없는 시험: `simulate --all`, 합성 입력/녹화 `replay`, 자동 논리 테스트. 2D 투영에서 다시 3D를 복원하며 정답 ID를 전달하지 않는다.
+- 장비 준비: `board`, `capture`, `calibrate`, `register-door`, `live --experimental --preview`. 문 등록은 현재 고정 문틀 4점을 수동 확인하는 경로다.
+- 미검증: Pi 5 실제 처리율, C920 노출 동기화·시야·현장 정확도. Grounding DINO/SAM 자동 문 제안·FoundationStereo·외부 DB 전송은 이번 기본 런타임에 포함하지 않았다. RTMO는 고려 단계다.
+
+프로젝트 루트에서 환경 설치 후:
+
+```powershell
+vision/.venv/Scripts/python.exe vision/run.py doctor
+vision/.venv/Scripts/python.exe vision/run.py test
+vision/.venv/Scripts/python.exe vision/run.py simulate --all --output vision/output/nocam
+```
+
+가중치와 로컬 결과는 Git에서 제외된다. 모델 재설치는 `models download`를 사용한다. 실험 플래그는 미검증을 숨기는 옵션이 아니며 결과에 experimental/degraded로 남는다. 아래 2026-11-11 절은 설계 이력이고, 현재 실행 여부는 이 절과 RUNBOOK을 따른다.
+
+## 현재 작업 방향 2026년 11월 11일
+
+처음 보는 경우 [로컬 3D 설명 화면](docs/overview.html)을 브라우저로 연다. 시점 회전·재생·되감기와 입장/퇴장/되돌아감/가림/양방향 통과 예시를 제공한다. 실제 영상·모델 추론이 아닌 가상 데이터 모식도다. 작업 목록은 [비전 에픽과 하위 이슈](docs/ISSUES.md)를 따른다.
+
+모식도에는 문틀 양옆과 위쪽 벽을 표시한다. `문틀 바깥 벽`과 `벽 투명하게` 옵션으로 시야를 비교할 수 있다. 벽과 카메라 투영은 설명용이며 실제 시설 치수나 추가적인 모델 검증 결과가 아니다.
+
+사용자 요청으로 **C920 두 대**가 같은 출입구를 다른 각도에서 촬영하고, 문 위치와 사람의 3차원 이동으로 입퇴장을 판정하는 구성을 검토한다. [기술 타당성과 아키텍처](docs/ARCHITECTURE.md)를 따른다. 현재는 조사·설계 단계이며 실행 코드·보정·현장 성능은 아직 검증하지 않았다. 아래 C270 설명은 기존 단일 카메라 검출 모델 계약의 기록이며 이번 장비 요구와 구분한다. 검출 모델과 추적·삼각측량·출입 판정의 책임 분리는 유지한다.
+
+설계상 기본 모델은 YOLOX + RTMPose, 영상별 추적은 ByteTrack이다. 문 자동 제안은 Grounding DINO와 선택적 SAM 2, 비상업 연구용 깊이 비교는 FoundationStereo로 분리한다. 모델별 실제 파일·조건·성능 확인 전이며 현재 파일로 보관된 EfficientDet-Lite0를 도입 완료된 3D 모델로 설명하지 않는다.
+
+- [모델 선정과 적용 조건](docs/MODEL_SELECTION.md)
+- [모듈·좌표·연결·저장 구현 명세](docs/IMPLEMENTATION_SPEC.md)
+- [단계별 검증·수정과 잠정 합격 목표](docs/VALIDATION_PLAN.md)
+- [설계 검토와 구현 전 우선 확인 사항](docs/REVIEW.md)
+
+이하 내용은 기존 단일 카메라 탐지 계약의 기록이다. 현재 3D 측정 설계와 다른 부분은 위 문서들을 따른다.
+
 이 디렉터리는 CampusFlow의 실측 검증을 위한 비전 모델 작업 공간이다. 강의실 출입구에 설치한 Logitech C270 영상에서 사람의 위치를 찾는다. 입장·퇴장 판정, 인원 누적, 시뮬레이터와의 비교는 이 모델의 책임이 아니다.
 
 ## 1차 모델
