@@ -1,8 +1,19 @@
-# 아키텍처 문서 위치 안내
+# 모노레포 아키텍처
 
-CSV·코드 주석의 기존 경로 참조를 위한 안내 파일입니다. 본문은 새 위치에서 관리합니다.
+Java 시뮬레이터와 Python 비전을 `apps/` 아래의 독립 앱으로 관리한다. 각 앱은 자체 코드·데이터·설정·도구·문서·실행 환경을 소유한다.
 
-- [현재 안내](architecture/ARCHITECTURE.md)
-- [정리 전 상세 기록](archive/plans/FLOOR_MODEL_TRANSITION.md)
+```text
+apps/campusflow/     시간표 CSV → Java 시뮬레이션 → GUI / Export
+apps/vision/         카메라 / 합성 입력 → 3D 추적 → 출입 이벤트 / SQLite
+docs/                전체 목차·출처 원본·공통 결함/검증 이력
+```
 
-기존 §5.13의 목업 생성 안내는 현재 아키텍처의 화면·출력 절을 참고합니다.
+- [시뮬레이터 상세 구조](../apps/campusflow/docs/architecture/ARCHITECTURE.md): gui → simulation → algorithm → model, io → model. JDK 표준 라이브러리만 사용한다.
+- [비전 상세 구조](../apps/vision/docs/CODE_ARCHITECTURE.md): 프레임 정렬·사람/관절·좌우 대응·삼각측량·통과 판정·로컬 원장. Python 환경으로 독립 실행한다.
+- [경로 대응과 실행 위치](RELOCATION.md): 기본 데이터 경로, 실행 스크립트, 지도 도구, 로컬 가상환경/가중치 이행 범위.
+
+루트 실행 스크립트는 Java 앱의 작업 디렉터리를 맞추는 진입점이다. 비전의 기본 경로는 자체 파일 위치에서 계산한다. 앱 내부 구현을 서로 import하거나 운영 코드가 테스트에 의존하지 않는다.
+
+결과 연계는 파일/API/DB 계약으로 다룬다. 현재 Java는 CSV 입력이며 비전은 SQLite 원장까지 구현됐다. 비전의 송신기·서버 수집 API·MySQL 테이블과 Java 자동 조회는 미구현이다. 기존 PostgreSQL CSV 적재는 별도 보조 도구의 이력/기능으로 유지한다.
+
+루트 [자료 출처](data/SOURCES.md)와 [품질 기록](quality/DEFECTS.md)은 하나의 원본이다. 앱별 README에서 이 공통 기록으로 연결한다. 과거 경로와 수치는 아카이브 작성 시점의 기록일 수 있다.
