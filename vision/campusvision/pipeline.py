@@ -8,6 +8,11 @@ from .crossing import CrossingCounter
 
 class Pipeline:
     def __init__(self, rig, door, settings, store, timing_quality="unverified", experimental=False):
+        if door.registration and door.registration.get("calibration_id") != rig.id:
+            raise ValueError("문 등록에 사용한 보정과 현재 보정이 다릅니다. 문을 다시 등록하세요.")
+        if (not experimental and timing_quality != "verified_synthetic" and door.registration
+                and door.registration.get("model", {}).get("checkpoint_conditions") != "verified"):
+            raise ValueError("문 모델 체크포인트 조건 확인 전에는 --experimental 시험만 가능합니다.")
         if not experimental and (not rig.validated or timing_quality not in ("verified", "verified_synthetic")):
             raise ValueError("보정/촬영 시간 품질이 미검증입니다. 장비 시험은 --experimental을 명시하세요.")
         self.rig, self.door, self.settings, self.store = rig, door, settings, store

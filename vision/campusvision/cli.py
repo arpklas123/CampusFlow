@@ -317,6 +317,50 @@ def board(args):
           "instruction": "100% 크기로 인쇄한 뒤 실제 칸 크기를 자로 재고 --square-m에 사용하세요."})
 
 
+def door_model_command(args):
+    from .door_detection import download
+    emit(download(args.directory))
+
+
+def detect_door_command(args):
+    from .door_detection import GroundingDoorDetector, propose, overlays, file_sha
+    from .geometry import Rig
+    images = [cv2.imread(args.image_a), cv2.imread(args.image_b)]
+    detector = GroundingDoorDetector(args.models, args.threshold, args.text_threshold)
+    report = propose(images, Rig.load(args.calibration), detector)
+    report["images"] = {name: {"path": str(Path(path).resolve()), "sha256": file_sha(path)}
+                        for name, path in (("a", args.image_a), ("b", args.image_b))}
+    report["threshold"] = args.threshold
+    report["text_threshold"] = args.text_threshold
+    report["packages"] = {name: importlib.metadata.version(name) for name in ("torch", "transformers", "torchvision")}
+    directory = Path(args.output)
+    directory.mkdir(parents=True, exist_ok=True)
+    if (directory / "proposal.json").exists():
+        raise ValueError("기존 문 후보 결과가 있습니다. 새 출력 경로를 사용하세요.")
+    overlays(images, report, directory)
+    write_json(directory / "proposal.json", report)
+    emit({"status": report["status"], "candidates": len(report["candidates"]),
+          "proposal": str(directory / "proposal.json"), "door_saved": False})
+
+
+def accept_door_command(args):
+    from .door_detection import approve
+    if not args.approve:
+        raise ValueError("양쪽 미리보기의 같은 고정 문틀 코너와 실내외 방향 확인 후 --approve를 지정하세요.")
+    if Path(args.output).exists():
+        raise ValueError("기존 문 설정을 덮어쓰지 않습니다. 새 출력 경로를 사용하세요.")
+    report = read_json(args.proposal)
+    door = approve(report, args.candidate, args.camera_a_side, args.door_id)
+    value = door.to_dict()
+    value["registration"] = {"method": "grounding_dino_contour_operator_approved",
+                             "proposal_sha256": hashlib.sha256(Path(args.proposal).read_bytes()).hexdigest(),
+                             "candidate": args.candidate, "model": report["model"],
+                             "calibration_id": report["calibration_id"], "images": report.get("images", {}),
+                             "metric_validation": "not_performed"}
+    write_json(args.output, value)
+    emit(value)
+
+
 def parser():
     p = argparse.ArgumentParser(description="CampusFlow C920 스테레오 출입 측정 / 노캠 논리 시험")
     sub = p.add_subparsers(dest="command", required=True)
@@ -391,6 +435,26 @@ def parser():
     c.add_argument("--square-m", type=float, required=True)
     c.add_argument("--output", required=True)
     c.set_defaults(func=calibrate_command)
+    m = sub.add_parser("door-model", help="고정 리비전의 초기 문 탐지 모델 설치")
+    m.add_argument("--directory", default=str(ROOT / "models" / "door"))
+    m.set_defaults(func=door_model_command)
+    a = sub.add_parser("detect-door", help="양쪽 문 자동 탐지와 3D 후보 제안; 승인 전 계수 비활성")
+    a.add_argument("--calibration", required=True)
+    a.add_argument("--image-a", required=True)
+    a.add_argument("--image-b", required=True)
+    a.add_argument("--models", default=str(ROOT / "models" / "door"))
+    a.add_argument("--threshold", type=float, default=.3)
+    a.add_argument("--text-threshold", type=float, default=.25)
+    a.add_argument("--output", required=True)
+    a.set_defaults(func=detect_door_command)
+    a = sub.add_parser("accept-door", help="자동 후보의 물리 문틀·대응·방향 확인 후 저장")
+    a.add_argument("--proposal", required=True)
+    a.add_argument("--candidate", type=int, required=True)
+    a.add_argument("--camera-a-side", choices=["inside", "outside"], required=True)
+    a.add_argument("--door-id", default="entrance")
+    a.add_argument("--approve", action="store_true")
+    a.add_argument("--output", required=True)
+    a.set_defaults(func=accept_door_command)
     d = sub.add_parser("register-door")
     d.add_argument("--calibration", required=True)
     d.add_argument("--corners")

@@ -1,5 +1,7 @@
 # 3차원 출입 측정 구현 명세
 
+후속 구현: `door_detection.py`와 `door-model`·`detect-door`·`accept-door`를 추가했다. Grounding DINO tiny 의미 박스에서 영상 윤곽 사각형을 찾고 좌우 기하·물리 크기를 검사해 미승인 후보를 만든다. 승인한 문은 보정 ID를 묶어 기존 `Pipeline`에 전달한다. [자동 문 설정](AUTO_DOOR.md)을 따른다. 아래 자동 문 제안 미구현 표기는 이 추가 전 상태이며 SAM 보완·깊이 모델·외부 DB 전송은 아직 후속이다.
+
 ## 현재 실행 범위
 
 2026-11-15 `vision/campusvision/`에 핵심 모듈을 구현했다. [RUNBOOK](RUNBOOK.md)의 명령은 실행 가능하며 아래 원 설계에서 자동 문 제안·깊이 모델·외부 PostgreSQL 전송은 후속 범위다. 로컬 원장/outbox와 수동 고정 문틀 등록은 구현했다. 검출 모델은 YOLOX-tiny, 포즈는 RTMPose-s이며 ByteTrack에 사용할 실제 검출 점수를 보존한다. 검출 없음에서 전신 포즈 추론을 호출하지 않는다. 합성 입력과 라이브 입력은 같은 `Pipeline`을 사용한다.
