@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CampusFlow LLM 질의응답 구현 아키텍처</title>
+<style>
+:root { --ink:#172033; --muted:#60708a; --line:#d9e2ef; --bg:#f5f8fc; --card:#fff; --blue:#2563eb; --bluewash:#eaf1ff; --green:#12805c; --orange:#b45309; --red:#c2413b; }
+* { box-sizing:border-box; }
+body { margin:0; background:var(--bg); color:var(--ink); font:15px/1.65 "Malgun Gothic","맑은 고딕",system-ui,sans-serif; }
+main { max-width:1180px; margin:0 auto; padding:42px 24px 70px; }
+h1 { font-size:30px; line-height:1.3; margin:0 0 8px; }
+h2 { font-size:21px; margin:42px 0 14px; }
+h3 { font-size:16px; margin:0 0 8px; }
+p.lead { color:var(--muted); margin:0; max-width:800px; }
+.notice { margin-top:22px; padding:14px 16px; border-left:4px solid var(--blue); background:var(--bluewash); border-radius:6px; }
+.diagram, .card { background:var(--card); border:1px solid var(--line); border-radius:14px; box-shadow:0 4px 16px rgba(20,40,80,.05); }
+.diagram { padding:24px; overflow:auto; }
+.flow { min-width:940px; display:flex; align-items:stretch; gap:10px; }
+.node { width:150px; flex:0 0 150px; padding:16px 12px; border:1px solid var(--line); border-radius:10px; background:#fff; text-align:center; }
+.node strong { display:block; color:var(--blue); margin-bottom:5px; }
+.node small { color:var(--muted); line-height:1.45; display:block; }
+.arrow { align-self:center; color:var(--blue); font-size:26px; }
+.node.engine strong { color:var(--green); }.node.guard strong { color:var(--orange); }.node.fallback strong { color:var(--red); }
+.grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:16px; }
+.card { padding:20px; }.card p { margin:0; color:var(--muted); }
+table { width:100%; border-collapse:collapse; background:var(--card); border:1px solid var(--line); border-radius:12px; overflow:hidden; }
+th,td { padding:12px 14px; text-align:left; vertical-align:top; border-bottom:1px solid var(--line); } th { background:#eef4ff; color:#214b9b; } tr:last-child td { border-bottom:0; }
+.sequence { min-width:900px; position:relative; display:grid; grid-template-columns:repeat(6,1fr); gap:10px; padding-top:48px; }
+.actor { text-align:center; font-weight:700; color:#214b9b; }.actor:after { content:""; display:block; height:370px; width:1px; background:#b9c7dc; margin:8px auto 0; }
+.msg { position:absolute; height:30px; padding:3px 7px; border-radius:5px; background:#fff; border:1px solid var(--line); font-size:12px; white-space:nowrap; }
+.msg:after { content:"→"; color:var(--blue); margin-left:8px; }.return:after { content:"←"; color:var(--green); }.return { border-color:#abd9ca; }
+.warn { color:var(--orange); font-weight:700; }.ok { color:var(--green); font-weight:700; }
+code { background:#eef2f7; padding:1px 5px; border-radius:4px; }
+ul { margin:7px 0 0; padding-left:20px; }
+.route { display:flex; flex-wrap:wrap; gap:8px; align-items:center; }
+.route span { padding:10px 13px; border:1px solid var(--line); border-radius:9px; background:#fff; font-weight:600; }
+.route b { color:var(--blue); }
+.tag { display:inline-block; padding:2px 8px; border-radius:20px; background:#e9f6ef; color:#166c4b; font-size:12px; font-weight:700; }
+.tag.pending { background:#fff1df; color:#9a5909; }
+@media print { body { background:#fff; } main { max-width:none; padding:0; } .diagram,.card { box-shadow:none; break-inside:avoid; } h2 { break-after:avoid; } }
+@media (max-width:760px) { main { padding:28px 16px; }.grid { grid-template-columns:1fr; } h1 { font-size:25px; } }
+</style>
+</head>
+<body>
+<main>
+  <h1>CampusFlow 자연어 질의응답 구현 아키텍처</h1>
+  <p class="lead">기준 문서: <code>LLM_QA_USAGE_PLAN.md</code>. LLM은 질문 해석과 검증된 결과 설명만 맡고, 수치·순위·증감은 프로젝트 데이터와 기존 시뮬레이션 엔진이 계산한다.</p>
+  <div class="notice"><strong>개발 순서:</strong> 프로젝트 CSV로 API 전 조회·집계 기능을 완성한 뒤, 기본 입력을 읽기 전용 DB 조회로 전환·검증한다. 그다음 LLM을 연결한다. DB 값은 같은 <code>Campus</code>·<code>Student</code>·<code>Schedule</code> 객체와 <code>SimulationEngine</code>에 전달하고 조회·집계 로직을 재사용한다. DB 입력의 참조·ID·설정 버전을 대조하며 CSV 결과를 DB 확인 결과로 표시하지 않는다.</div>
+  <div class="notice"><strong>최종 입력 경로:</strong> 이번 학기 시간표는 수강 정정 후 확정된 자료다. 프로그램이 DB 기본 입력을 읽기 전용으로 조회해 기존 <code>Campus</code>·<code>Student</code>·<code>Schedule</code> 모델에 대응시키고, 기존 <code>SimulationEngine.snapshotAt()</code>으로 계산한다. DB에 없는 시나리오·지도 설정은 프로젝트 CSV를 사용하며 ID·버전 대응을 검증한다. DB→CSV 중간 파일과 상시 동기화 기능은 필수 경로로 두지 않는다.</div>
+  <p><strong>쓰기·엔진 경계:</strong> 챗봇 실행 중 DB 쓰기와 CSV 파일 생성·수정은 없다. 기존 <code>CsvIngest</code>의 DB 적재 기능은 호출하지 않는다. 새 시뮬레이션 엔진도 만들지 않는다. 기존 <code>snapshotAt()</code>이 예측을 계산하고 <code>QueryService</code>가 질문별 집계·순위·증감을 만든다. LLM API에는 개인정보 검사 후 필요한 질문·장소 목록과 관련 집계만 전송한다.</p>
+  <p><strong>현재 상태:</strong> 기존 <code>DataLoader</code>와 시나리오 로더로 실제 프로젝트 CSV를 읽어 한 시점의 층 조회, 두 시점 층·계단 비교, 보행로 이동·양쪽 진입 대기를 엔진 스냅샷과 대조했다. 답변은 로컬 CSV 기반이며 DB 적재본 미확인으로 표시한다. 로컬 CSV 출처 표지만으로 파일 내용·DB 대응이 증명되지는 않는다. <code>io/SunmoonChat.java</code>는 안내서 형식의 HTTP 요청과 응답 추출을 작성했지만 실제 키·모델 접속과 개인정보 검사·질의 흐름 연결은 미완료다. DB 읽기 전용 입력 경로·검증과 화면 연결도 미구현이다. 기존 <code>CsvIngest</code>는 CSV→DB 적재 도구다.</p>
+  <p>테스트 자료 간선의 <code>ENGINE-LINK-인덱스</code>는 엔진 안의 병렬 간선을 구별하는 번호이며 DB의 <code>link_id</code>가 아니다. 데이터 버전 문자열과 간선 ID 대응표만으로 실제 DB·CSV 입력을 확인했다고 간주하지 않는다.</p>
+
+  <h2>1. 데이터 준비 경로</h2>
+  <div class="diagram">
+    <div class="route"><span>현재 프로젝트 CSV<br><small>기능 개발 입력</small></span><b>→</b><span>기존 <code>DataLoader</code></span><b>→</b><span>기존 모델<br><small>Campus·Student·Schedule</small></span><b>→</b><span>기존 <code>snapshotAt()</code></span></div>
+    <div class="route"><span>PostgreSQL<br>확정 시간표·기본 입력</span><b>→</b><span>프로그램의 읽기 전용 DB 입력 경로<br><small>미구현</small></span><b>→</b><span>기존 모델<br><small>Campus·Student·Schedule</small></span><b>→</b><span>기존 <code>snapshotAt()</code><br><small>시뮬레이션 예측값</small></span></div>
+    <p>DB에 없는 <code>walk_scenario.csv</code>·<code>elevator_scenario.csv</code>·지도 설정은 로컬 프로젝트 CSV에서 읽는다. DB 기본 입력의 참조·ID와 이 설정의 대응을 확인한 뒤에만 실서비스 조회를 허용한다. 학생별 DB·CSV 자료는 API로 보내지 않는다. 기존 <code>DataLoader</code>는 현재 CSV 기반 개발·회귀 검증에 사용한다.</p>
+  </div>
+
+  <h2>2. 질문 처리 아키텍처</h2>
+  <div class="diagram"><div class="flow">
+    <div class="node"><strong>사용자</strong><small>질문 입력<br>예시 질문<br>현재 화면 선택</small></div><div class="arrow">→</div>
+    <div class="node"><strong>Swing 질문 화면</strong><small>진행·취소<br>요청 식별자<br>근거 표·지도 이동</small></div><div class="arrow">→</div>
+    <div class="node"><strong>API 전송 경계</strong><small>개인정보 차단·제거<br>최소 장소 목록<br>집계 결과만 전송</small></div><div class="arrow">→</div>
+    <div class="node"><strong>LLM 어댑터</strong><small>자연어 → 조건 JSON<br>근거 → 설명<br><em>API 정보 확정 후</em></small></div><div class="arrow">→</div>
+    <div class="node guard"><strong>조건 검증기</strong><small>필드·길이·요일·시각<br>장소·표시명·대상<br>모호함 차단</small></div><div class="arrow">→</div>
+    <div class="node guard"><strong>프로젝트 데이터 경계</strong><small>읽기 전용 DB 기본 입력 + 검증된 설정 CSV<br>LLM 직접 DB 연결·SQL 생성 금지<br>출처 미확인 응답 차단</small></div><div class="arrow">→</div>
+    <div class="node engine"><strong>기존 엔진</strong><small><code>snapshotAt()</code><br>인원·점유율·순위<br>두 시점 증감</small></div><div class="arrow">→</div>
+    <div class="node fallback"><strong>답변 검증·폴백</strong><small>근거 표 직접 표시<br>설명 대조<br>실패 시 정형 답변</small></div>
+  </div></div>
+
+  <h2>3. 질문 한 건의 처리 순서</h2>
+  <table><thead><tr><th>순서</th><th>담당</th><th>입력 → 출력</th><th>실패하면</th></tr></thead><tbody>
+    <tr><td>1</td><td>화면·API 전송 경계</td><td>질문과 화면의 요일·시각·선택 대상 → 개인정보 검사 후 필요한 질문·장소 목록만 API에 전달. “지금”이 모호하면 화면 기준인지 한국 표준시 기준인지 확인</td><td>개인정보 요구를 차단하거나 제거하고, 불명확한 기준은 사용자에게 확인</td></tr>
+    <tr><td>2</td><td>LLM·<code>QueryJsonParser</code>·<code>QueryValidator</code></td><td>자연어 → 허용된 조건 JSON → 등록된 장소·요일·시각·대상으로 확정</td><td>API 오류·잘못된 JSON·모호한 조건을 안내. 임의 수치 생성 금지</td></tr>
+    <tr><td>3</td><td><code>QueryService</code>·기존 엔진</td><td>검증된 조건 → <code>snapshotAt()</code> → 인원·점유율·순위·두 시점 증감과 근거 표</td><td>출처 미확인·시나리오 근거 없음·범위 밖 조회는 답변 차단</td></tr>
+    <tr><td>4</td><td>API 전송 경계·LLM</td><td>관련 집계 결과만 전달 → 설명 생성. 이름·학번·개별 시간표·이동 기록·영상은 전달하지 않음</td><td>설명 생성 실패·수치 불일치 시 프로그램의 검증된 정형 답변 사용</td></tr>
+    <tr><td>5</td><td>답변 화면</td><td>적용 조건·시뮬레이션 예측 표시·근거 표·설명·조회 식별자</td><td>이전 요청의 늦은 응답이 새 화면 상태를 덮어쓰지 않도록 식별자 확인</td></tr>
+  </tbody></table>
+
+  <h2>4. 오류와 폴백</h2>
+  <div class="grid">
+    <div class="card"><h3>질문 해석 전 API 실패</h3><p>조건 JSON이 없으므로 수치를 추정하지 않는다. 인증·시간 초과·사용량 오류를 안내하고, 기존 지도·일반 조회 사용을 유지한다.</p></div>
+    <div class="card"><h3>조건이 모호하거나 잘못됨</h3><p>등록되지 않은 별칭, 범위 밖 시각, 비교 시점 누락은 가능한 선택지 또는 필요한 조건을 묻는다. 임의 보정하지 않는다.</p></div>
+    <div class="card"><h3>등록 대상 없음·용량 미정</h3><p>대상 자체가 없으면 그 상태를 표시한다. 실제 0명은 조회 수치로 표시하고, 용량 미정인 두 시점 비교에서는 인원 증감만 제공한다. 보행 시나리오 근거가 없으면 대기 0명으로 추정하지 않는다.</p></div>
+    <div class="card"><h3>설명 생성 실패 또는 근거 불일치</h3><p>엔진 조회 결과가 이미 있으면 <span class="ok">검증된 정형 답변</span>으로 전환한다. 대상·인원·용량·점유율은 프로그램이 만든 표만 표시한다.</p></div>
+    <div class="card"><h3>개인정보·명령성 입력</h3><p><span class="warn">API 전송 전에 차단 또는 제거</span>한다. 이름·학번·개별 시간표·이동 기록·영상은 API로 보내지 않으며, 모델 응답의 SQL·명령은 실행하지 않는다.</p></div>
+  </div>
+
+  <h2>5. Java 클래스와 로직</h2>
+  <table><thead><tr><th>클래스</th><th>역할</th><th>상태</th></tr></thead><tbody>
+    <tr><td><code>QueryCondition</code><br><code>QueryScreenContext</code></td><td>질의 유형, 점유율순·인원순, 장소, 시점과 현재 선택한 층·간선을 보관한다.</td><td class="ok">구현</td></tr>
+    <tr><td><code>QueryValidator</code><br><code>ValidatedQuery</code></td><td>요일·시각·등록 장소·생활관 표시명·대상을 검증하고 내부 건물 ID로 확정한다.</td><td class="ok">구현</td></tr>
+    <tr><td><code>QueryService</code></td><td>출처 미확인·실제 DB 미검증 엔진을 차단한다. 테스트 자료의 조회·비교와 로컬 프로젝트 CSV의 층 조회·두 시점 층/계단 비교·보행 이동/진입 대기를 검사했다.</td><td>일부 구현</td></tr>
+    <tr><td><code>QueryEvidenceRow</code><br><code>QueryResult</code><br><code>QueryComparisonResult</code></td><td>화면과 LLM 설명에 제공할 근거 수치·순위·증감 데이터를 불변 객체로 담는다.</td><td class="ok">구현</td></tr>
+    <tr><td><code>QueryAnswerFormatter</code></td><td>출처 미확인 결과를 거부하고 테스트 자료와 로컬 CSV 출처를 구분해 정형 답변에 표시한다.</td><td>일부 구현</td></tr>
+    <tr><td><code>QueryJsonParser</code></td><td>LLM 반환 JSON의 허용 필드·형식·길이·유니코드 이스케이프와 두 순위 기준을 검사해 <code>QueryCondition</code>으로 만든다.</td><td class="ok">구현</td></tr>
+    <tr><td>API 어댑터 내부 전송 검사</td><td>질문과 설명 요청 모두 전송 직전에 개인정보를 차단·제거하고, 입력·응답 길이와 재시도·동시 요청·시간 제한을 적용한다. 현재 별도 정책 클래스는 계획하지 않는다.</td><td>미구현</td></tr>
+    <tr><td><code>QueryPanel</code><br><code>CampusFlowFrame</code></td><td>질문·예시·진행·취소·답변·근거 표·지도 이동을 제공하고, EDT 밖에서 요청을 처리한다.</td><td>화면 연결 보류</td></tr>
+    <tr><td>DB 읽기 전용 입력 경로</td><td>DB 기본 입력을 기존 모델에 대응시키고 참조·ID·설정 대응을 검증한다. 기존 모델·엔진을 재사용하며 DB→CSV 파일은 필수로 만들지 않는다.</td><td>DB 접속 후 구현</td></tr>
+    <tr><td><code>SunmoonChat</code></td><td>학교 API 안내서의 HTTP 요청·응답 추출을 작성했다. 실제 모델 접속, 개인정보 전송 검사, 조건 추출과 설명 생성의 질의 흐름 연결은 남았다.</td><td>클래스 작성·연결 대기</td></tr>
+  </tbody></table>
+
+  <h2>6. 남은 작업과 순서</h2>
+  <table><thead><tr><th>순서</th><th>완료 조건</th></tr></thead><tbody>
+    <tr><td>1. 현재 기반 <span class="tag">일부 구현</span></td><td>조건 JSON·검증·테스트 자료 조회와 실제 프로젝트 CSV의 단일 층 조회·두 시점 층/계단 비교·보행 이동/대기 조회. 실제 DB 출처가 없으면 DB 기반 서비스 답변 차단</td></tr>
+    <tr><td>2. DB 입력 전환 <span class="tag pending">대기</span></td><td>기본 입력을 읽기 전용 DB 조회로 기존 객체에 공급하고 프로젝트 CSV 설정의 참조·ID·버전 및 동일 조건 결과를 대조</td></tr>
+    <tr><td>3. 학교 API 연결 <span class="tag pending">대기</span></td><td>DB 입력을 검증한 뒤 비개인정보 시험 질문으로 주소·모델·인증·한도와 조건 추출·설명·실패 처리를 연결</td></tr>
+    <tr><td>4. 전송 경계·평가 <span class="tag pending">대기</span></td><td>전체 흐름 확인 후 개인정보 차단·제거 규칙을 다듬고 정상·오류·공격 질문, 엔진 수치 일치, 지연·사용량을 확인. 사용자 자유 입력의 실제 API 전송 전 완료</td></tr>
+    <tr><td>별도. 화면 <span class="tag pending">보류</span></td><td>담당과 연결 시점을 정한 뒤 질문·진행·취소·근거 표·지도 이동을 연결</td></tr>
+  </tbody></table>
+
+  <p>기준: <code>LLM_QA_USAGE_PLAN.md</code> · 상세 상태: <code>LLM_QA_IMPLEMENTATION_ARCHITECTURE.md</code>. 이 HTML은 설계 문서이며, 미구현 항목을 완료로 표시하지 않는다.</p>
+</main>
+</body>
+</html>

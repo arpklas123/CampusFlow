@@ -1,0 +1,229 @@
+package campusflow.simulation.query;
+
+import campusflow.model.Schedule;
+
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+/** LLM이 반환한 허용된 조회 조건 JSON만 읽는다. */
+public final class QueryJsonParser {
+    private static final int MAX_LENGTH = 4000;
+    private static final Set<String> FIELDS = new HashSet<String>(Arrays.asList(
+            "query_type", "day", "time", "comparison_day", "comparison_time",
+            "use_screen_time", "comparison_use_screen_time", "building_id", "targets", "metric"));
+
+    /** 길이와 허용 필드를 먼저 제한한 뒤 JSON 값을 조회 조건으로 변환한다. */
+    public QueryCondition parse(String json) {
+        if (json == null || json.length() > MAX_LENGTH) {
+            throw new IllegalArgumentException("조회 조건 JSON 길이가 올바르지 않습니다.");
+        }
+        Map<String, Object> values = new Reader(json).readObject();
+        for (String key : values.keySet()) {
+            if (!FIELDS.contains(key)) throw new IllegalArgumentException("허용되지 않은 조회 조건 필드입니다: " + key);
+        }
+        String typeText = string(values, "query_type", true);
+        QueryCondition.Type type = type(typeText);
+        boolean screen = bool(values, "use_screen_time");
+        if (screen && (values.containsKey("day") || values.containsKey("time"))) {
+            throw new IllegalArgumentException("화면 시점과 명시 시점을 함께 지정할 수 없습니다.");
+        }
+        String day = string(values, "day", !screen);
+        int time = screen ? -1 : time(values, "time", true);
+        boolean comparisonScreen = bool(values, "comparison_use_screen_time");
+        if (comparisonScreen && (values.containsKey("comparison_day") || values.containsKey("comparison_time"))) {
+            throw new IllegalArgumentException("비교 화면 시점과 명시 시점을 함께 지정할 수 없습니다.");
+        }
+        if (type != QueryCondition.Type.COMPARE && (comparisonScreen || values.containsKey("comparison_day")
+                || values.containsKey("comparison_time"))) {
+            throw new IllegalArgumentException("비교 시점은 두 시점 비교에서만 지정할 수 있습니다.");
+        }
+        String comparisonDay = null;
+        int comparisonTime = -1;
+        if (type == QueryCondition.Type.COMPARE) {
+            comparisonDay = string(values, "comparison_day", !comparisonScreen);
+            comparisonTime = comparisonScreen ? -1 : time(values, "comparison_time", true);
+        }
+        String building = string(values, "building_id", type != QueryCondition.Type.CURRENT_SUMMARY);
+        String metric = string(values, "metric", true);
+        QueryCondition.Metric parsedMetric;
+        if ("occupancy_ratio".equals(metric)) parsedMetric = QueryCondition.Metric.OCCUPANCY_RATIO;
+        else if ("count".equals(metric)) parsedMetric = QueryCondition.Metric.COUNT;
+        else {
+            throw new IllegalArgumentException("지원하지 않는 조회 지표입니다: " + metric);
+        }
+        return new QueryCondition(type, day, time, screen, comparisonDay, comparisonTime,
+                comparisonScreen, building, targets(values), parsedMetric);
+    }
+
+    /** 외부 문자열을 프로그램이 허용한 세 질의 유형에만 대응시킨다. */
+    private QueryCondition.Type type(String text) {
+        if ("snapshot_rank".equals(text)) return QueryCondition.Type.SNAPSHOT_RANK;
+        if ("compare".equals(text)) return QueryCondition.Type.COMPARE;
+        if ("current_summary".equals(text)) return QueryCondition.Type.CURRENT_SUMMARY;
+        throw new IllegalArgumentException("지원하지 않는 조회 종류입니다: " + text);
+    }
+
+    /** 대상 배열의 형식, 허용값과 중복을 확인한다. */
+    private List<QueryCondition.Target> targets(Map<String, Object> values) {
+        Object value = values.get("targets");
+        if (!(value instanceof List) || ((List<?>) value).isEmpty()) {
+            throw new IllegalArgumentException("조회 대상 배열이 필요합니다.");
+        }
+        List<QueryCondition.Target> targets = new ArrayList<QueryCondition.Target>();
+        for (Object item : (List<?>) value) {
+            if (!(item instanceof String)) throw new IllegalArgumentException("조회 대상은 문자열이어야 합니다.");
+            String text = (String) item;
+            QueryCondition.Target target;
+            if ("floor".equals(text)) target = QueryCondition.Target.FLOOR;
+            else if ("stair".equals(text)) target = QueryCondition.Target.STAIR;
+            else if ("walk".equals(text)) target = QueryCondition.Target.WALK;
+            else throw new IllegalArgumentException("지원하지 않는 조회 대상입니다: " + text);
+            if (targets.contains(target)) throw new IllegalArgumentException("조회 대상이 중복됩니다: " + text);
+            targets.add(target);
+        }
+        return targets;
+    }
+
+    private String string(Map<String, Object> values, String name, boolean required) {
+        Object value = values.get(name);
+        if (value == null && !required) return null;
+        if (!(value instanceof String) || ((String) value).trim().isEmpty()) {
+            throw new IllegalArgumentException("문자열 조회 조건이 필요합니다: " + name);
+        }
+        return (String) value;
+    }
+
+    /** 시각 문자열은 Schedule 변환 규칙으로 분 단위 값으로 바꾼다. */
+    private int time(Map<String, Object> values, String name, boolean required) {
+        String value = string(values, name, required);
+        try {
+            int minutes = Schedule.parseTime(value);
+            if (minutes < 0 || minutes >= 24 * 60) throw new IllegalArgumentException();
+            return minutes;
+        } catch (RuntimeException invalid) {
+            throw new IllegalArgumentException("시각 조회 조건이 올바르지 않습니다: " + name);
+        }
+    }
+
+    private boolean bool(Map<String, Object> values, String name) {
+        Object value = values.get(name);
+        if (value == null) return false;
+        if (!(value instanceof Boolean)) throw new IllegalArgumentException("참·거짓 조회 조건이 필요합니다: " + name);
+        return ((Boolean) value).booleanValue();
+    }
+
+    /** 조회 조건에 필요한 JSON 자료형만 읽는 작은 문법 분석기. */
+    private static final class Reader {
+        private final String text;
+        private int index;
+
+        Reader(String text) { this.text = text; }
+
+        /** 최상위 객체를 읽고 중복 키와 뒤따르는 입력을 거부한다. */
+        Map<String, Object> readObject() {
+            skip(); expect('{');
+            Map<String, Object> result = new HashMap<String, Object>();
+            skip();
+            while (!peek('}')) {
+                String key = string(); skip(); expect(':'); skip();
+                if (result.containsKey(key)) throw error("조회 조건 키가 중복됩니다: " + key);
+                result.put(key, value()); skip();
+                if (peek('}')) break;
+                expect(','); skip();
+                if (peek('}')) throw error("JSON 객체의 마지막 쉼표는 허용되지 않습니다.");
+            }
+            expect('}'); skip();
+            if (index != text.length()) throw error("조회 조건 JSON 뒤에 불필요한 값이 있습니다.");
+            return result;
+        }
+
+        /** 문자열, 문자열 배열, 불리언 이외의 JSON 값은 받지 않는다. */
+        private Object value() {
+            if (peek('"')) return string();
+            if (peek('[')) return strings();
+            if (text.startsWith("true", index)) { index += 4; return Boolean.TRUE; }
+            if (text.startsWith("false", index)) { index += 5; return Boolean.FALSE; }
+            throw error("허용되지 않은 JSON 값입니다.");
+        }
+
+        private List<String> strings() {
+            expect('['); skip(); List<String> result = new ArrayList<String>();
+            while (!peek(']')) {
+                result.add(string()); skip();
+                if (peek(']')) break;
+                expect(','); skip();
+                if (peek(']')) throw error("JSON 배열의 마지막 쉼표는 허용되지 않습니다.");
+            }
+            expect(']'); return result;
+        }
+
+        /** JSON 이스케이프를 처리해 문자열 값을 복원한다. */
+        private String string() {
+            expect('"'); StringBuilder result = new StringBuilder();
+            while (index < text.length() && text.charAt(index) != '"') {
+                char c = text.charAt(index++);
+                if (c != '\\') {
+                    if (c < 0x20 || Character.isLowSurrogate(c)) {
+                        throw error("JSON 문자열 문자가 올바르지 않습니다.");
+                    }
+                    if (Character.isHighSurrogate(c)) {
+                        if (index >= text.length() || !Character.isLowSurrogate(text.charAt(index))) {
+                            throw error("JSON 유니코드 쌍이 올바르지 않습니다.");
+                        }
+                        result.append(c).append(text.charAt(index++));
+                    } else result.append(c);
+                    continue;
+                }
+                if (index >= text.length()) throw error("JSON 문자열 이스케이프가 끝나지 않았습니다.");
+                char escaped = text.charAt(index++);
+                if (escaped == '"' || escaped == '\\' || escaped == '/') result.append(escaped);
+                else if (escaped == 'b') result.append('\b');
+                else if (escaped == 'f') result.append('\f');
+                else if (escaped == 'n') result.append('\n');
+                else if (escaped == 'r') result.append('\r');
+                else if (escaped == 't') result.append('\t');
+                else if (escaped == 'u') {
+                    char decoded = unicode();
+                    if (Character.isHighSurrogate(decoded)) {
+                        if (index + 2 > text.length() || text.charAt(index++) != '\\'
+                                || text.charAt(index++) != 'u') {
+                            throw error("JSON 유니코드 쌍이 올바르지 않습니다.");
+                        }
+                        char low = unicode();
+                        if (!Character.isLowSurrogate(low)) throw error("JSON 유니코드 쌍이 올바르지 않습니다.");
+                        result.append(decoded).append(low);
+                    } else if (Character.isLowSurrogate(decoded)) {
+                        throw error("JSON 유니코드 쌍이 올바르지 않습니다.");
+                    } else result.append(decoded);
+                }
+                else throw error("지원하지 않는 JSON 이스케이프입니다.");
+            }
+            expect('"'); return result.toString();
+        }
+
+        /** 네 자리 16진수 이스케이프를 읽고 잘못된 숫자는 거부한다. */
+        private char unicode() {
+            if (index + 4 > text.length()) throw error("JSON 유니코드 이스케이프가 짧습니다.");
+            int value = 0;
+            for (int i = 0; i < 4; i++) {
+                char c = text.charAt(index++);
+                int digit = c >= '0' && c <= '9' ? c - '0'
+                        : c >= 'a' && c <= 'f' ? c - 'a' + 10
+                        : c >= 'A' && c <= 'F' ? c - 'A' + 10 : -1;
+                if (digit < 0) throw error("JSON 유니코드 이스케이프가 올바르지 않습니다.");
+                value = value * 16 + digit;
+            }
+            return (char) value;
+        }
+
+        private void skip() { while (index < text.length() && Character.isWhitespace(text.charAt(index))) index++; }
+        private boolean peek(char expected) { return index < text.length() && text.charAt(index) == expected; }
+        private void expect(char expected) { if (!peek(expected)) throw error("JSON 형식이 올바르지 않습니다."); index++; }
+        private IllegalArgumentException error(String message) { return new IllegalArgumentException(message); }
+    }
+}
