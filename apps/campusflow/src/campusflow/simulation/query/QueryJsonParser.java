@@ -29,6 +29,9 @@ public final class QueryJsonParser {
         String typeText = string(values, "query_type", true);
         QueryCondition.Type type = type(typeText);
         boolean screen = bool(values, "use_screen_time");
+        if (type == QueryCondition.Type.CURRENT_SUMMARY && !screen) {
+            throw new IllegalArgumentException("현재 선택 결과는 화면 시점으로만 조회할 수 있습니다.");
+        }
         if (screen && (values.containsKey("day") || values.containsKey("time"))) {
             throw new IllegalArgumentException("화면 시점과 명시 시점을 함께 지정할 수 없습니다.");
         }
@@ -98,9 +101,12 @@ public final class QueryJsonParser {
         return (String) value;
     }
 
-    /** 시각 문자열은 Schedule 변환 규칙으로 분 단위 값으로 바꾼다. */
+    /** HH:mm 형식과 시·분 범위를 확인한 뒤 분 단위 값으로 바꾼다. */
     private int time(Map<String, Object> values, String name, boolean required) {
         String value = string(values, name, required);
+        if (!value.matches("(?:[01][0-9]|2[0-3]):[0-5][0-9]")) {
+            throw new IllegalArgumentException("시각 조회 조건이 올바르지 않습니다: " + name);
+        }
         try {
             int minutes = Schedule.parseTime(value);
             if (minutes < 0 || minutes >= 24 * 60) throw new IllegalArgumentException();

@@ -80,6 +80,12 @@ public class QueryTest implements TestSuite {
         jsonInvalid(check, parser, "{\"query_type\":\"snapshot_rank\",\"day\":\"수\",\"time\":\"12:50\",\"building_id\":\"\\uD800\",\"targets\":[\"floor\"],\"metric\":\"count\"}");
         jsonInvalid(check, parser, "{\"query_type\":\"snapshot_rank\",\"day\":\"수\",\"time\":\"12:50\",\"building_id\":\"공학관\",\"targets\":[\"floor\"],\"metric\":\"count\",\"use_screen_time\":true}");
         jsonInvalid(check, parser, "{\"query_type\":\"snapshot_rank\",\"day\":\"수\",\"time\":\"12:50\",\"building_id\":\"공학관\",\"targets\":[\"floor\"],\"metric\":\"count\",}");
+        jsonInvalid(check, parser, "{\"query_type\":\"snapshot_rank\",\"day\":\"수\",\"time\":\"12:60\",\"building_id\":\"공학관\",\"targets\":[\"floor\"],\"metric\":\"count\"}");
+        jsonInvalid(check, parser, "{\"query_type\":\"snapshot_rank\",\"day\":\"수\",\"time\":\"12:-1\",\"building_id\":\"공학관\",\"targets\":[\"floor\"],\"metric\":\"count\"}");
+        jsonInvalid(check, parser, "{\"query_type\":\"snapshot_rank\",\"day\":\"수\",\"time\":\"24:00\",\"building_id\":\"공학관\",\"targets\":[\"floor\"],\"metric\":\"count\"}");
+        jsonInvalid(check, parser, "{\"query_type\":\"compare\",\"day\":\"수\",\"time\":\"12:50\",\"comparison_day\":\"수\",\"comparison_time\":\"12:60\",\"building_id\":\"공학관\",\"targets\":[\"floor\"],\"metric\":\"count\"}");
+        jsonInvalid(check, parser, "{\"query_type\":\"compare\",\"day\":\"수\",\"time\":\"12:50\",\"comparison_day\":\"수\",\"comparison_time\":\"12:-1\",\"building_id\":\"공학관\",\"targets\":[\"floor\"],\"metric\":\"count\"}");
+        jsonInvalid(check, parser, "{\"query_type\":\"current_summary\",\"day\":\"수\",\"time\":\"13:00\",\"use_screen_time\":false,\"targets\":[\"floor\"],\"metric\":\"occupancy_ratio\"}");
         QueryCondition selectedJson = parser.parse("{\"query_type\":\"current_summary\",\"use_screen_time\":true,\"targets\":[\"floor\"],\"metric\":\"occupancy_ratio\"}");
         check.truth("현재 선택 결과는 장소 생략 가능", selectedJson.getPlaceText() == null);
 
@@ -90,6 +96,14 @@ public class QueryTest implements TestSuite {
         check.same("명시 시각 유지", 12 * 60 + 50, validated.getTimeMinutes());
         check.same("건물 내부 ID", "ENG", validated.getBuilding().getId());
         check.same("대상 수", 2, validated.getTargets().size());
+        QueryCondition wrongCurrentTime = new QueryCondition(QueryCondition.Type.CURRENT_SUMMARY,
+                "수", 13 * 60, false, "공학관", Arrays.asList(QueryCondition.Target.FLOOR));
+        try {
+            validator.validate(wrongCurrentTime, new QueryScreenContext("수", 12 * 60 + 50, second, null));
+            check.fail("현재 선택 결과가 화면과 다른 시점을 조회함");
+        } catch (IllegalArgumentException expected) {
+            check.truth("현재 선택 결과의 화면 시점 강제", expected.getMessage().contains("화면 시점"));
+        }
 
         QueryCondition current = new QueryCondition(QueryCondition.Type.CURRENT_SUMMARY, null, -1,
                 true, "101동", Arrays.asList(QueryCondition.Target.WALK));

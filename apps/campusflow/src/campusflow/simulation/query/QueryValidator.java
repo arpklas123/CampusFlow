@@ -23,6 +23,9 @@ public final class QueryValidator {
         if (condition == null || condition.getType() == null) {
             throw new IllegalArgumentException("조회 종류가 필요합니다.");
         }
+        if (condition.getType() == QueryCondition.Type.CURRENT_SUMMARY && !condition.usesScreenTime()) {
+            throw new IllegalArgumentException("현재 선택 결과는 화면 시점으로만 조회할 수 있습니다.");
+        }
         String day = condition.usesScreenTime() ? screenDay(screen) : condition.getDay();
         int minutes = condition.usesScreenTime() ? screenMinutes(screen) : condition.getTimeMinutes();
         validateDay(day);
