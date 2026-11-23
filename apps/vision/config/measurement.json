@@ -1,0 +1,18 @@
+{
+  "max_pair_dt": 0.02,
+  "pair_queue_size": 12,
+  "joint_score": 0.5,
+  "min_joints": 4,
+  "epipolar_px": 3.0,
+  "reprojection_px": 3.0,
+  "min_ray_angle_deg": 1.0,
+  "association_margin": 0.12,
+  "max_world_distance": 0.65,
+  "max_speed": 4.0,
+  "max_gap": 0.15,
+  "track_ttl": 0.5,
+  "neutral_half_width": 0.15,
+  "stable_seconds": 0.15,
+  "stable_samples": 3,
+  "processing_hz": 10.0
+}

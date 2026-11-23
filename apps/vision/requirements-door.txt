@@ -1,0 +1,5 @@
+# Offline PC setup only; not added to the lightweight live/Pi requirements.
+-r requirements.txt
+torch==2.9.1
+torchvision==0.24.1
+transformers==4.57.3
