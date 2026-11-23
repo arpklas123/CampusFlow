@@ -10,7 +10,7 @@
 | 보행·승강기 모델 | [병목](models/BOTTLENECK_MODEL.md), [보행망](models/WALK_NETWORK.md), [승강기](models/ELEVATOR_MODEL.md) |
 | 화면 자료 | [엔진 기반 목업](mockup.html), [설계 화면](design-spec.html) |
 | 조사·보고서·과거 기록 | [승강기 조사](research/ELEVATOR_RESEARCH.md), [보고서 폴더](report/), [아카이브](archive/README.md) |
-| 기존 DB 보조 도구 | [파이프라인](../pipeline/README.md), [과거 PostgreSQL 구축](guides/POSTGRESQL_SETUP.md) |
+| 공용 DB 접속·운영 | [MySQL 관리자](guides/POSTGRESQL_SETUP.md), [MySQL 팀원](guides/POSTGRESQL_TEAM_GUIDE.md), [파이프라인](../pipeline/README.md) |
 | 공통 출처와 결함 | [출처 원본](../../../docs/data/SOURCES.md), [품질 이력](../../../docs/quality/DEFECTS.md) |
 
 과거 보고서/아카이브는 작성 당시의 코드·수치·장비·경로 기록이다. 현재 구현 여부와 현장 검증 상태를 현재 앱 코드·설정·검증 기록과 구분한다. 공통 출처/결함 원본을 이 폴더에 복제하지 않는다.

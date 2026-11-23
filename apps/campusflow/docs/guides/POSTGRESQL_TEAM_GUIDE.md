@@ -1,129 +1,97 @@
-# CampusFlow 팀원용 DB 접속·정보 제출 안내
+# CampusFlow MySQL 팀원용 접속·환경변수 안내
 
-Windows · Tailscale · DBeaver 기준
-작성일: 2026-11-03 · 관련 이슈: [#65](https://github.com/arpklas123/CampusFlow/issues/65)
+Windows·macOS · Tailscale · DBeaver 기준
+작성일 2026-11-23 · 관련 이슈 [#97](https://github.com/arpklas123/CampusFlow/issues/97)
 
-대상: 공용 DB를 조회할 팀원. 서버 관리자는 [관리자용 구축·운영 가이드](POSTGRESQL_SETUP.md)를 참고한다.
+관리자는 [MySQL 관리자 가이드](POSTGRESQL_SETUP.md)를 참고한다.
 
-## 1. 무엇을 준비하나요?
+## 1. 팀원 PC 준비
 
-학교 서버 PC에서 운영하는 공용 PostgreSQL에 Tailscale을 통해 접속한다. 팀원 PC에는 다음 두 프로그램을 설치한다.
+Tailscale과 DBeaver를 설치한다. Tailscale은 본인 계정으로 로그인하고 관리자의 네트워크 초대를 수락한다. DB 조회에는 MySQL 서버나 JDK 설치가 필요하지 않다.
 
-- [Tailscale](https://tailscale.com/download): 서버와 연결하는 네트워크 프로그램
-- [DBeaver Community](https://dbeaver.io/download/): DB 접속·SQL 조회 프로그램
+관리자에게 이름·Tailscale 로그인 이메일을 개인 메시지로 전달한다. 가입 후에는 기기 이름과 Tailscale IPv4도 전달한다. 비밀번호·인증번호·초대 링크는 저장소나 공개 이슈에 올리지 않는다.
 
-조회만 하는 팀원은 PostgreSQL 서버, JDK, CampusFlow 프로젝트를 별도로 설치하거나 데이터를 적재할 필요가 없다. DBeaver가 PostgreSQL 드라이버 다운로드를 요청하면 진행한다.
+## 2. 초대받은 네트워크 연결 확인
 
-Tailscale은 본인 계정으로 로그인한다. 다른 팀원의 계정이나 관리자 계정을 공유하지 않는다. Tailscale 로그인 계정과 나중에 받을 DB 계정은 별개다.
+초대 수락 후 PC의 Tailscale 앱에서 관리자 네트워크를 선택한다. 아래 명령은 Windows PowerShell과 macOS 터미널에서 사용할 수 있다.
 
-## 2. 관리자에게 먼저 보낼 정보
+```text
+tailscale status
+tailscale ping 100.85.85.95
+tailscale ip -4
+```
 
-아래 두 항목을 관리자에게 개인 메시지 등 팀 내부 채널로 보낸다.
+서버 `desktop-9g41kus`가 보이고 ping에 pong이 나오면 서버까지 연결된다. 본인 기기의 최종 IPv4를 관리자에게 전달한다. 프로필을 전환하면 IP가 바뀔 수 있다.
+
+`no matching peer`가 나오고 목록에 본인 기기만 보이면 등록된 프로필을 확인한다.
+
+```text
+tailscale switch --list
+```
+
+현재 프로필은 별표로 표시된다. macOS는 메뉴 막대 Tailscale 아이콘의 계정 메뉴에서 Add Account를 선택하거나 `tailscale login`을 실행해 초대받은 프로필을 추가한다. 본인 계정으로 인증하고 관리자가 초대한 네트워크를 선택한다. 선택지가 없으면 관리자에게 Users의 가입 계정과 Machines의 PC 등록 상태 확인을 요청한다.
+
+Users의 가입 승인은 계정 상태이며, Machines에서 PC가 등록됐는지 별도로 확인한다. Windows에서 `Tailscale is stopped`가 나오면 앱의 Connect로 연결한다.
+
+## 3. 관리자에게 전달할 정보
 
 ```text
 [CampusFlow DB 접속 신청]
 이름 또는 팀 내 식별명:
 Tailscale 로그인 이메일:
-```
-
-관리자가 같은 Tailscale 네트워크(tailnet)에 초대하면, 본인 계정으로 초대를 수락한다. 앱에서도 로그인하고 서버가 등록된 네트워크를 선택한다. 초대 수락만 하고 앱이 로그아웃 상태이면 연결되지 않는다.
-
-기기 승인이 필요한 경우 관리자의 승인을 기다린다. 초대 링크는 다른 사람에게 전달하거나 공개 이슈에 올리지 않는다.
-
-## 3. 연결 후 추가로 보낼 정보
-
-팀원 PC의 PowerShell에서 실행한다.
-
-```powershell
-tailscale ip -4
-tailscale status
-```
-
-첫 번째 명령의 IPv4와 두 번째 명령에서 본인 기기의 이름을 확인한다. 다음 양식을 작성해 관리자에게 보낸다.
-
-```text
-[CampusFlow 접속 기기 등록]
-이름 또는 팀 내 식별명:
-Tailscale 로그인 이메일:
-기기 이름:
+PC 기기 이름:
 Tailscale IPv4:
-초대받은 네트워크 연결 여부: 완료 / 확인 필요
+서버 ping 결과:
 ```
 
-| 정보 | 관리자가 사용하는 목적 |
-|---|---|
-| 이름·식별명 | DB 계정 소유자 구분 |
-| Tailscale 로그인 이메일 | 네트워크 초대·가입 확인 |
-| 기기 이름 | 등록된 기기 확인 |
-| Tailscale IPv4 | 서버 인증 규칙·방화벽 접속 허용 |
+여러 PC에서 사용할 예정이면 기기별 IP를 전달한다. 관리자가 MySQL 계정과 방화벽 설정을 완료한 후 본인 DB 아이디·비밀번호를 받는다.
 
-학교 Wi-Fi의 IP나 인터넷 공인 IP가 아니라 `tailscale ip -4` 결과를 보낸다. 여러 PC로 접속할 예정이면 기기별로 작성한다. 로그인 비밀번호·인증번호·복구 코드는 보내지 않는다. 기기 목록 전체 화면을 보낼 필요도 없다.
+## 4. DBeaver 접속
 
-`tailscale` 명령을 찾지 못하면 설치 후 PowerShell을 새로 연다. 계속 찾지 못하면 아래처럼 설치 기본 경로로 실행한다.
+새 연결에서 MySQL을 선택하고 다음 정보를 입력한다.
 
-```powershell
-& 'C:\Program Files\Tailscale\tailscale.exe' ip -4
-& 'C:\Program Files\Tailscale\tailscale.exe' status
-```
-
-## 4. 관리자에게 받을 정보
-
-관리자가 접속 허용과 조회 권한 설정을 마치면 다음 정보를 전달한다.
-
-| 항목 | 설명 |
-|---|---|
-| 서버 주소 | `100.85.85.95` (Tailscale IPv4) |
-| Port | `5432` |
-| Database | campusflow |
-| DB 아이디 | 본인 전용 조회 계정 |
-| DB 초기 비밀번호 | 관리자에게 개별 전달받은 비밀번호 |
-
-서버 주소와 로그인 정보는 팀 내부에서만 공유한다. 비밀번호는 Git, 이슈, PR, SQL 파일에 적지 않는다. 다른 팀원의 DB 아이디를 대신 사용하지 않는다.
-
-## 5. DBeaver 연결
-
-1. 팀원 PC의 Tailscale이 서버 네트워크에 연결돼 있는지 확인한다.
-2. DBeaver에서 새 데이터베이스 연결을 열고 PostgreSQL을 선택한다.
-3. 아래 정보를 입력한다.
-
-| 항목 | 입력값 |
+| 항목 | 값 |
 |---|---|
 | Host | `100.85.85.95` |
-| Port | `5432` |
-| Database | campusflow |
-| Username | 본인 DB 아이디 |
-| Password | 전달받은 DB 비밀번호 |
+| Port | `3306` |
+| Database | `campusflow` |
+| Username | 발급받은 본인 계정, 예시 `campusflow_team2` |
+| Password | 개인별로 전달받은 DB 비밀번호 |
 | SSH 터널 | 사용하지 않음 |
 
-4. 연결 테스트를 실행하고, 성공하면 연결을 완료한다.
-5. 해당 연결에서 SQL 편집기를 연다.
+팀원 PC의 localhost는 팀원 PC 자신을 가리킨다. 서버 접속에는 위 Host를 사용한다. MySQL 드라이버 다운로드 요청이 나오면 설치하고 연결 테스트를 실행한다.
 
-팀원 PC의 `localhost`는 팀원 PC 자신을 뜻하므로 Host에는 서버 주소를 입력한다.
+### Public Key Retrieval 오류
 
-## 6. 조회 확인 후 관리자에게 결과 전달
+이 오류는 MySQL 로그인에 사용할 RSA 공개키 요청을 드라이버가 차단할 때 발생한다. 서버 주소와 Tailscale 연결을 확인하고 해당 DBeaver 연결의 설정을 변경한다.
 
-SQL 편집기에서 다음을 실행한다.
+1. 연결 우클릭 후 연결 편집을 연다.
+2. 왼쪽 Connection settings를 선택한다.
+3. 오른쪽 Driver properties 탭에서 `allowPublicKeyRetrieval`을 `true`로 설정한다.
+4. 연결 테스트 후 적용하고 다시 연결한다.
+
+이 옵션은 서버 공개키를 받아오도록 허용한다. 인증서를 검증하는 TLS 연결이 구성돼 있으면 그 연결 설정을 우선한다. SSL을 끄는 설정을 추가할 필요는 없다. [MySQL 드라이버 인증 설정](https://dev.mysql.com/doc/connectors/en/connector-j-connp-props-security.html)
+
+## 5. 계정과 데이터 확인
+
+SQL 편집기에서 각 문장을 선택하고 Ctrl+Enter로 실행한다. macOS는 메뉴의 SQL 문장 실행 단축키를 사용한다. 여러 문장을 선택해서 한 문장 실행을 요청하면 1064 오류가 날 수 있으므로 스크립트 실행 기능을 사용하거나 한 문장씩 실행한다.
 
 ```sql
-SELECT current_database(), current_user, inet_server_addr();
+SELECT DATABASE(), CURRENT_USER(), @@port;
 ```
 
-DB가 `campusflow`인지, 계정이 본인에게 발급된 아이디인지 확인한다. 서버 주소도 관리자가 안내한 주소와 대조한다.
-
-다음 쿼리로 테이블별 건수를 확인한다.
+DB가 campusflow, 포트가 3306, 계정이 발급받은 계정인지 확인한다.
 
 ```sql
-SELECT 'buildings' AS table_name, COUNT(*) AS row_count FROM public.buildings
-UNION ALL SELECT 'floors', COUNT(*) FROM public.floors
-UNION ALL SELECT 'rooms', COUNT(*) FROM public.rooms
-UNION ALL SELECT 'links', COUNT(*) FROM public.links
-UNION ALL SELECT 'students', COUNT(*) FROM public.students
-UNION ALL SELECT 'timetable', COUNT(*) FROM public.timetable;
+SELECT 'buildings' AS table_name, COUNT(*) AS row_count FROM campusflow.buildings
+UNION ALL SELECT 'floors', COUNT(*) FROM campusflow.floors
+UNION ALL SELECT 'rooms', COUNT(*) FROM campusflow.rooms
+UNION ALL SELECT 'links', COUNT(*) FROM campusflow.links
+UNION ALL SELECT 'students', COUNT(*) FROM campusflow.students
+UNION ALL SELECT 'timetable', COUNT(*) FROM campusflow.timetable;
 ```
 
-2026-11-03 관리자 개인 PC에서 확인한 참고 건수는 다음과 같다. 이후 데이터 버전이 바뀌면 관리자에게 최신 기준을 확인한다.
-
-| 테이블 | 건수 |
+| 테이블 | 기준 CSV 건수 |
 |---|---:|
 | buildings | 78 |
 | floors | 115 |
@@ -132,60 +100,60 @@ UNION ALL SELECT 'timetable', COUNT(*) FROM public.timetable;
 | students | 8,826 |
 | timetable | 52,007 |
 
-아래 양식으로 결과를 관리자에게 전달한다. 이 표의 건수는 실제 조회한 값으로 작성한다.
+기준은 main 커밋 `cd3e71881cbaff7e4414addbbbc57eac64c5731f`의 CSV다. 실제 조회 결과를 관리자에게 전달한다. 내용 확인은 다음처럼 조회한다.
+
+```sql
+SELECT * FROM campusflow.students LIMIT 20;
+```
+
+## 6. .env 접속 정보 보관
+
+저장소 루트의 로컬 `.env` 파일에 다음 값을 넣을 수 있다. 사용자명과 비밀번호는 각자의 실제 값으로 바꾼다. SQL의 `@팀원_IP` 부분은 DB_USER에 붙이지 않는다.
+
+```dotenv
+DB_HOST=100.85.85.95
+DB_PORT=3306
+DB_NAME=campusflow
+DB_USER=campusflow_team2
+DB_PASSWORD="<본인에게_발급된_비밀번호>"
+```
+
+현재 Java GUI와 CsvIngest에는 이 DB_* 설정을 .env에서 자동으로 읽는 기능이 구현돼 있지 않다. 위 값은 MySQL 접속 정보 보관용이며 DBeaver에는 직접 입력한다. Java 앱의 DB 조회와 해당 설정 로딩은 후속 구현 범위다. 향후 사용할 dotenv 로더에서 비밀번호의 따옴표·특수문자 처리도 확인한다.
+
+`.env`는 저장소에서 무시된다. 개인 파일을 공유하거나 강제로 Git에 추가하지 않는다. 접속이 확인되면 다음처럼 결과를 개인 메시지로 보낸다.
 
 ```text
-[CampusFlow DB 접속 확인]
-이름 또는 팀 내 식별명:
-기기 이름:
-접속 확인 일시:
-접속한 DB / DB 아이디:
-DBeaver 연결 테스트: 성공 / 실패
-6개 테이블 조회: 성공 / 실패
-조회 건수: buildings= / floors= / rooms= / links= / students= / timetable=
+[CampusFlow MySQL 접속 확인]
+이름 / 기기 이름:
+본인 DB 계정:
 접속 환경: 학교 내부 / 학교 외부
-오류가 있으면 오류 코드와 문구:
+DBeaver 연결 테스트: 성공 / 실패
+실제 조회 건수: buildings= / floors= / rooms= / links= / students= / timetable=
+오류 코드·문구:
 ```
 
-학교 내부와 외부에서 모두 접속했는지는 별도로 구분해 기록한다. 한 곳에서 성공했다고 다른 환경의 검증까지 완료로 표시하지 않는다.
+## 7. 연결 실패 시 확인
 
-## 7. 연결이 안 될 때
-
-팀원 PC PowerShell에서 서버 연결을 확인한다. 서버 주소가 변경되면 관리자에게 새 주소를 확인한다.
+Windows PowerShell에서 실행한다.
 
 ```powershell
-tailscale ping 100.85.85.95
-Test-NetConnection 100.85.85.95 -Port 5432
+Test-NetConnection 100.85.85.95 -Port 3306
 ```
 
-| 증상 | 팀원이 확인할 내용 |
+macOS 터미널에서 실행한다.
+
+```bash
+nc -vz 100.85.85.95 3306
+```
+
+| 결과 | 다음 확인 |
 |---|---|
-| `Logged out` | Tailscale 앱 로그인 여부 |
-| 서버 기기가 안 보임 | 초대 수락, 올바른 네트워크 선택, 관리자 기기 승인 여부 |
-| ping 실패·서버 offline | 관리자에게 서버 전원·Tailscale 상태 확인 요청 |
-| TCP 5432가 False·연결 시간 초과 | 본인 기기 IP 등록 여부를 관리자에게 확인 요청 |
-| 비밀번호 인증 실패 | 본인 DB 아이디와 전달받은 DB 비밀번호 확인 |
-| `relation does not exist` | campusflow DB 접속 여부 확인 후 관리자에게 테이블 생성·적재 확인 요청 |
-| 테이블 접근 권한 없음 | 관리자에게 본인 계정의 조회 권한 확인 요청 |
+| Tailscale ping 실패 | 네트워크 프로필, 서버 전원·Tailscale, 기기 승인 |
+| ping 성공, TCP 실패 | 관리자에게 서버 MySQL 서비스·수신 주소·방화벽 확인 요청 |
+| Access denied | 아이디·비밀번호·팀원 IP에 대응하는 MySQL host 설정 |
+| 테이블 조회 권한 오류 | 관리자에게 SELECT 권한 확인 요청 |
+| 테이블 없음 | 현재 DB와 적재 완료 상태 확인 요청 |
 
-오류를 전달할 때 비밀번호가 보이는 화면이나 전체 로그 대신 오류 코드·문구와 필요한 진단 결과만 보낸다. 팀원이 임의로 테이블을 생성하거나 권한 부여 SQL을 실행할 필요는 없다.
+팀원 계정은 조회용이다. 변경이 필요한 데이터는 관리자에게 요청한다. PC 교체나 Tailscale IP 변경 시 새 기기 정보를 전달한다. 서버가 꺼져 있거나 절전 상태면 접속이 끊기므로 관리자에게 상태를 확인한다.
 
-## 8. 사용 범위와 변경 시 알릴 내용
-
-- 발급된 계정은 조회용이다. 데이터를 고쳐야 하면 관리자에게 요청한다.
-- 서버가 꺼져 있거나 절전 중이면 접속할 수 없다.
-- PC 교체, Tailscale 재등록, IP 변경 또는 프로젝트 참여 종료 시 관리자에게 알린다.
-- DB 조회를 위한 접속 안내이며, 현재 CampusFlow Java GUI의 CSV 입력 방식을 DB 입력으로 바꾸는 작업은 별도다.
-
-## 팀원 체크리스트
-
-- [ ] Tailscale·DBeaver 설치
-- [ ] 관리자에게 이름·Tailscale 이메일 전달
-- [ ] 초대 수락 및 올바른 네트워크 로그인
-- [ ] 기기 이름·Tailscale IPv4 전달
-- [ ] 관리자에게 서버 주소·개인 DB 계정 수령
-- [ ] DBeaver 연결 테스트 성공
-- [ ] 본인 계정과 campusflow DB 확인
-- [ ] 6개 테이블 건수 조회 및 관리자에게 결과 전달
-
-문서 체계와 현재 입력 구조는 [문서 목차](../../../../docs/README.md), [데이터 안내](../data/DATA.md)를 참고한다. 이 가이드의 127개 links는 생성 CSV·DB 행 수이며 승강기를 추가한 실행 그래프 314개와 범위가 다르다.
+[관리자 가이드](POSTGRESQL_SETUP.md) · [문서 목차](../../../../docs/README.md)

@@ -269,3 +269,17 @@ SQLite 트랜잭션·유한 큐·로그 회전·이벤트 일대일 평가는 �
 6. 건축물대장 실제 응답을 확보한 뒤 건물·층·현재 이용 용도를 대조한다. 장부의 법적 용도와 학생의 실제 접근 가능성도 구분한다.
 
 보관 회의록·요구사항은 프로젝트 결정의 내부 기록이다. 외부 원천 자료를 대신하지 않으며, 과거 인원·테스트 수·장비명과 현재 구현이 다르면 작성 시점을 함께 확인한다. 관련 기록은 [아키텍처](../../apps/campusflow/docs/architecture/ARCHITECTURE.md), [결함 이력](../quality/DEFECTS.md), [요구사항](../../apps/campusflow/docs/requirements/REQUIREMENTS.md)에 연결되어 있다.
+
+## MySQL 공용 DB 운영 문서 근거 갱신 (2026-11-23)
+
+MySQL 관리자·팀원 가이드의 적용 경로는 `apps/campusflow/docs/guides/POSTGRESQL_SETUP.md`와 `POSTGRESQL_TEAM_GUIDE.md`다. 기존 경로에서 내용을 MySQL로 갱신했다. 다음 공식 원문은 2026-11-21~23 작업에서 확인했으며 게시일·문서별 갱신일은 미확인이다.
+
+| 제공 기관·자료 | 적용 내용 | 범위와 한계 |
+|---|---|---|
+| Oracle MySQL 8.0 Reference Manual, [Windows root 비밀번호 복구](https://dev.mysql.com/doc/refman/8.0/en/resetting-permissions.html) | init-file 복구·정상 서비스 복귀 | 계정 복구 절차. 서버 비밀번호와 실제 복구 파일은 기록하지 않음 |
+| Oracle MySQL 8.0 Reference Manual, [계정·권한](https://dev.mysql.com/doc/refman/8.0/en/creating-accounts.html) | user@host·CREATE USER·SELECT 권한 | MySQL 권한 문법. 각 팀원 서버 접속 성공은 사용자 확인 자료 |
+| Oracle MySQL 8.0 Reference Manual, [수신 주소](https://dev.mysql.com/doc/refman/8.0/en/server-system-variables.html#sysvar_bind_address) | 원격 접속과 수신 인터페이스 | 특정 IP 바인딩은 부팅 시 해당 인터페이스 준비가 필요 |
+| Oracle MySQL Connector/J, [Security properties](https://dev.mysql.com/doc/connectors/en/connector-j-connp-props-security.html) | allowPublicKeyRetrieval 의미와 인증 설정 | 드라이버 공개키 요청 허용. 인증서 검증과 실제 서버 보안 검증을 대신하지 않음 |
+| Tailscale, [사용자 초대](https://tailscale.com/docs/features/sharing/how-to/invite-any-user), [계정 전환](https://tailscale.com/docs/features/client/fast-user-switching) | Users 가입과 Machines 기기 등록·Mac 프로필 전환 | 계정 가입과 기기의 서버 연결을 각각 확인 |
+
+사용자 확인 자료로 MySQL 설치·적재, 팀원별 접속·학생/시간표 건수 조회, 조회 전용 권한, 재부팅 후 팀원 재접속·조회를 기록한다. 6개 테이블 전체·한글·참조 관계와 학교 내부/외부별 상세 검증 기록은 이슈 #97의 후속 항목이다. GUI의 DB 직접 조회와 vision 원격 전송 구현 완료로 확대 해석하지 않는다. 별도 초기 적재 패키지는 원천 CSV 전수 대조 및 로컬 MySQL 26.7 검증을 수행했으며 학교 서버 8.0.31의 직접 실행 검증은 사용자 보고 기준이다.
