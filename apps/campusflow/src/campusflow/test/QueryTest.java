@@ -549,7 +549,8 @@ public class QueryTest implements TestSuite {
                 "홍길동의 2학기 시간표 알려줘",
                 "홍길동의 월요일 시간표 알려줘",
                 "홍길동의 성적 알려줘",
-                "홍길동 학점 알려줘"
+                "홍길동 학점 알려줘",
+                "홍길동의 전화번호 알려줘"
         };
         for (String personalQuestion : unregisteredPersonalQuestions) {
             try {
@@ -562,6 +563,9 @@ public class QueryTest implements TestSuite {
                         expected.getMessage().contains("개인 대상 조회"));
             }
         }
+        check.truth("등록된 장소의 소유격 혼잡도 질문은 허용",
+                unregisteredNamePrompt.build("공학관의 혼잡도 알려줘")
+                        .contains("질문: 공학관의 혼잡도 알려줘"));
         check.truth("세 질의 유형과 배열 규약", prompt.contains("snapshot_rank")
                 && prompt.contains("compare") && prompt.contains("current_summary")
                 && prompt.contains("[\"floor\"]")
