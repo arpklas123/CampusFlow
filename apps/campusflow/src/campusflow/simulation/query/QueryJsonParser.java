@@ -29,6 +29,11 @@ public final class QueryJsonParser {
         String typeText = string(values, "query_type", true);
         QueryCondition.Type type = type(typeText);
         boolean screen = bool(values, "use_screen_time");
+        // 단일 시점 순위 질문에서 요일·시각을 모두 생략하면 현재 화면 시점을 사용한다.
+        if (type == QueryCondition.Type.SNAPSHOT_RANK && !values.containsKey("day")
+                && !values.containsKey("time")) {
+            screen = true;
+        }
         if (type == QueryCondition.Type.CURRENT_SUMMARY && !screen) {
             throw new IllegalArgumentException("현재 선택 결과는 화면 시점으로만 조회할 수 있습니다.");
         }
