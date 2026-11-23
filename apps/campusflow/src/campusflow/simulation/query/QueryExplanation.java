@@ -9,6 +9,8 @@ import java.util.regex.Pattern;
 public final class QueryExplanation {
     private static final int MAX_EXPLANATION_LENGTH = 1200;
     private static final Pattern NUMBER = Pattern.compile("\\d+(?:,\\d{3})*(?:\\.\\d+)?");
+    private static final Pattern NUMBER_WITH_UNIT = Pattern.compile(
+            "(\\d+(?:,\\d{3})*(?:\\.\\d+)?)(\\s*(?:%p|명|%))?");
     private static final Pattern SIGNED_NUMBER = Pattern.compile("(?<![\\p{L}\\p{N}])[+-]\\d+(?:,\\d{3})*(?:\\.\\d+)?");
     private static final Pattern TIME = Pattern.compile("(?:월|화|수|목|금|토|일)요일\\s+\\d{2}:\\d{2}");
     private static final Pattern RANK = Pattern.compile("^(\\d+)위\\s+.*");
@@ -49,6 +51,7 @@ public final class QueryExplanation {
                 + "순위 결과는 각 대상 구간에서 1위 행만 설명하세요. "
                 + "요일·시각과 조회 장소를 정확히 포함하고, 각 근거 행의 대상명을 언급한 뒤 "
                 + "그 행의 수치들을 원문에 나온 순서대로 포함하세요. 숫자를 바꾸거나 다른 대상에 배정하지 마세요. "
+                + "각 숫자에 붙은 단위(명, %, %p)도 근거와 동일하게 유지하세요. "
                 + "증감량에 + 또는 - 부호가 있으면 부호나 증가·감소 방향도 그대로 보존하세요. "
                 + "근거에 없는 숫자, 장소, 원인, 조언은 쓰지 마세요. "
                 + "JSON이나 제목 없이 설명 문장만 출력하세요.\n조회 근거:\n" + evidence;
@@ -143,6 +146,9 @@ public final class QueryExplanation {
             List<String> factNumbers = numbers(line.substring(factsIndex + 3));
             for (String number : rowNumbers) {
                 if (!factNumbers.contains(number)) return "행별 근거 숫자 불일치";
+            }
+            if (!numberUnitsMatchInOrder(line.substring(factsIndex + 3), rowText, false)) {
+                return "행별 근거 단위 불일치";
             }
             targetBoundNumbers.addAll(rowNumbers);
             if (!arrowPairsMatchInOrder(line.substring(factsIndex + 3), rowText)) {
@@ -374,6 +380,7 @@ public final class QueryExplanation {
     private static String rowFactsFailure(String generated, String source, String target, String facts) {
         int searchFrom = 0;
         boolean matchingNumbersFound = false;
+        boolean matchingUnitsMismatch = false;
         while (searchFrom < generated.length()) {
             int targetIndex = generated.indexOf(target, searchFrom);
             if (targetIndex < 0) break;
@@ -391,6 +398,11 @@ public final class QueryExplanation {
             String segment = generated.substring(segmentStart, segmentEnd);
             if (containsNumbersInOrder(segment, numbers(facts))) {
                 matchingNumbersFound = true;
+                if (!numberUnitsMatchInOrder(facts, segment, true)) {
+                    matchingUnitsMismatch = true;
+                    searchFrom = targetIndex + 1;
+                    continue;
+                }
                 String roleFailure = countCapacityRoleFailure(facts, segment);
                 if (roleFailure != null) return roleFailure;
                 Matcher change = SIGNED_NUMBER.matcher(facts);
@@ -402,6 +414,7 @@ public final class QueryExplanation {
             }
             searchFrom = targetIndex + 1;
         }
+        if (matchingUnitsMismatch) return "행별 근거 단위 불일치";
         return matchingNumbersFound ? "행별 증감 부호 불일치" : "행별 근거 숫자 불일치";
     }
 
@@ -416,6 +429,43 @@ public final class QueryExplanation {
             return "인원·정원 수치 역할 불일치";
         }
         return null;
+    }
+
+    /** 근거 수치가 등장한 순서대로 같은 단위와 함께 쓰였는지 확인한다. */
+    private static boolean numberUnitsMatchInOrder(String facts, String explanation, boolean requireAll) {
+        List<String> expected = numberUnits(facts);
+        List<String> observed = numberUnits(explanation);
+        for (String token : observed) {
+            if (!expected.contains(token)) return false;
+        }
+        if (!requireAll) return true;
+        int observedIndex = 0;
+        for (String expectedToken : expected) {
+            boolean found = false;
+            while (observedIndex < observed.size()) {
+                String observedToken = observed.get(observedIndex++);
+                if (!numberValue(expectedToken).equals(numberValue(observedToken))) continue;
+                if (!expectedToken.equals(observedToken)) return false;
+                found = true;
+                break;
+            }
+            if (!found) return false;
+        }
+        return true;
+    }
+
+    private static List<String> numberUnits(String text) {
+        List<String> result = new ArrayList<String>();
+        Matcher matcher = NUMBER_WITH_UNIT.matcher(text);
+        while (matcher.find()) {
+            String unit = matcher.group(2) == null ? "" : matcher.group(2).replaceAll("\\s+", "");
+            result.add(matcher.group(1) + "|" + unit);
+        }
+        return result;
+    }
+
+    private static String numberValue(String token) {
+        return token.substring(0, token.indexOf('|'));
     }
 
     private static boolean labelHasDifferentValue(Pattern label, String text, String expected) {

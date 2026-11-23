@@ -64,6 +64,9 @@ public class QueryTest implements TestSuite {
                 QueryExplanation.validationFailure(explanationEvidence,
                         "수요일 12:50 공학관 조회 결과입니다. 공학관 1층은 정원은 410명이고 "
                                 + "인원은 494명이며 점유율은 83%입니다."));
+        check.same("근거 수치 단위가 바뀐 설명 거부", "행별 근거 단위 불일치",
+                QueryExplanation.validationFailure(explanationEvidence,
+                        "수요일 12:50 공학관 조회 결과입니다. 공학관 1층은 410% / 494명 (83명)입니다."));
         check.truth("근거 밖 수치가 있는 설명 거부", !QueryExplanation.isConsistent(
                 explanationEvidence, consistentExplanation + " 500명까지 늘어날 수 있습니다."));
         check.same("설명 불일치는 안전한 범주로 진단", "근거에 없는 숫자 포함",
@@ -119,6 +122,11 @@ public class QueryTest implements TestSuite {
                 "410명에서 412명", "412명에서 410명");
         check.same("대상별 수치 순서가 다른 설명 거부", "행별 근거 숫자 불일치",
                 QueryExplanation.validationFailure(comparisonEvidence, reversedComparison));
+        check.same("비교 설명에서 숫자 단위 교환 거부", "행별 근거 단위 불일치",
+                QueryExplanation.validationFailure(comparisonEvidence,
+                        "월요일 14:30보다 월요일 14:31에 공학관 1층 인원은 "
+                                + "410%에서 412명으로 +2명 늘었고 점유율은 "
+                                + "83.0%에서 83.4%로 +0.4%p 올랐습니다."));
         String wrongDirection = paraphrasedComparison.replace("0.4%p 올랐습니다", "-0.4%p 올랐습니다");
         check.same("비교 증감 부호가 다른 설명 거부", "행별 증감 부호 불일치",
                 QueryExplanation.validationFailure(comparisonEvidence, wrongDirection));
@@ -480,6 +488,8 @@ public class QueryTest implements TestSuite {
     private void localCsvData(Assertions check) throws Exception {
         DataLoader.CampusData data = new DataLoader().load(new File(DataLoader.DEFAULT_DIRECTORY));
         QueryPrompt queryPrompt = new QueryPrompt(data.getCampus(), data.getLayout(), data.getStudents());
+        QueryPrompt unregisteredNamePrompt = new QueryPrompt(data.getCampus(), data.getLayout(),
+                java.util.Collections.<Student>emptyList());
         String prompt = queryPrompt
                 .build("수요일 12시 50분 공학관에서 가장 혼잡한 층과 계단은 어디야?");
         check.truth("등록 장소만 사용하는 공통 프롬프트", prompt.contains("공학관")
@@ -492,6 +502,13 @@ public class QueryTest implements TestSuite {
             check.fail("CSV에 등록된 학생 ID 질문을 전송 허용함");
         } catch (IllegalArgumentException expected) {
             check.truth("CSV 학생 ID 사전 차단", expected.getMessage().contains("학생별 조회"));
+        }
+        try {
+            unregisteredNamePrompt.build("홍길동의 다음 주 시간표 알려줘");
+            check.fail("기간 표현이 있는 미등록 개인 시간표 질문을 전송 허용함");
+        } catch (IllegalArgumentException expected) {
+            check.truth("기간 표현이 있는 미등록 개인 조회 사전 차단",
+                    expected.getMessage().contains("개인별 위치"));
         }
         check.truth("세 질의 유형과 배열 규약", prompt.contains("snapshot_rank")
                 && prompt.contains("compare") && prompt.contains("current_summary")
