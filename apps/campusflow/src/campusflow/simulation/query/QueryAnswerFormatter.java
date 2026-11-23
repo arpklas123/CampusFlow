@@ -19,6 +19,13 @@ public final class QueryAnswerFormatter {
         if (first.getTargets().contains(QueryCondition.Target.WALK)) rows.addAll(result.getWalkRows());
         if (rows.isEmpty()) return first.getPlaceDisplayName() + "에는 비교할 조회 대상이 없습니다.";
 
+        boolean hasWalk = first.getTargets().contains(QueryCondition.Target.WALK);
+        boolean hasNonWalk = first.getTargets().contains(QueryCondition.Target.FLOOR)
+                || first.getTargets().contains(QueryCondition.Target.STAIR);
+        if (hasWalk && !hasNonWalk) {
+            return summarizeWalkChanges(first.getPlaceDisplayName(), firstTime, secondTime, result.getWalkRows());
+        }
+
         int increased = 0;
         int decreased = 0;
         int unchanged = 0;
@@ -42,11 +49,12 @@ public final class QueryAnswerFormatter {
         }
 
         int compared = increased + decreased + unchanged;
-        if (compared == 0 && unavailable > 0) {
+        boolean walkChanged = hasWalkChange(result.getWalkRows());
+        if (compared == 0 && unavailable > 0 && !walkChanged) {
             return first.getPlaceDisplayName() + "은 정원 정보가 없어 " + firstTime + "과 "
                     + secondTime + "의 점유율을 비교할 수 없습니다.";
         }
-        if (compared == 0 || (increased == 0 && decreased == 0)) {
+        if ((compared == 0 || (increased == 0 && decreased == 0)) && !walkChanged) {
             if (unavailable > 0) {
                 return first.getPlaceDisplayName() + "은 확인 가능한 대상에서 변화가 없었습니다. "
                         + "정원 미정 대상 " + unavailable + "곳은 점유율을 비교할 수 없습니다.";
@@ -54,18 +62,16 @@ public final class QueryAnswerFormatter {
             return first.getPlaceDisplayName() + "은 " + firstTime + "과 " + secondTime
                     + " 사이에 비교 기준상 변화가 없었습니다.";
         }
-        boolean hasWalk = first.getTargets().contains(QueryCondition.Target.WALK);
-        boolean hasNonWalk = first.getTargets().contains(QueryCondition.Target.FLOOR)
-                || first.getTargets().contains(QueryCondition.Target.STAIR);
         if (hasWalk && hasNonWalk) {
             String summary = first.getPlaceDisplayName() + "은 " + firstTime + "과 " + secondTime + " 비교에서 ";
-            if (increased > 0 && decreased == 0) {
-                return summary + "증가한 대상 " + increased + "곳입니다.";
+            if (increased > 0 || decreased > 0) {
+                if (increased > 0 && decreased == 0) summary += "증가한 대상 " + increased + "곳입니다.";
+                else if (decreased > 0 && increased == 0) summary += "감소한 대상 " + decreased + "곳입니다.";
+                else summary += "증가한 대상 " + increased + "곳, 감소한 대상 " + decreased + "곳입니다.";
             }
-            if (decreased > 0 && increased == 0) {
-                return summary + "감소한 대상 " + decreased + "곳입니다.";
-            }
-            return summary + "증가한 대상 " + increased + "곳, 감소한 대상 " + decreased + "곳입니다.";
+            String walkSummary = summarizeWalkChanges(first.getPlaceDisplayName(), firstTime, secondTime,
+                    result.getWalkRows());
+            return (increased > 0 || decreased > 0 ? summary + " " : "") + walkSummary;
         }
         String basis = first.getTargets().contains(QueryCondition.Target.WALK)
                 ? "보행로 이동 인원" : first.getMetric() == QueryCondition.Metric.COUNT ? "인원" : "점유율";
@@ -102,6 +108,53 @@ public final class QueryAnswerFormatter {
     private String appendUnavailable(String summary, int unavailable) {
         return unavailable == 0 ? summary : summary + " 정원 미정 대상 " + unavailable
                 + "곳은 점유율을 비교할 수 없습니다.";
+    }
+
+    /** 보행로 폴백은 구간 이동 인원과 진입 대기 인원을 각각 비교해 요약한다. */
+    private String summarizeWalkChanges(String place, String firstTime, String secondTime,
+                                        List<QueryComparisonRow> rows) {
+        int movementIncreased = 0;
+        int movementDecreased = 0;
+        int queueIncreased = 0;
+        int queueDecreased = 0;
+        for (QueryComparisonRow row : rows) {
+            int movement = row.getCountDifference();
+            int queue = row.getSecond().getQueuedTotal() - row.getFirst().getQueuedTotal();
+            if (movement > 0) movementIncreased++;
+            else if (movement < 0) movementDecreased++;
+            if (queue > 0) queueIncreased++;
+            else if (queue < 0) queueDecreased++;
+        }
+        if (movementIncreased + movementDecreased + queueIncreased + queueDecreased == 0) {
+            return place + "은 " + firstTime + "과 " + secondTime + " 사이에 보행로 변화가 없었습니다.";
+        }
+        StringBuilder summary = new StringBuilder(place).append("은 ").append(firstTime)
+                .append("과 ").append(secondTime).append(" 비교에서 ");
+        boolean hasPrevious = false;
+        if (movementIncreased + movementDecreased > 0) {
+            summary.append("구간 이동 인원은 ")
+                    .append(walkDirectionCounts(movementIncreased, movementDecreased));
+            hasPrevious = true;
+        }
+        if (queueIncreased + queueDecreased > 0) {
+            if (hasPrevious) summary.append(", ");
+            summary.append("진입 대기는 ").append(walkDirectionCounts(queueIncreased, queueDecreased));
+        }
+        return summary.append(".").toString();
+    }
+
+    private String walkDirectionCounts(int increased, int decreased) {
+        if (increased > 0 && decreased == 0) return "늘어난 구간 " + increased + "곳";
+        if (decreased > 0 && increased == 0) return "줄어든 구간 " + decreased + "곳";
+        return "늘어난 구간 " + increased + "곳, 줄어든 구간 " + decreased + "곳";
+    }
+
+    private boolean hasWalkChange(List<QueryComparisonRow> rows) {
+        for (QueryComparisonRow row : rows) {
+            if (row.getFirst().getCount() != row.getSecond().getCount()
+                    || row.getFirst().getQueuedTotal() != row.getSecond().getQueuedTotal()) return true;
+        }
+        return false;
     }
 
     /** 단일 시점의 조건과 엔진 근거를 한국어 정형 답변으로 표시한다. */

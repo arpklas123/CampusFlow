@@ -60,6 +60,10 @@ public class QueryTest implements TestSuite {
                 + "공학관 1층 — 410명 / 494명 (83%, 혼잡)입니다.";
         check.truth("설명 장소·시점·수치 일치", QueryExplanation.isConsistent(
                 explanationEvidence, consistentExplanation));
+        check.same("인원·정원 라벨과 수치가 뒤바뀐 설명 거부", "인원·정원 수치 역할 불일치",
+                QueryExplanation.validationFailure(explanationEvidence,
+                        "수요일 12:50 공학관 조회 결과입니다. 공학관 1층은 정원은 410명이고 "
+                                + "인원은 494명이며 점유율은 83%입니다."));
         check.truth("근거 밖 수치가 있는 설명 거부", !QueryExplanation.isConsistent(
                 explanationEvidence, consistentExplanation + " 500명까지 늘어날 수 있습니다."));
         check.same("설명 불일치는 안전한 범주로 진단", "근거에 없는 숫자 포함",
@@ -774,6 +778,21 @@ public class QueryTest implements TestSuite {
         QueryComparisonResult walkCompared = service.compare(validator.validate(walkComparison, null));
         SimulationSnapshot nextWalkSnapshot = loadedEngine.snapshotAt("화", walkTime + 1);
         check.truth("CSV 보행로 두 시점 비교", !walkCompared.getWalkRows().isEmpty());
+        QueryEvidenceRow walkEvidence = walkCompared.getWalkRows().get(0).getFirst();
+        QueryComparisonRow queueOnlyChange = new QueryComparisonRow(
+                QueryEvidenceRow.walk(walkEvidence.getTargetId(), walkEvidence.getDisplayName(),
+                        walkEvidence.getCount(), walkEvidence.getQueuedFrom(), walkEvidence.getQueuedTo(),
+                        walkEvidence.getScenarioSource(), walkEvidence.getWalkStatus()),
+                QueryEvidenceRow.walk(walkEvidence.getTargetId(), walkEvidence.getDisplayName(),
+                        walkEvidence.getCount(), walkEvidence.getQueuedFrom() + 1, walkEvidence.getQueuedTo(),
+                        walkEvidence.getScenarioSource(), walkEvidence.getWalkStatus()));
+        QueryComparisonResult queueOnlyResult = new QueryComparisonResult(walkCompared.getFirst(),
+                walkCompared.getSecond(), java.util.Collections.<QueryComparisonRow>emptyList(),
+                java.util.Collections.<QueryComparisonRow>emptyList(), Arrays.asList(queueOnlyChange));
+        String queueOnlySummary = new QueryAnswerFormatter().summarizeComparison(queueOnlyResult);
+        check.truth("진입 대기만 변한 비교도 변화 방향 요약",
+                queueOnlySummary.contains("진입 대기는 늘어난 구간 1곳")
+                        && !queueOnlySummary.contains("변화가 없었습니다"));
         for (QueryComparisonRow change : walkCompared.getWalkRows()) {
             Link link = localLink(data.getCampus(), change.getFirst().getTargetId());
             int before = walkSnapshot.getOccupancy().getLinkCount(link);

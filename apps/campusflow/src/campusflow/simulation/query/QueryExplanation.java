@@ -18,6 +18,14 @@ public final class QueryExplanation {
     private static final Pattern ARROW_PAIR = Pattern.compile(
             "(\\d+(?:,\\d{3})*(?:\\.\\d+)?)\\s*(?:명|%)?\\s*→\\s*"
                     + "(\\d+(?:,\\d{3})*(?:\\.\\d+)?)");
+    private static final Pattern COUNT_CAPACITY = Pattern.compile(
+            "^\\s*(\\d[\\d,]*)명\\s*/\\s*(\\d[\\d,]*)명");
+    private static final Pattern CAPACITY_LABEL = Pattern.compile(
+            "(?:정원(?!\\s*미정)|수용\\s*인원|용량)\\D{0,12}(\\d[\\d,]*)"
+                    + "|(\\d[\\d,]*)명?\\D{0,8}(?:정원(?!\\s*미정)|수용\\s*인원|용량)");
+    private static final Pattern OCCUPANT_LABEL = Pattern.compile(
+            "(?:현재\\s*)?(?:이용\\s*)?인원\\D{0,12}(\\d[\\d,]*)"
+                    + "|(\\d[\\d,]*)명?\\D{0,8}(?:현재\\s*)?(?:이용\\s*)?인원");
 
     private QueryExplanation() { }
 
@@ -383,6 +391,8 @@ public final class QueryExplanation {
             String segment = generated.substring(segmentStart, segmentEnd);
             if (containsNumbersInOrder(segment, numbers(facts))) {
                 matchingNumbersFound = true;
+                String roleFailure = countCapacityRoleFailure(facts, segment);
+                if (roleFailure != null) return roleFailure;
                 Matcher change = SIGNED_NUMBER.matcher(facts);
                 boolean signsMatch = true;
                 while (change.find()) {
@@ -393,6 +403,28 @@ public final class QueryExplanation {
             searchFrom = targetIndex + 1;
         }
         return matchingNumbersFound ? "행별 증감 부호 불일치" : "행별 근거 숫자 불일치";
+    }
+
+    /** 인원·정원 수치를 명시적으로 설명한 경우 근거의 필드 값과도 대조한다. */
+    private static String countCapacityRoleFailure(String facts, String explanation) {
+        Matcher expected = COUNT_CAPACITY.matcher(facts);
+        if (!expected.find()) return null;
+        String count = expected.group(1);
+        String capacity = expected.group(2);
+        if (labelHasDifferentValue(CAPACITY_LABEL, explanation, capacity)
+                || labelHasDifferentValue(OCCUPANT_LABEL, explanation, count)) {
+            return "인원·정원 수치 역할 불일치";
+        }
+        return null;
+    }
+
+    private static boolean labelHasDifferentValue(Pattern label, String text, String expected) {
+        Matcher matcher = label.matcher(text);
+        while (matcher.find()) {
+            String observed = matcher.group(1) != null ? matcher.group(1) : matcher.group(2);
+            if (!expected.equals(observed)) return true;
+        }
+        return false;
     }
 
     /** 근거 시점의 순서를 유지하고, 문장 안에서 순서를 뒤집어 반복하지 않았는지 확인한다. */
