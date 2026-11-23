@@ -42,6 +42,23 @@ public final class QueryPrompt {
     private static final Pattern SUPPORTED_AGGREGATE_INTENT = Pattern.compile(
             "(?:혼잡|점유율|인원|층|계단|보행로|진입\\s*대기|이동\\s*인원|몰리|붐비|비교|요약|"
                     + "현재\\s*선택|선택\\s*(?:결과|대상)|어때)");
+    private static final Pattern SUPPORTED_QUERY_WORD = Pattern.compile(
+            "(?:(?:장소|건물|캠퍼스|학교|시설|현재|지금|오늘|내일|어제|이번|다음|지난|주|달|학기|"
+                    + "월요일|화요일|수요일|목요일|금요일|토요일|일요일|월|화|수|목|금|토|일|요일|"
+                    + "오전|오후|시|분|층|층별|계단|보행로|혼잡|혼잡도|점유율|인원|이동|이동인원|진입|진입대기|대기|"
+                    + "비교|요약|선택|결과|대상|화면|시뮬레이션|예측|변화|증가|감소|"
+                    + "가장|제일|높|낮|많|적|크|몰리|붐비|어때|어디|어느|어떤|언제|무엇|"
+                    + "알려|알려줘|해|해줘|해주세요|줘|주|봐|보여|기준|순|순위|중|더|"
+                    + "사람|사람들|학생|구간|수요|곳|곳은|전체|모든|각|몇|얼마나|정도|상태|궁금|"
+                    + "에|에서|은|는|이|가|을|를|의|와|과|로|으로|도|만|별|보다|때|부터|까지|"
+                    + "인가|인지|일까|일지|야|예요|이에요|가요|나요|한테)"
+                    + "(?:은|는|이|가|을|를|의|에|에서|와|과|로|으로|도|만|별|순|보다|중|중에|"
+                    + "중에서|때|부터|까지|한|하는|해|해줘|알려줘|야|인가|인지|일까|일지|가요|나요){0,2}|"
+                    + "큰가|큰지|큰|높아|높은|높을까|낮아|낮은|많아|많은|적어|적은|어디야|어때요)");
+    private static final Pattern TIME_OR_DATE_NUMBER = Pattern.compile(
+            "(?:20\\d{2}년|\\d{1,2}월|\\d{1,2}일|\\d{1,2}시(?:\\s*\\d{1,2}분)?|"
+                    + "\\d{1,2}분|\\d{1,2}:\\d{2}|\\d{1,2}층)");
+    private static final Pattern QUERY_TOKEN = Pattern.compile("[가-힣]+|[A-Za-z]+|\\d+");
     private static final Pattern NUMBERED_PERSONAL_LOOKUP = Pattern.compile(
             "\\p{N}{6,}(?:의|은|는|이|가)?(?:시간표|수강(?:과목|내역)?|성적(?:표)?|학점|시험점수|점수|출석(?:기록|내역)?|"
                     + "현재위치|위치|어디(?:에|서|로)?|동선|이동(?:경로|기록)|수업(?:시간|일정))");
@@ -71,6 +88,10 @@ public final class QueryPrompt {
         }
         if (containsIndividualLookupIntent(question)) {
             throw new IllegalArgumentException("개인 대상 조회 요청은 지원하지 않습니다.");
+        }
+        if (!containsOnlySupportedQueryTerms(question)) {
+            throw new IllegalArgumentException(
+                    "지원 범위 밖 표현이 포함되어 요청을 전송하지 않았습니다. 캠퍼스 혼잡도·이동 인원·시점 비교 질문을 사용해 주세요.");
         }
         if (!SUPPORTED_AGGREGATE_INTENT.matcher(question).find()) {
             throw new IllegalArgumentException("캠퍼스 혼잡도·이동 인원·시점 비교·현재 선택 결과 질문만 지원합니다.");
@@ -161,6 +182,30 @@ public final class QueryPrompt {
         return false;
     }
 
+    /** 허용된 장소·시점·집계 지표·질문 어휘 외의 원문은 API로 보내지 않는다. */
+    private boolean containsOnlySupportedQueryTerms(String question) {
+        String normalized = Normalizer.normalize(question, Normalizer.Form.NFKC);
+        for (String place : placesByLength()) {
+            normalized = normalized.replace(place, " 장소 ");
+        }
+        normalized = TIME_OR_DATE_NUMBER.matcher(normalized).replaceAll(" ");
+        Matcher tokens = QUERY_TOKEN.matcher(normalized);
+        while (tokens.find()) {
+            String token = tokens.group().toLowerCase(Locale.ROOT);
+            if (token.matches("\\d+") || !SUPPORTED_QUERY_WORD.matcher(token).matches()) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /** 장소 이름 안의 일부 문자열이 먼저 치환되지 않도록 긴 이름부터 반환한다. */
+    private List<String> placesByLength() {
+        List<String> names = new java.util.ArrayList<String>(placeNames());
+        names.sort((first, second) -> Integer.compare(second.length(), first.length()));
+        return names;
+    }
+
     /** 등록된 건물·지도 별칭을 사람 이름 형태로 오인해 차단하지 않는다. */
     private boolean isRegisteredPlace(String name) {
         for (Building building : campus.getBuildings()) {
@@ -186,6 +231,10 @@ public final class QueryPrompt {
 
     /** 기존 건물 객체에 연결되는 내부명과 지도 표시명만 중복 없이 나열한다. */
     private String places() {
+        return String.join(", ", placeNames());
+    }
+
+    private Set<String> placeNames() {
         Set<String> names = new LinkedHashSet<String>();
         for (Building building : campus.getBuildings()) {
             names.add(building.getName());
@@ -195,6 +244,6 @@ public final class QueryPrompt {
                 names.add(place.getDisplayName());
             }
         }
-        return String.join(", ", names);
+        return names;
     }
 }

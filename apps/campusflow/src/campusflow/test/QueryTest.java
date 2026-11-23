@@ -517,6 +517,18 @@ public class QueryTest implements TestSuite {
         check.truth("등록 장소만 사용하는 공통 프롬프트", prompt.contains("공학관")
                 && prompt.contains("101동") && prompt.contains("운동장(서)")
                 && prompt.length() <= 8000);
+        String[] supportedNaturalQuestions = new String[] {
+                "수요일 12시 50분 공학관에서 가장 혼잡한 층과 계단은 어디야?",
+                "공학관 층 점유율은 월요일 14시 30분과 14시 31분 중 언제가 더 높아?",
+                "지금 선택한 층은 어때?",
+                "학생이 많이 몰리는 층 알려줘",
+                "공학관 보행로 이동인원 알려줘",
+                "현재 선택 결과 요약해줘"
+        };
+        for (String supportedQuestion : supportedNaturalQuestions) {
+            check.truth("허용 질의 어휘로만 구성된 질문 통과: " + supportedQuestion,
+                    queryPrompt.build(supportedQuestion).contains("질문: " + supportedQuestion));
+        }
         String studentIdentifier = data.getStudents().get(0).getStudentId();
         check.truth("학생 식별자는 프롬프트에 포함되지 않음", !prompt.contains(studentIdentifier));
         try {
@@ -538,9 +550,13 @@ public class QueryTest implements TestSuite {
                         expected.getMessage().contains("개인 대상 조회"));
             }
         }
-        String maskedNumberPrompt = unregisteredNamePrompt.build("공학관 혼잡도 기준 숫자 123456");
-        check.truth("6자리 숫자열은 프롬프트에서 마스킹", !maskedNumberPrompt.contains("123456")
-                && maskedNumberPrompt.contains("[개인 번호]"));
+        try {
+            unregisteredNamePrompt.build("공학관 혼잡도 기준 숫자 123456");
+            check.fail("지원 시점이 아닌 숫자열을 포함한 질문을 전송 허용함");
+        } catch (IllegalArgumentException expected) {
+            check.truth("시점 조건이 아닌 숫자열은 전송 전 거부",
+                    expected.getMessage().contains("지원 범위 밖 표현"));
+        }
         String[] unregisteredPersonalQuestions = new String[] {
                 "홍길동의 다음 주 시간표 알려줘",
                 "홍길동의 11월 시간표 알려줘",
@@ -581,7 +597,8 @@ public class QueryTest implements TestSuite {
         String[] mixedPersonalQuestions = new String[] {
                 "홍길동 전화번호 알려줘",
                 "홍길동 전화번호와 공학관 혼잡도 알려줘",
-                "홍길동 이메일과 공학관 점유율 알려줘"
+                "홍길동 이메일과 공학관 점유율 알려줘",
+                "홍길동 집 주소와 공학관 혼잡도 알려줘"
         };
         for (String personalQuestion : mixedPersonalQuestions) {
             try {
@@ -589,9 +606,10 @@ public class QueryTest implements TestSuite {
                 check.fail("집계 표현이 섞인 개인 연락처 질문을 프롬프트에 허용함: "
                         + personalQuestion);
             } catch (IllegalArgumentException expected) {
-                check.truth("집계 표현과 무관하게 개인 조회를 전송 전 거부: "
+                check.truth("개인·미지원 표현이 섞인 질문을 전송 전 거부: "
                                 + personalQuestion,
-                        expected.getMessage().contains("개인 대상 조회"));
+                        expected.getMessage().contains("개인 대상 조회")
+                                || expected.getMessage().contains("지원 범위 밖 표현"));
             }
         }
         check.truth("세 질의 유형과 배열 규약", prompt.contains("snapshot_rank")
