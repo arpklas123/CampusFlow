@@ -17,6 +17,11 @@ public final class QueryExplanation {
     private static final Pattern NEGATION = Pattern.compile(
             "지\\s*(?:않|못)|안\\s*(?:했|하|함|되|됨|늘|증가|높|상승|오르|줄|감소|낮|하락)"
                     + "|아니|없|못|않");
+    private static final Pattern UNSUPPORTED_CAUSE_OR_ADVICE = Pattern.compile(
+            "때문|탓에|덕분|(?:으로|로)\\s*인해|원인|이유|영향|축제|행사|공사|날씨|"
+                    + "시험\\s*기간|이벤트|라서|이라서|여서|이어서|므로|니까|으니|기에|"
+                    + "추천|권장|제안|조언|바랍니다|하시기|하세요|해보세요|피하(?:세요|는)|"
+                    + "하는\\s*것이\\s*(?:좋|낫)|\\b(?:because|due\\s+to|caused\\s+by|recommend(?:ed)?)\\b");
     private static final Pattern ARROW_PAIR = Pattern.compile(
             "(\\d+(?:,\\d{3})*(?:\\.\\d+)?)\\s*(?:명|%)?\\s*→\\s*"
                     + "(\\d+(?:,\\d{3})*(?:\\.\\d+)?)");
@@ -43,7 +48,8 @@ public final class QueryExplanation {
                     + "비교 수치는 반복하지 말고 각 대상의 비교 기준에 맞는 증가·감소 방향만 말하세요. "
                     + "비교 기준이 인원순이면 인원 증감을, 점유율순이면 점유율 변화를 설명하세요. "
                     + "보행로 비교는 구간 이동과 진입 대기의 증감 방향을 각각 설명하세요. "
-                    + "근거와 반대되는 방향이나 근거 밖 숫자·원인·조언을 쓰지 마세요. "
+                    + "근거에서 직접 확인되는 변화만 설명하고, 다른 원인·배경이나 추천·조언을 덧붙이지 마세요. "
+                    + "근거와 반대되는 방향이나 근거 밖 숫자를 쓰지 마세요. "
                     + "시간은 근거에 표시된 요일과 HH:mm 형식 그대로 쓰세요. JSON이나 제목은 출력하지 마세요."
                     + "\n비교 근거:\n" + evidence;
         }
@@ -53,7 +59,8 @@ public final class QueryExplanation {
                 + "그 행의 수치들을 원문에 나온 순서대로 포함하세요. 숫자를 바꾸거나 다른 대상에 배정하지 마세요. "
                 + "각 숫자에 붙은 단위(명, %, %p)도 근거와 동일하게 유지하세요. "
                 + "증감량에 + 또는 - 부호가 있으면 부호나 증가·감소 방향도 그대로 보존하세요. "
-                + "근거에 없는 숫자, 장소, 원인, 조언은 쓰지 마세요. "
+                + "근거에서 직접 확인되는 현황만 설명하고, 다른 원인·배경이나 추천·조언을 덧붙이지 마세요. "
+                + "근거에 없는 숫자나 장소는 쓰지 마세요. "
                 + "JSON이나 제목 없이 설명 문장만 출력하세요.\n조회 근거:\n" + evidence;
     }
 
@@ -70,6 +77,9 @@ public final class QueryExplanation {
         if (generated == null || generated.isBlank()) return "설명 응답 비어 있음";
         if (generated.length() > MAX_EXPLANATION_LENGTH) return "설명 응답 길이 초과";
         if (generated.contains("```")) return "코드 블록 응답";
+        if (UNSUPPORTED_CAUSE_OR_ADVICE.matcher(generated.toLowerCase(java.util.Locale.ROOT)).find()) {
+            return "근거 밖 원인·조언 표현";
+        }
         String source = evidence(formattedEvidence);
         if (source.contains("시뮬레이션 예측 비교입니다.")) {
             return comparisonFailure(source, generated);

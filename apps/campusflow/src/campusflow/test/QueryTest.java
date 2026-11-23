@@ -51,6 +51,8 @@ public class QueryTest implements TestSuite {
                 + "조회 식별자: private-id-123";
         String explanationPrompt = QueryExplanation.prompt(explanationEvidence);
         check.truth("설명 프롬프트는 근거를 포함", explanationPrompt.contains("410명 / 494명 (83%"));
+        check.truth("설명 프롬프트는 원인·조언을 덧붙이지 않도록 제한",
+                explanationPrompt.contains("원인·배경") && explanationPrompt.contains("추천·조언"));
         check.truth("순위 설명에는 각 구간의 1위 행만 포함",
                 explanationPrompt.contains("공학관 1층 — 410명 / 494명")
                         && !explanationPrompt.contains("공학관 2층")
@@ -72,6 +74,14 @@ public class QueryTest implements TestSuite {
         check.same("설명 불일치는 안전한 범주로 진단", "근거에 없는 숫자 포함",
                 QueryExplanation.validationFailure(explanationEvidence,
                         consistentExplanation + " 500명까지 늘어날 수 있습니다."));
+        String unsupportedCause = consistentExplanation + " 학교 축제 때문에 혼잡합니다.";
+        check.same("근거에 없는 원인 서술 거부", "근거 밖 원인·조언 표현",
+                QueryExplanation.validationFailure(explanationEvidence, unsupportedCause));
+        check.same("근거에 없는 원인 서술은 정형 답변으로 폴백", explanationEvidence,
+                QueryExplanation.withFallback(explanationEvidence, unsupportedCause));
+        check.same("근거에 없는 조언 거부", "근거 밖 원인·조언 표현",
+                QueryExplanation.validationFailure(explanationEvidence,
+                        consistentExplanation + " 혼잡 시간대 방문을 권장합니다."));
         String comparisonEvidence = "월요일 14:30과 월요일 14:31 시뮬레이션 예측 비교입니다.\n"
                 + "조회 장소: 공학관\n층 증감\n공학관 1층 [ID: ENG-1F] — "
                 + "410명 → 412명 (+2명), 83.0% → 83.4% (+0.4%p)\n";
