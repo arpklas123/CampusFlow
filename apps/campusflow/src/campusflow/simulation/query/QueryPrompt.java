@@ -37,12 +37,15 @@ public final class QueryPrompt {
                     + "출석(?:\\s*(?:기록|내역))?|동선|"
                     + "이동\\s*(?:경로|기록)|수업\\s*(?:시간|일정))");
     private static final Pattern NAMED_SUBJECT = Pattern.compile(
-            "(?<![가-힣])([가-힣]{2,4})(?:의|은|는|이|가)");
+            "(?<![가-힣])([가-힣]{2,4})의");
     private static final Pattern NON_PERSON_SUBJECT = Pattern.compile(
             "(?:오늘|내일|어제|지금|현재|이번|다음|지난|월요일|화요일|수요일|목요일|금요일|"
                     + "토요일|일요일|전체|모든|각|캠퍼스|학교|수업|시뮬레이션|선택대상)");
     private static final Pattern GENERAL_PLACE_SUBJECT = Pattern.compile(
             "(?:건물|장소|캠퍼스|학교|지도|시설|보행로|계단|층|운동장)");
+    private static final Pattern SUPPORTED_AGGREGATE_INTENT = Pattern.compile(
+            "(?:혼잡|점유율|인원|층|계단|보행로|진입\\s*대기|이동\\s*인원|몰리|붐비|비교|요약|"
+                    + "현재\\s*선택|선택\\s*(?:결과|대상)|어때)");
     private static final Pattern NUMBERED_PERSONAL_LOOKUP = Pattern.compile(
             "\\p{N}{6,}(?:의|은|는|이|가)?(?:시간표|수강(?:과목|내역)?|성적(?:표)?|학점|시험점수|점수|출석(?:기록|내역)?|"
                     + "현재위치|위치|어디(?:에|서|로)?|동선|이동(?:경로|기록)|수업(?:시간|일정))");
@@ -72,6 +75,9 @@ public final class QueryPrompt {
         }
         if (containsIndividualLookupIntent(question)) {
             throw new IllegalArgumentException("개인 대상 조회 요청은 지원하지 않습니다.");
+        }
+        if (!SUPPORTED_AGGREGATE_INTENT.matcher(question).find()) {
+            throw new IllegalArgumentException("캠퍼스 혼잡도·이동 인원·시점 비교·현재 선택 결과 질문만 지원합니다.");
         }
         String prompt = "CampusFlow 질문을 조회 조건 JSON 객체 하나로 변환하세요. "
                 + "JSON 이외의 설명이나 코드 블록은 출력하지 마세요. "
