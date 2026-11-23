@@ -503,12 +503,24 @@ public class QueryTest implements TestSuite {
         } catch (IllegalArgumentException expected) {
             check.truth("CSV 학생 ID 사전 차단", expected.getMessage().contains("학생별 조회"));
         }
-        try {
-            unregisteredNamePrompt.build("홍길동의 다음 주 시간표 알려줘");
-            check.fail("기간 표현이 있는 미등록 개인 시간표 질문을 전송 허용함");
-        } catch (IllegalArgumentException expected) {
-            check.truth("기간 표현이 있는 미등록 개인 조회 사전 차단",
-                    expected.getMessage().contains("개인별 위치"));
+        String[] unregisteredPersonalQuestions = new String[] {
+                "홍길동의 다음 주 시간표 알려줘",
+                "홍길동의 11월 시간표 알려줘",
+                "홍길동의 2026년 11월 11일 시간표 알려줘",
+                "홍길동의 11월 11일 시간표 알려줘",
+                "홍길동의 2학기 시간표 알려줘",
+                "홍길동의 월요일 시간표 알려줘"
+        };
+        for (String personalQuestion : unregisteredPersonalQuestions) {
+            try {
+                unregisteredNamePrompt.build(personalQuestion);
+                check.fail("기간 표현이 있는 미등록 개인 시간표 질문을 전송 허용함: "
+                        + personalQuestion);
+            } catch (IllegalArgumentException expected) {
+                check.truth("기간 표현이 있는 미등록 개인 조회 사전 차단: "
+                                + personalQuestion,
+                        expected.getMessage().contains("개인별 위치"));
+            }
         }
         check.truth("세 질의 유형과 배열 규약", prompt.contains("snapshot_rank")
                 && prompt.contains("compare") && prompt.contains("current_summary")
