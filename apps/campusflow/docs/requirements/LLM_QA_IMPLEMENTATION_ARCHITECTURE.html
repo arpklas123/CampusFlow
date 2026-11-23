@@ -44,6 +44,7 @@ ul { margin:7px 0 0; padding-left:20px; }
 </head>
 <body>
 <main>
+  <p class="warn"><strong>PR #96 latest review (2026-11-23):</strong> The chat UI now displays the deterministic summary from <code>QueryFlow.ChatAnswer.getSummary()</code>, not free-form LLM explanation text. <code>QueryExplanation</code> remains available to isolated probes/tests and is not called by the regular chat screen. Re-enable generated explanations only with a structured response contract and validation that can verify every displayed claim.</p>
   <h1>CampusFlow 자연어 질의응답 구현 아키텍처</h1>
   <p class="lead">기준 문서: <code>LLM_QA_USAGE_PLAN.md</code>. LLM은 질문 해석과 검증된 결과 설명만 맡고, 수치·순위·증감은 프로젝트 데이터와 기존 시뮬레이션 엔진이 계산한다.</p>
   <div class="notice"><strong>개발 순서:</strong> 프로젝트 CSV로 조회·집계를 검증하고, 비개인정보 시험 질문으로 LLM API와 질의 흐름을 확인한다. 이후 기본 입력을 읽기 전용 DB 조회로 전환·검증한다. DB 값은 같은 <code>Campus</code>·<code>Student</code>·<code>Schedule</code> 객체와 <code>SimulationEngine</code>에 전달하고 조회·집계 로직을 재사용한다. DB 입력의 참조·ID·설정 버전을 대조하며 CSV 결과를 DB 확인 결과로 표시하지 않는다.</div>

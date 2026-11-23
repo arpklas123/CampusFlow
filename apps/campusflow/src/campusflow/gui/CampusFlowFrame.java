@@ -11,7 +11,6 @@ import campusflow.simulation.DaySeries;
 import campusflow.simulation.SimulationEngine;
 import campusflow.simulation.SimulationSnapshot;
 import campusflow.simulation.query.QueryDataContext;
-import campusflow.simulation.query.QueryExplanation;
 import campusflow.simulation.query.QueryFlow;
 import campusflow.simulation.query.QueryPrompt;
 import campusflow.simulation.query.QueryScreenContext;
@@ -382,8 +381,7 @@ public class CampusFlowFrame extends JFrame {
                     return new ChatAnswer(conditionJson.substring("확인 필요:".length()).trim(), "");
                 }
                 QueryFlow.ChatAnswer answer = queryFlow.answerForChat(conditionJson, screen);
-                String response = explainOrFallback(answer);
-                return new ChatAnswer(response, answer.getEvidence(),
+                return new ChatAnswer(answer.getSummary(), answer.getEvidence(),
                         answer.getFirstQuery(), answer.getSecondQuery());
             }
 
@@ -433,19 +431,6 @@ public class CampusFlowFrame extends JFrame {
             return new QueryScreenContext(day, minutes, null, null, selectedWalk);
         }
         return new QueryScreenContext(day, minutes);
-    }
-
-    /** 조회 근거를 설명 API로 검증해 요약하고, 실패하면 기존 정형 요약을 사용한다. */
-    private String explainOrFallback(QueryFlow.ChatAnswer answer) throws InterruptedException {
-        String evidence = answer.getEvidence();
-        if (evidence == null || evidence.isBlank()) return answer.getSummary();
-        try {
-            String explanation = sunmoonChat.complete(QueryExplanation.prompt(evidence)).trim();
-            if (QueryExplanation.validationFailure(evidence, explanation) == null) return explanation;
-        } catch (java.io.IOException | IllegalArgumentException | IllegalStateException failure) {
-            // 설명 요청 실패는 이미 계산·검증된 로컬 요약을 유지한다.
-        }
-        return answer.getSummary();
     }
 
     /** 현재 LLM 요청을 중단하고 화면은 SwingWorker 완료 처리에서 복구한다. */
