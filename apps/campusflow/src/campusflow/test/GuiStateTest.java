@@ -17,6 +17,7 @@ import campusflow.simulation.SimulationSnapshot;
 import campusflow.simulation.Occupancy;
 import campusflow.simulation.WalkMetrics;
 import campusflow.model.WalkScenario;
+import campusflow.simulation.query.QueryScreenContext;
 
 import javax.swing.SwingUtilities;
 import javax.swing.JLabel;
@@ -78,6 +79,7 @@ public class GuiStateTest implements TestSuite {
             panel.setFocused(null);
             check.truth("grid height restored", panel.getPreferredSize().height > wideHeight);
         } });
+        checkQueryScreenSelection(check, campus);
         if (GraphicsEnvironment.isHeadless()) {
             System.out.println("         JFrame checks skipped: headless environment");
             return;
@@ -160,6 +162,29 @@ public class GuiStateTest implements TestSuite {
                 }
             } });
         }
+    }
+
+    /** 현재 보이는 지도·층 뷰의 선택만 질의응답 컨텍스트로 전달한다. */
+    private void checkQueryScreenSelection(Assertions check, Campus campus) throws Exception {
+        Building focused = campus.getBuildings().get(0);
+        Link walk = new Link(LinkType.WALK,
+                campus.getBuildings().get(0).getFloors().get(0),
+                campus.getBuildings().get(1).getFloors().get(0), 100, 0);
+        Method factory = CampusFlowFrame.class.getDeclaredMethod("contextForView",
+                String.class, String.class, int.class, Building.class, Link.class);
+        factory.setAccessible(true);
+        QueryScreenContext mapContext = (QueryScreenContext) factory.invoke(null,
+                "map", "월", 600, focused, walk);
+        check.truth("map query ignores stale building selection",
+                mapContext.getSelectedBuilding() == null);
+        check.truth("map query uses selected walk link", mapContext.getSelectedLink() == walk);
+
+        QueryScreenContext floorContext = (QueryScreenContext) factory.invoke(null,
+                "floor", "월", 600, focused, walk);
+        check.truth("floor query uses focused building",
+                floorContext.getSelectedBuilding() == focused);
+        check.truth("floor query ignores stale map walk selection",
+                floorContext.getSelectedLink() == null);
     }
 
     private void checkStartupTimes(final Assertions check, final SimulationEngine engine) throws Exception {

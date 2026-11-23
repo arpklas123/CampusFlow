@@ -503,6 +503,22 @@ public class QueryTest implements TestSuite {
         } catch (IllegalArgumentException expected) {
             check.truth("CSV 학생 ID 사전 차단", expected.getMessage().contains("학생별 조회"));
         }
+        String[] unregisteredNumberQuestions = new String[] {
+                "123456의 시간표 알려줘",
+                "123-456의 시간표 알려줘"
+        };
+        for (String numberQuestion : unregisteredNumberQuestions) {
+            try {
+                unregisteredNamePrompt.build(numberQuestion);
+                check.fail("6자리 미등록 개인 번호 질문을 전송 허용함: " + numberQuestion);
+            } catch (IllegalArgumentException expected) {
+                check.truth("6자리 미등록 개인 번호 사전 차단: " + numberQuestion,
+                        expected.getMessage().contains("개인별 위치"));
+            }
+        }
+        String maskedNumberPrompt = unregisteredNamePrompt.build("공학관 혼잡도 기준 숫자 123456");
+        check.truth("6자리 숫자열은 프롬프트에서 마스킹", !maskedNumberPrompt.contains("123456")
+                && maskedNumberPrompt.contains("[개인 번호]"));
         String[] unregisteredPersonalQuestions = new String[] {
                 "홍길동의 다음 주 시간표 알려줘",
                 "홍길동의 11월 시간표 알려줘",

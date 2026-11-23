@@ -5,6 +5,7 @@ import campusflow.io.SunmoonChat;
 import campusflow.model.Building;
 import campusflow.model.CampusLayout;
 import campusflow.model.Days;
+import campusflow.model.Link;
 import campusflow.model.Schedule;
 import campusflow.simulation.DaySeries;
 import campusflow.simulation.SimulationEngine;
@@ -370,11 +371,8 @@ public class CampusFlowFrame extends JFrame {
         if (chatWorker != null && !chatWorker.isDone()) return;
         final String screenDay = currentDay;
         final int screenMinutes = currentMinutes;
-        final Building selectedBuilding = floorPanel.getFocused();
-        final campusflow.model.Link selectedWalk = selectedBuilding == null
-                ? mapPanel.getSelectedWalkLink() : null;
-        final QueryScreenContext screen = new QueryScreenContext(screenDay, screenMinutes,
-                selectedBuilding, null, selectedWalk);
+        final QueryScreenContext screen = contextForView(mode, screenDay, screenMinutes,
+                floorPanel.getFocused(), mapPanel.getSelectedWalkLink());
         chatWorker = new SwingWorker<ChatAnswer, Void>() {
             @Override
             protected ChatAnswer doInBackground() throws Exception {
@@ -423,6 +421,18 @@ public class CampusFlowFrame extends JFrame {
             }
         };
         chatWorker.execute();
+    }
+
+    /** 숨겨진 뷰의 이전 선택이 현재 질의의 화면 선택을 덮지 않도록 한다. */
+    private static QueryScreenContext contextForView(String viewMode, String day, int minutes,
+                                                     Building focusedBuilding, Link selectedWalk) {
+        if ("floor".equals(viewMode)) {
+            return new QueryScreenContext(day, minutes, focusedBuilding, null, null);
+        }
+        if ("map".equals(viewMode)) {
+            return new QueryScreenContext(day, minutes, null, null, selectedWalk);
+        }
+        return new QueryScreenContext(day, minutes);
     }
 
     /** 조회 근거를 설명 API로 검증해 요약하고, 실패하면 기존 정형 요약을 사용한다. */
