@@ -29,7 +29,7 @@
 | [데이터](data/DATA.md) | 파일 역할·생성 흐름·공통 스키마·표시명·출력 |
 | [자료 출처](data/SOURCES.md) | 공식 자료·합성·문헌·사용자 결정·가정의 구분 |
 | [품질 안내](quality/DEFECTS.md) | 결함 상태 요약·검증 결과·상세 이력 |
-| [관리자 가이드](guides/POSTGRESQL_SETUP.md) | PostgreSQL 구축·CSV 적재·운영·문제 해결 |
+| [관리자 가이드](guides/POSTGRESQL_SETUP.md) | MySQL 서버·계정·방화벽·적재 확인·운영 |
 | [팀원 가이드](guides/POSTGRESQL_TEAM_GUIDE.md) | Tailscale 가입·정보 제출·DBeaver 접속·조회 |
 | [파이프라인](../pipeline/README.md) | Java CSV 검증·PostgreSQL 교체 적재 도구 |
 | [합성 원천](../data/simulation_source/README.md) | 합성 학생·수강배정·자격 규칙·재생성·한계 |
