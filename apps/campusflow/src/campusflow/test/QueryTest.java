@@ -569,12 +569,30 @@ public class QueryTest implements TestSuite {
         String liveCompareQuestion = "공학관 층 점유율은 월요일 14시 30분과 14시 31분 중 언제가 더 높아?";
         check.truth("라이브 비교 질문의 지표 조사는 개인 이름으로 오인하지 않음",
                 unregisteredNamePrompt.build(liveCompareQuestion).contains("질문: " + liveCompareQuestion));
-        try {
-            unregisteredNamePrompt.build("홍길동 전화번호 알려줘");
-            check.fail("집계 질의 범위 밖 개인 연락처 질문을 프롬프트에 허용함");
-        } catch (IllegalArgumentException expected) {
-            check.truth("집계 질의 범위 밖 요청은 전송 전 거부",
-                    expected.getMessage().contains("캠퍼스 혼잡도"));
+        String[] metricPossessiveQuestions = new String[] {
+                "공학관 점유율의 변화가 월요일보다 화요일에 큰가?",
+                "공학관 혼잡도의 변화가 월요일보다 화요일에 큰가?",
+                "공학관 인원의 변화가 월요일보다 화요일에 큰가?"
+        };
+        for (String metricQuestion : metricPossessiveQuestions) {
+            check.truth("지표 소유격은 개인 이름으로 오인하지 않음: " + metricQuestion,
+                    unregisteredNamePrompt.build(metricQuestion).contains("질문: " + metricQuestion));
+        }
+        String[] mixedPersonalQuestions = new String[] {
+                "홍길동 전화번호 알려줘",
+                "홍길동 전화번호와 공학관 혼잡도 알려줘",
+                "홍길동 이메일과 공학관 점유율 알려줘"
+        };
+        for (String personalQuestion : mixedPersonalQuestions) {
+            try {
+                unregisteredNamePrompt.build(personalQuestion);
+                check.fail("집계 표현이 섞인 개인 연락처 질문을 프롬프트에 허용함: "
+                        + personalQuestion);
+            } catch (IllegalArgumentException expected) {
+                check.truth("집계 표현과 무관하게 개인 조회를 전송 전 거부: "
+                                + personalQuestion,
+                        expected.getMessage().contains("개인 대상 조회"));
+            }
         }
         check.truth("세 질의 유형과 배열 규약", prompt.contains("snapshot_rank")
                 && prompt.contains("compare") && prompt.contains("current_summary")
