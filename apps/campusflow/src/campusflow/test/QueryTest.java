@@ -598,7 +598,8 @@ public class QueryTest implements TestSuite {
                 "홍길동 전화번호 알려줘",
                 "홍길동 전화번호와 공학관 혼잡도 알려줘",
                 "홍길동 이메일과 공학관 점유율 알려줘",
-                "홍길동 집 주소와 공학관 혼잡도 알려줘"
+                "홍길동 집 주소와 공학관 혼잡도 알려줘",
+                "王小明 住址 공학관 혼잡도 알려줘"
         };
         for (String personalQuestion : mixedPersonalQuestions) {
             try {

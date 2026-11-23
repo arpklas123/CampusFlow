@@ -58,7 +58,8 @@ public final class QueryPrompt {
     private static final Pattern TIME_OR_DATE_NUMBER = Pattern.compile(
             "(?:20\\d{2}년|\\d{1,2}월|\\d{1,2}일|\\d{1,2}시(?:\\s*\\d{1,2}분)?|"
                     + "\\d{1,2}분|\\d{1,2}:\\d{2}|\\d{1,2}층)");
-    private static final Pattern QUERY_TOKEN = Pattern.compile("[가-힣]+|[A-Za-z]+|\\d+");
+    private static final Pattern QUERY_TOKEN = Pattern.compile("[\\p{L}\\p{M}\\p{N}]+");
+    private static final Pattern QUERY_SEPARATOR = Pattern.compile("[\\s\\p{Z}\\p{P}]*");
     private static final Pattern NUMBERED_PERSONAL_LOOKUP = Pattern.compile(
             "\\p{N}{6,}(?:의|은|는|이|가)?(?:시간표|수강(?:과목|내역)?|성적(?:표)?|학점|시험점수|점수|출석(?:기록|내역)?|"
                     + "현재위치|위치|어디(?:에|서|로)?|동선|이동(?:경로|기록)|수업(?:시간|일정))");
@@ -190,13 +191,18 @@ public final class QueryPrompt {
         }
         normalized = TIME_OR_DATE_NUMBER.matcher(normalized).replaceAll(" ");
         Matcher tokens = QUERY_TOKEN.matcher(normalized);
+        int cursor = 0;
         while (tokens.find()) {
+            if (!QUERY_SEPARATOR.matcher(normalized.substring(cursor, tokens.start())).matches()) {
+                return false;
+            }
             String token = tokens.group().toLowerCase(Locale.ROOT);
             if (token.matches("\\d+") || !SUPPORTED_QUERY_WORD.matcher(token).matches()) {
                 return false;
             }
+            cursor = tokens.end();
         }
-        return true;
+        return QUERY_SEPARATOR.matcher(normalized.substring(cursor)).matches();
     }
 
     /** 장소 이름 안의 일부 문자열이 먼저 치환되지 않도록 긴 이름부터 반환한다. */
