@@ -66,7 +66,7 @@ public class CampusFlowFrame extends JFrame {
         void show(String message);
     }
 
-    private static final double[] SPEEDS = {1, 1.5, 2, 4, 12};
+    private static final double[] SPEEDS = {0.5, 0.8, 1, 1.5, 2, 4, 12};
 
     private final SimulationEngine engine;
     private final Clock campusClock;
@@ -102,7 +102,7 @@ public class CampusFlowFrame extends JFrame {
     private int currentMinutes;
     private String mode = "map";
     private String detailOrigin = "floor";
-    private int speedIndex = 3;
+    private int speedIndex = 5;
     private SimulationSnapshot snapshot;
 
     public CampusFlowFrame(SimulationEngine engine, CampusLayout layout) {
