@@ -1,6 +1,7 @@
 package campusflow.gui;
 
 import campusflow.io.ReportGenerator;
+import campusflow.io.SunmoonChat;
 import campusflow.model.Building;
 import campusflow.model.CampusLayout;
 import campusflow.model.Days;
@@ -8,6 +9,14 @@ import campusflow.model.Schedule;
 import campusflow.simulation.DaySeries;
 import campusflow.simulation.SimulationEngine;
 import campusflow.simulation.SimulationSnapshot;
+import campusflow.simulation.query.QueryDataContext;
+import campusflow.simulation.query.QueryExplanation;
+import campusflow.simulation.query.QueryFlow;
+import campusflow.simulation.query.QueryPrompt;
+import campusflow.simulation.query.QueryScreenContext;
+import campusflow.simulation.query.QueryService;
+import campusflow.simulation.query.QueryValidator;
+import campusflow.simulation.query.ValidatedQuery;
 
 import javax.swing.BorderFactory;
 import javax.swing.Box;
@@ -45,11 +54,15 @@ import java.time.ZonedDateTime;
 import java.util.Date;
 import java.util.TimeZone;
 import java.io.File;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.concurrent.ExecutionException;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Set;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CancellationException;
 
 /**
  * 메인 창.
@@ -69,6 +82,9 @@ public class CampusFlowFrame extends JFrame {
     private static final double[] SPEEDS = {1, 1.5, 2, 4, 12};
 
     private final SimulationEngine engine;
+    private final QueryPrompt queryPrompt;
+    private final QueryFlow queryFlow;
+    private final SunmoonChat sunmoonChat;
     private final Clock campusClock;
     private final TimeNotice timeNotice;
     private final CampusMapPanel mapPanel;
@@ -94,6 +110,7 @@ public class CampusFlowFrame extends JFrame {
     private final Map<String, DaySeries> seriesCache = new HashMap<String, DaySeries>();
     private final Map<Integer, ViewButton> hourButtons = new HashMap<Integer, ViewButton>();
     private final Set<String> pendingSeries = new HashSet<String>();
+    private SwingWorker<ChatAnswer, Void> chatWorker;
 
     private final Timer timer;
     private final Timer clockTimer;
@@ -122,6 +139,11 @@ public class CampusFlowFrame extends JFrame {
     public CampusFlowFrame(SimulationEngine engine, CampusLayout layout, Clock clock, TimeNotice timeNotice) {
         super("CampusFlow — 시간표 기반 캠퍼스 혼잡도 시뮬레이션");
         this.engine = engine;
+        this.queryPrompt = new QueryPrompt(engine.getCampus(), layout, engine.getStudents());
+        this.queryFlow = new QueryFlow(new QueryValidator(engine.getCampus(), layout),
+                new QueryService(engine.getCampus(), engine, engine.getCongestionAnalyzer(),
+                        QueryDataContext.localCsv(), layout));
+        this.sunmoonChat = new SunmoonChat(repositoryRoot());
         this.campusClock = clock.withZone(ZoneId.of("Asia/Seoul"));
         this.timeNotice = timeNotice;
         initializeTime(ZonedDateTime.now(campusClock));
@@ -277,7 +299,7 @@ public class CampusFlowFrame extends JFrame {
         JPanel main = new JPanel(new BorderLayout(16, 0));
         main.setOpaque(false);
         main.add(mapCard, BorderLayout.CENTER);
-        main.add(analysis, BorderLayout.EAST);
+        main.add(buildSidePanel(analysis), BorderLayout.EAST);
 
         JPanel body = new JPanel(new BorderLayout(0, 16));
         body.setOpaque(false);
@@ -286,6 +308,207 @@ public class CampusFlowFrame extends JFrame {
         body.add(main, BorderLayout.CENTER);
         body.add(buildTimelineBar(), BorderLayout.SOUTH);
         add(body, BorderLayout.CENTER);
+    }
+
+    /** 기존 폭 안에서 분석과 질의응답을 둥근 탭으로 전환한다. */
+    private JPanel buildSidePanel(final JScrollPane analysis) {
+        final CardLayout sideLayout = new CardLayout();
+        JPanel content = new JPanel(sideLayout);
+        content.setOpaque(true);
+        content.setBackground(Theme.PANEL);
+        content.add(analysis, "analysis");
+        final ChatPanel chatPanel = new ChatPanel();
+        chatPanel.setQuestionHandler(new ChatPanel.QuestionHandler() {
+            @Override
+            public void submit(String question) {
+                submitChatQuestion(chatPanel, question);
+            }
+
+            @Override
+            public void cancel() {
+                cancelChatQuestion();
+            }
+        });
+        content.add(chatPanel, "chat");
+
+        final ViewButton analysisTab = new ViewButton("분석");
+        final ViewButton chatTab = new ViewButton("질의응답");
+        analysisTab.setActive(true);
+        chatTab.setActive(false);
+        analysisTab.addActionListener(new ActionListener() {
+            @Override
+            public void actionPerformed(ActionEvent event) {
+                analysisTab.setActive(true);
+                chatTab.setActive(false);
+                sideLayout.show(content, "analysis");
+            }
+        });
+        chatTab.addActionListener(new ActionListener() {
+            @Override
+            public void actionPerformed(ActionEvent event) {
+                analysisTab.setActive(false);
+                chatTab.setActive(true);
+                sideLayout.show(content, "chat");
+            }
+        });
+
+        JPanel tabs = new JPanel(new FlowLayout(FlowLayout.LEFT, 4, 0));
+        tabs.setOpaque(false);
+        tabs.add(analysisTab);
+        tabs.add(chatTab);
+        JPanel side = new JPanel(new BorderLayout(0, 9));
+        side.setOpaque(false);
+        side.add(tabs, BorderLayout.NORTH);
+        side.add(content, BorderLayout.CENTER);
+        side.setPreferredSize(new Dimension(320, 0));
+        side.setMinimumSize(new Dimension(300, 0));
+        return side;
+    }
+
+    /** 질문 해석과 기존 엔진 조회를 백그라운드에서 실행해 EDT 정지를 막는다. */
+    private void submitChatQuestion(final ChatPanel panel, final String question) {
+        if (chatWorker != null && !chatWorker.isDone()) return;
+        final String screenDay = currentDay;
+        final int screenMinutes = currentMinutes;
+        final Building selectedBuilding = floorPanel.getFocused();
+        final campusflow.model.Link selectedWalk = selectedBuilding == null
+                ? mapPanel.getSelectedWalkLink() : null;
+        final QueryScreenContext screen = new QueryScreenContext(screenDay, screenMinutes,
+                selectedBuilding, null, selectedWalk);
+        chatWorker = new SwingWorker<ChatAnswer, Void>() {
+            @Override
+            protected ChatAnswer doInBackground() throws Exception {
+                String interpretationPrompt = queryPrompt.build(question);
+                String conditionJson = sunmoonChat.complete(interpretationPrompt).trim();
+                if (conditionJson.startsWith("확인 필요:")) {
+                    return new ChatAnswer(conditionJson.substring("확인 필요:".length()).trim(), "");
+                }
+                QueryFlow.ChatAnswer answer = queryFlow.answerForChat(conditionJson, screen);
+                String response = explainOrFallback(answer);
+                return new ChatAnswer(response, answer.getEvidence(),
+                        answer.getFirstQuery(), answer.getSecondQuery());
+            }
+
+            @Override
+            protected void done() {
+                try {
+                    ChatAnswer answer = get();
+                    if (answer.evidence.isEmpty()) panel.showError(answer.text);
+                    else panel.showAnswer(answer.text, answer.evidence, navigationActions(answer));
+                } catch (CancellationException cancelled) {
+                    panel.showCancelled();
+                } catch (InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
+                    panel.showError("요청이 중단됐어요. 다시 질문해 주세요.");
+                } catch (ExecutionException failure) {
+                    Throwable cause = failure.getCause();
+                    if (cause instanceof IllegalArgumentException) {
+                        panel.showError(cause.getMessage());
+                    } else if (cause instanceof IllegalStateException) {
+                        panel.showError(cause.getMessage());
+                    } else if (cause instanceof java.io.IOException) {
+                        String message = cause.getMessage();
+                        if (message != null && message.startsWith("LLM API 요청 실패: HTTP ")) {
+                            panel.showError("LLM API가 " + message.substring("LLM API 요청 실패: ".length())
+                                    + " 응답했어요. 발급된 모델 접근 권한과 요청 한도를 확인해 주세요.");
+                        } else {
+                            panel.showError("LLM API 연결 또는 응답 처리에 실패했어요. 네트워크와 API 주소를 확인해 주세요.");
+                        }
+                    } else {
+                        panel.showError("LLM API 요청에 실패했어요. 연결과 설정을 확인해 주세요.");
+                    }
+                } finally {
+                    if (chatWorker == this) chatWorker = null;
+                }
+            }
+        };
+        chatWorker.execute();
+    }
+
+    /** 조회 근거를 설명 API로 검증해 요약하고, 실패하면 기존 정형 요약을 사용한다. */
+    private String explainOrFallback(QueryFlow.ChatAnswer answer) throws InterruptedException {
+        String evidence = answer.getEvidence();
+        if (evidence == null || evidence.isBlank()) return answer.getSummary();
+        try {
+            String explanation = sunmoonChat.complete(QueryExplanation.prompt(evidence)).trim();
+            if (QueryExplanation.validationFailure(evidence, explanation) == null) return explanation;
+        } catch (java.io.IOException | IllegalArgumentException | IllegalStateException failure) {
+            // 설명 요청 실패는 이미 계산·검증된 로컬 요약을 유지한다.
+        }
+        return answer.getSummary();
+    }
+
+    /** 현재 LLM 요청을 중단하고 화면은 SwingWorker 완료 처리에서 복구한다. */
+    private void cancelChatQuestion() {
+        SwingWorker<ChatAnswer, Void> worker = chatWorker;
+        if (worker != null && !worker.isDone()) worker.cancel(true);
+    }
+
+    /** .env.example의 존재만 확인해 앱 실행 위치에서 저장소 루트를 찾는다. */
+    private static Path repositoryRoot() {
+        Path current = Path.of("").toAbsolutePath().normalize();
+        if (Files.isRegularFile(current.resolve(".env.example"))) return current;
+        Path parent = current.resolve("../..").normalize();
+        if (Files.isRegularFile(parent.resolve(".env.example"))) return parent;
+        return current;
+    }
+
+    /** 채팅 답변과 접이식 조회 근거를 EDT로 전달한다. */
+    private static final class ChatAnswer {
+        private final String text;
+        private final String evidence;
+        private final ValidatedQuery firstQuery;
+        private final ValidatedQuery secondQuery;
+
+        ChatAnswer(String text, String evidence) {
+            this(text, evidence, null, null);
+        }
+
+        ChatAnswer(String text, String evidence, ValidatedQuery firstQuery, ValidatedQuery secondQuery) {
+            this.text = text;
+            this.evidence = evidence;
+            this.firstQuery = firstQuery;
+            this.secondQuery = secondQuery;
+        }
+    }
+
+    private List<ChatPanel.NavigationAction> navigationActions(final ChatAnswer answer) {
+        List<ChatPanel.NavigationAction> actions = new java.util.ArrayList<ChatPanel.NavigationAction>();
+        addNavigationAction(actions, answer.firstQuery);
+        addNavigationAction(actions, answer.secondQuery);
+        return actions;
+    }
+
+    private void addNavigationAction(List<ChatPanel.NavigationAction> actions, final ValidatedQuery query) {
+        if (query == null || query.getBuilding() == null) return;
+        String label = query.getDay() + "요일 " + Schedule.formatTime(query.getTimeMinutes())
+                + " · " + query.getPlaceDisplayName() + " 화면에서 보기";
+        actions.add(new ChatPanel.NavigationAction(label, new Runnable() {
+            @Override
+            public void run() { navigateToQuery(query); }
+        }));
+    }
+
+    /** 검증된 조회 시점과 건물 또는 보행로를 기존 화면 상태에 반영한다. */
+    private void navigateToQuery(ValidatedQuery query) {
+        setPlaying(false);
+        startupNoticeLabel.setVisible(false);
+        currentMinutes = query.getTimeMinutes();
+        if (!query.getDay().equals(currentDay)) setDay(query.getDay());
+        else refresh();
+
+        if (query.getSelectedLink() != null
+                && query.getSelectedLink().getType() == campusflow.model.LinkType.WALK) {
+            floorPanel.setFocused(null);
+            mapPanel.setSelectedWalkLink(query.getSelectedLink());
+            setMode("map");
+            return;
+        }
+        mapPanel.setSelectedWalkLink(null);
+        setMode("map");
+        detailOrigin = "map";
+        floorPanel.setFocused(query.getBuilding());
+        setMode("floor");
     }
 
     private JPanel buildTopBar() {

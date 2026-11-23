@@ -20,10 +20,13 @@ import campusflow.simulation.WalkMetrics;
 import campusflow.simulation.query.QueryCondition;
 import campusflow.simulation.query.QueryDataContext;
 import campusflow.simulation.query.QueryJsonParser;
+import campusflow.simulation.query.QueryPrompt;
 import campusflow.simulation.query.QueryComparisonRow;
 import campusflow.simulation.query.QueryComparisonResult;
 import campusflow.simulation.query.QueryAnswerFormatter;
 import campusflow.simulation.query.QueryEvidenceRow;
+import campusflow.simulation.query.QueryFlow;
+import campusflow.simulation.query.QueryExplanation;
 import campusflow.simulation.query.QueryResult;
 import campusflow.simulation.query.QueryScreenContext;
 import campusflow.simulation.query.QueryService;
@@ -31,6 +34,7 @@ import campusflow.simulation.query.QueryValidator;
 import campusflow.simulation.query.ValidatedQuery;
 
 import java.io.File;
+import java.io.IOException;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.Map;
@@ -40,6 +44,105 @@ public class QueryTest implements TestSuite {
     public String getName() { return "자연어 조회 조건 검증"; }
 
     public void run(Assertions check) throws Exception {
+        String explanationEvidence = "수요일 12:50 시뮬레이션 예측입니다.\n"
+                + "조회 장소: 공학관\n층 (점유율순)\n1위 공학관 1층 [ID: ENG-1F] — "
+                + "410명 / 494명 (83%, 혼잡)\n2위 공학관 2층 [ID: ENG-2F] — "
+                + "201명 / 400명 (50%, 보통)\n데이터 구분: 로컬 프로젝트 CSV 기반 시뮬레이션\n"
+                + "조회 식별자: private-id-123";
+        String explanationPrompt = QueryExplanation.prompt(explanationEvidence);
+        check.truth("설명 프롬프트는 근거를 포함", explanationPrompt.contains("410명 / 494명 (83%"));
+        check.truth("순위 설명에는 각 구간의 1위 행만 포함",
+                explanationPrompt.contains("공학관 1층 — 410명 / 494명")
+                        && !explanationPrompt.contains("공학관 2층")
+                        && !explanationPrompt.contains("201명"));
+        check.truth("설명 프롬프트는 조회 식별자를 제외", !explanationPrompt.contains("private-id-123"));
+        String consistentExplanation = "수요일 12:50 공학관 조회 결과입니다. "
+                + "공학관 1층 — 410명 / 494명 (83%, 혼잡)입니다.";
+        check.truth("설명 장소·시점·수치 일치", QueryExplanation.isConsistent(
+                explanationEvidence, consistentExplanation));
+        check.truth("근거 밖 수치가 있는 설명 거부", !QueryExplanation.isConsistent(
+                explanationEvidence, consistentExplanation + " 500명까지 늘어날 수 있습니다."));
+        check.same("설명 불일치는 안전한 범주로 진단", "근거에 없는 숫자 포함",
+                QueryExplanation.validationFailure(explanationEvidence,
+                        consistentExplanation + " 500명까지 늘어날 수 있습니다."));
+        String comparisonEvidence = "월요일 14:30과 월요일 14:31 시뮬레이션 예측 비교입니다.\n"
+                + "조회 장소: 공학관\n층 증감\n공학관 1층 [ID: ENG-1F] — "
+                + "410명 → 412명 (+2명), 83.0% → 83.4% (+0.4%p)\n";
+        check.truth("비교 설명 프롬프트는 추세만 요청", QueryExplanation.prompt(comparisonEvidence)
+                .contains("비교 수치는 반복하지 말고"));
+        String conciseComparison = "월요일 14:30에는 공학관 1층 점유율이 기준이며, "
+                + "월요일 14:31에는 더 높아졌습니다.";
+        check.same("비교 수치 생략 시에도 정확한 추세 설명 허용", null,
+                QueryExplanation.validationFailure(comparisonEvidence, conciseComparison));
+        check.same("근거와 반대인 비교 방향 거부", "비교 방향 불일치",
+                QueryExplanation.validationFailure(comparisonEvidence,
+                        conciseComparison.replace("더 높아졌습니다", "더 낮아졌습니다")));
+        check.same("비교 설명의 근거 밖 수치 거부", "근거에 없는 숫자 포함",
+                QueryExplanation.validationFailure(comparisonEvidence,
+                        conciseComparison + " 500명입니다."));
+        check.same("대상 구간 밖에 둔 근거 숫자 거부", "비교 수치가 대상 근거와 연결되지 않음",
+                QueryExplanation.validationFailure(comparisonEvidence,
+                        "월요일 14:30과 월요일 14:31 공학관 비교에서 83.0에서 83.4로 올랐습니다. "
+                                + "공학관 1층 점유율이 높아졌습니다."));
+        String walkComparisonEvidence = "월요일 14:30과 월요일 14:31 시뮬레이션 예측 비교입니다.\n"
+                + "조회 장소: 공학관\n보행로 이동·진입 대기 증감\n"
+                + "공학관서쪽 ↔ 서문안쪽 — 구간 이동 10명 → 12명 (+2명), "
+                + "진입 대기 7명 → 4명 (-3명)\n";
+        String walkTrend = "월요일 14:30보다 월요일 14:31에 공학관서쪽 ↔ 서문안쪽 "
+                + "구간 이동은 늘고, 진입 대기는 줄었습니다.";
+        check.same("보행로 이동·대기 추세를 따로 확인", null,
+                QueryExplanation.validationFailure(walkComparisonEvidence, walkTrend));
+        check.same("보행로 진입 대기 반대 방향 거부", "보행로 비교 방향 불일치",
+                QueryExplanation.validationFailure(walkComparisonEvidence,
+                        walkTrend.replace("진입 대기는 줄었습니다", "진입 대기는 늘었습니다")));
+        String paraphrasedComparison = "월요일 14:30보다 월요일 14:31에 공학관 1층 점유율이 높아졌습니다. "
+                + "공학관 1층 인원은 410명에서 412명으로 2명 늘었고, 점유율은 "
+                + "83.0%에서 83.4%로 0.4%p 올랐습니다.";
+        check.same("설명은 수치 순서를 지키면 근거 문구를 바꿔 말할 수 있음", null,
+                QueryExplanation.validationFailure(comparisonEvidence, paraphrasedComparison));
+        String repeatedCurrentTime = "월요일 14:30 기준에서 월요일 14:30 이후 월요일 14:31까지 "
+                + "공학관 층 점유율은 공학관 1층 410명 → 412명 (+2명), "
+                + "83.0% → 83.4% (+0.4%p)로 높아졌습니다.";
+        check.same("현재 시각을 반복해도 순서가 보존되면 통과", null,
+                QueryExplanation.validationFailure(comparisonEvidence, repeatedCurrentTime));
+        String timeOrderReversedAfterRepeat = "월요일 14:30에서 월요일 14:31로 비교하면 "
+                + "월요일 14:30 공학관 1층은 410명 → 412명 (+2명), "
+                + "83.0% → 83.4% (+0.4%p)입니다.";
+        check.same("두 번째 시각 뒤에 첫 시각이 다시 나오면 거부",
+                "시점 누락 또는 순서 불일치",
+                QueryExplanation.validationFailure(comparisonEvidence, timeOrderReversedAfterRepeat));
+        String reversedComparison = paraphrasedComparison.replace(
+                "410명에서 412명", "412명에서 410명");
+        check.same("대상별 수치 순서가 다른 설명 거부", "행별 근거 숫자 불일치",
+                QueryExplanation.validationFailure(comparisonEvidence, reversedComparison));
+        String wrongDirection = paraphrasedComparison.replace("0.4%p 올랐습니다", "-0.4%p 올랐습니다");
+        check.same("비교 증감 부호가 다른 설명 거부", "행별 증감 부호 불일치",
+                QueryExplanation.validationFailure(comparisonEvidence, wrongDirection));
+        String reversedTime = paraphrasedComparison.replace(
+                "월요일 14:30보다 월요일 14:31에", "월요일 14:31보다 월요일 14:30에");
+        check.same("비교 시점 순서가 다른 설명 거부", "시점 누락 또는 순서 불일치",
+                QueryExplanation.validationFailure(comparisonEvidence, reversedTime));
+        check.same("시점 진단은 원문 없이 예상·관측 순서만 표시",
+                "TIME_ORDER expected=MON-14:30>MON-14:31 observed=MON-14:31>MON-14:30",
+                QueryExplanation.safeTimeOrderDiagnostic(comparisonEvidence, reversedTime));
+        String multiTargetEvidence = "월요일 14:30과 월요일 14:31 시뮬레이션 예측 비교입니다.\n"
+                + "조회 장소: 공학관\n층 증감\n공학관 1층 — 410명 → 412명 (+2명)\n"
+                + "공학관 2층 — 201명 → 198명 (-3명)\n";
+        String swappedTargetValues = "월요일 14:30과 월요일 14:31 공학관 1층과 2층 비교입니다. "
+                + "공학관 2층은 410명에서 412명으로 +2명 늘었고, "
+                + "공학관 1층은 201명에서 198명으로 -3명 줄었습니다.";
+        check.truth("다른 대상에 배정한 비교 수치 거부",
+                QueryExplanation.validationFailure(multiTargetEvidence, swappedTargetValues) != null);
+        String safeRowDiagnostic = QueryExplanation.safeRowNumberDiagnostic(
+                multiTargetEvidence, swappedTargetValues);
+        check.truth("행별 진단은 숫자 순서만 출력", safeRowDiagnostic.startsWith("ROW_NUMBERS")
+                && !safeRowDiagnostic.contains("늘었고") && !safeRowDiagnostic.contains("줄었습니다"));
+        check.same("빈 설명 응답 진단", "설명 응답 비어 있음",
+                QueryExplanation.validationFailure(explanationEvidence, " "));
+        check.same("불일치 설명은 정형 답변으로 폴백", explanationEvidence,
+                QueryExplanation.withFallback(explanationEvidence,
+                        consistentExplanation + " 500명까지 늘어날 수 있습니다."));
+
         Campus campus = new Campus();
         Building engineering = new Building("ENG", "공학관", PlaceKind.LECTURE, 0, 0);
         Building dorm = new Building("DORM_N", "N동", PlaceKind.DORM, 0, 0);
@@ -132,6 +235,18 @@ public class QueryTest implements TestSuite {
         }
         QueryService service = new QueryService(campus, engine, new CongestionAnalyzer(),
                 QueryDataContext.testFixture(), layout);
+        String currentAnswer = new QueryFlow(validator, service).answer(
+                "{\"query_type\":\"current_summary\",\"use_screen_time\":true,"
+                        + "\"targets\":[\"floor\"],\"metric\":\"occupancy_ratio\"}",
+                new QueryScreenContext("수", 12 * 60 + 50, second, null));
+        check.truth("JSON 현재 화면 선택 연결", currentAnswer.contains("현재 화면 기준 수요일 12:50")
+                && currentAnswer.contains("공학관"));
+        String currentStairAnswer = new QueryFlow(validator, service).answer(
+                "{\"query_type\":\"current_summary\",\"use_screen_time\":true,"
+                        + "\"targets\":[\"stair\"],\"metric\":\"occupancy_ratio\"}",
+                new QueryScreenContext("수", 12 * 60 + 50, null, stair));
+        check.truth("JSON 현재 선택 계단 한 개만 표시", currentStairAnswer.contains("현재 화면 기준 수요일 12:50")
+                && currentStairAnswer.contains("계단 선택 결과") && !currentStairAnswer.contains("층 ("));
         try {
             new QueryAnswerFormatter().format(new QueryResult(validated, engine.snapshotAt("수", 12 * 60 + 50),
                     Arrays.<QueryEvidenceRow>asList(), Arrays.<QueryEvidenceRow>asList()));
@@ -151,6 +266,12 @@ public class QueryTest implements TestSuite {
                 new WalkScenario("테스트", 1, profiles));
         QueryService walkService = new QueryService(campus, walkEngine, new CongestionAnalyzer(),
                 QueryDataContext.testFixture(), layout);
+        String currentWalkAnswer = new QueryFlow(validator, walkService).answer(
+                "{\"query_type\":\"current_summary\",\"use_screen_time\":true,"
+                        + "\"targets\":[\"walk\"],\"metric\":\"count\"}",
+                new QueryScreenContext("수", 12 * 60 + 45, null, walk));
+        check.truth("JSON 현재 선택 보행로만 표시", currentWalkAnswer.contains("현재 화면 기준 수요일 12:45")
+                && currentWalkAnswer.contains("보행로 선택 결과") && currentWalkAnswer.contains("진입 대기"));
         try {
             new QueryService(campus, walkEngine, new CongestionAnalyzer(),
                     QueryDataContext.testFixture()).query(screen);
@@ -188,8 +309,37 @@ public class QueryTest implements TestSuite {
                 QueryCondition.Metric.COUNT);
         QueryComparisonResult comparedWalk = walkService.compare(validator.validate(walkCompare, null));
         check.same("보행로 두 시점 비교", 1, comparedWalk.getWalkRows().size());
-        check.truth("보행로 비교에 이동·대기 표시", new QueryAnswerFormatter().formatComparison(comparedWalk)
-                .contains("보행로 이동·진입 대기 증감"));
+        String comparedWalkAnswer = new QueryAnswerFormatter().formatComparison(comparedWalk);
+        check.truth("보행로 비교는 변화 여부에 맞춰 표시", hasWalkComparisonChange(
+                comparedWalk.getWalkRows().get(0))
+                ? comparedWalkAnswer.contains("보행로 이동·진입 대기 증감")
+                : comparedWalkAnswer.contains("보행로 변화 없음"));
+        QueryCondition mixedBeforeCondition = new QueryCondition(QueryCondition.Type.SNAPSHOT_RANK,
+                "수", 12 * 60 + 45, false, null, -1, false, "공학관",
+                Arrays.asList(QueryCondition.Target.FLOOR, QueryCondition.Target.WALK),
+                QueryCondition.Metric.COUNT);
+        QueryCondition mixedAfterCondition = new QueryCondition(QueryCondition.Type.SNAPSHOT_RANK,
+                "수", 12 * 60 + 46, false, null, -1, false, "공학관",
+                Arrays.asList(QueryCondition.Target.FLOOR, QueryCondition.Target.WALK),
+                QueryCondition.Metric.COUNT);
+        QueryResult mixedBeforeResult = walkService.query(validator.validate(mixedBeforeCondition, null));
+        QueryResult mixedAfterResult = walkService.query(validator.validate(mixedAfterCondition, null));
+        QueryEvidenceRow changedFloorBefore = new QueryEvidenceRow("ENG-1F", "공학관 1층",
+                10, 20, true, 0.5, null, 1);
+        QueryEvidenceRow changedFloorAfter = new QueryEvidenceRow("ENG-1F", "공학관 1층",
+                11, 20, true, 0.55, null, 1);
+        QueryEvidenceRow unchangedWalkBefore = QueryEvidenceRow.walk("WALK-1", "공학관 서쪽 보행로",
+                10, 1, 1, "테스트 시나리오", "정상");
+        QueryEvidenceRow unchangedWalkAfter = QueryEvidenceRow.walk("WALK-1", "공학관 서쪽 보행로",
+                10, 1, 1, "테스트 시나리오", "정상");
+        QueryComparisonResult mixedComparison = new QueryComparisonResult(mixedBeforeResult, mixedAfterResult,
+                Arrays.asList(new QueryComparisonRow(changedFloorBefore, changedFloorAfter)),
+                Arrays.<QueryComparisonRow>asList(),
+                Arrays.asList(new QueryComparisonRow(unchangedWalkBefore, unchangedWalkAfter)));
+        String mixedSummary = new QueryAnswerFormatter().summarizeComparison(mixedComparison);
+        check.truth("층·보행로 혼합 비교는 대상 유형을 잘못 단정하지 않음",
+                mixedSummary.contains("증가한 대상 1곳입니다")
+                        && !mixedSummary.contains("구간 이동") && !mixedSummary.contains("보행로 이동 인원"));
         Map<Link, String> dbLinks = new HashMap<Link, String>();
         dbLinks.put(stair, "DB-1");
         dbLinks.put(parallelStair, "DB-2");
@@ -224,7 +374,8 @@ public class QueryTest implements TestSuite {
         check.truth("정형 답변에 시나리오 상태", answer.contains("시나리오: 미지정"));
         check.truth("정형 답변에 조회 식별자", answer.contains(result.getQueryId()));
         check.truth("정형 답변에 대상 ID", answer.contains("ID: ENG-1F"));
-        check.truth("용량 미정 비율 순위 제외 안내", answer.contains("점유율 산정 불가·비율 순위 제외"));
+        check.truth("단일 시점 순위 답변은 1위만 표시", answer.contains("1위 ")
+                && answer.contains("ID: " + firstRow.getTargetId()) && !answer.contains("2위 "));
         QueryCondition noStairs = new QueryCondition(QueryCondition.Type.SNAPSHOT_RANK, "수", 12 * 60 + 50,
                 false, "101동", Arrays.asList(QueryCondition.Target.STAIR));
         QueryResult noStairResult = service.query(validator.validate(noStairs, null));
@@ -240,7 +391,10 @@ public class QueryTest implements TestSuite {
         QueryResult byCount = service.query(validator.validate(count, null));
         check.same("인원순은 인원 많은 층 우선", "ENG-2F", byCount.getFloorRows().get(0).getTargetId());
         check.same("용량 미정도 인원순에 포함", 3, byCount.getFloorRows().get(2).getRank());
-        check.truth("인원순 기준 표시", new QueryAnswerFormatter().format(byCount).contains("인원순"));
+        String countAnswer = new QueryAnswerFormatter().format(byCount);
+        check.truth("인원순 기준 표시", countAnswer.contains("인원순"));
+        check.truth("인원순 답변도 1위만 표시", countAnswer.contains("1위 ")
+                && !countAnswer.contains("2위 "));
         check.truth("용량 미정 인원순 유지", !new QueryAnswerFormatter().format(byCount).contains("비율 순위 제외"));
         QueryCondition selectedFloor = new QueryCondition(QueryCondition.Type.CURRENT_SUMMARY, null, -1,
                 true, "공학관", Arrays.asList(QueryCondition.Target.FLOOR));
@@ -268,7 +422,26 @@ public class QueryTest implements TestSuite {
         check.same("비교 인원 증감", -1, compared.getFloorRows().get(0).getCountDifference());
         String comparisonAnswer = new QueryAnswerFormatter().formatComparison(compared);
         check.truth("비교 답변에 증감", comparisonAnswer.contains("1명 → 0명 (-1명)"));
-        check.truth("비교의 용량 미정 안내", comparisonAnswer.contains("용량 미정으로 점유율 산정 불가"));
+        check.truth("점유율 미정 대상은 비교 불가로 표시",
+                comparisonAnswer.contains("두 시점 중 정원 정보가 없어 점유율 비교 불가"));
+        check.truth("변화가 있는 비교에도 미정 대상 요약 포함",
+                new QueryAnswerFormatter().summarizeComparison(compared).contains("정원 미정 대상 1곳"));
+        QueryCondition unchangedWithUnknownCapacity = new QueryCondition(QueryCondition.Type.COMPARE,
+                "수", 12 * 60 + 50, false, "수", 12 * 60 + 50, false, "공학관",
+                Arrays.asList(QueryCondition.Target.FLOOR));
+        QueryComparisonResult unchangedWithUnknownResult = service.compare(
+                validator.validate(unchangedWithUnknownCapacity, null));
+        String unchangedWithUnknownSummary = new QueryAnswerFormatter()
+                .summarizeComparison(unchangedWithUnknownResult);
+        String unchangedWithUnknownEvidence = new QueryAnswerFormatter()
+                .formatComparison(unchangedWithUnknownResult);
+        check.truth("정원 미정 대상은 전체 변화 없음에 포함하지 않음",
+                unchangedWithUnknownSummary.contains("확인 가능한 대상에서 변화가 없었습니다")
+                        && unchangedWithUnknownSummary.contains("정원 미정 대상 1곳"));
+        check.truth("근거에서 변화 없음과 점유율 비교 불가 분리",
+                unchangedWithUnknownEvidence.contains("층 비교 가능한 대상 변화 없음")
+                        && unchangedWithUnknownEvidence.contains("점유율 비교 불가")
+                        && !unchangedWithUnknownEvidence.contains("층 변화 없음"));
         QueryCondition noStairCompare = new QueryCondition(QueryCondition.Type.COMPARE, "수", 12 * 60 + 50,
                 false, "수", 13 * 60, false, "101동", Arrays.asList(QueryCondition.Target.STAIR));
         String emptyCompareAnswer = new QueryAnswerFormatter().formatComparison(
@@ -302,6 +475,24 @@ public class QueryTest implements TestSuite {
     /** 실제 프로젝트 CSV 로딩 결과를 로컬 출처로만 표시하고 기존 엔진 수치와 대조한다. */
     private void localCsvData(Assertions check) throws Exception {
         DataLoader.CampusData data = new DataLoader().load(new File(DataLoader.DEFAULT_DIRECTORY));
+        QueryPrompt queryPrompt = new QueryPrompt(data.getCampus(), data.getLayout(), data.getStudents());
+        String prompt = queryPrompt
+                .build("수요일 12시 50분 공학관에서 가장 혼잡한 층과 계단은 어디야?");
+        check.truth("등록 장소만 사용하는 공통 프롬프트", prompt.contains("공학관")
+                && prompt.contains("101동") && prompt.contains("운동장(서)")
+                && prompt.length() <= 8000);
+        String studentIdentifier = data.getStudents().get(0).getStudentId();
+        check.truth("학생 식별자는 프롬프트에 포함되지 않음", !prompt.contains(studentIdentifier));
+        try {
+            queryPrompt.build("학번 " + studentIdentifier + "의 시간표를 알려줘");
+            check.fail("CSV에 등록된 학생 ID 질문을 전송 허용함");
+        } catch (IllegalArgumentException expected) {
+            check.truth("CSV 학생 ID 사전 차단", expected.getMessage().contains("학생별 조회"));
+        }
+        check.truth("세 질의 유형과 배열 규약", prompt.contains("snapshot_rank")
+                && prompt.contains("compare") && prompt.contains("current_summary")
+                && prompt.contains("[\"floor\"]")
+                && prompt.contains("metric 필드는 모든 질의 JSON에서 반드시 포함"));
         new ElevatorLoader().load(new File(ElevatorLoader.DEFAULT_FILE), data.getCampus());
         WalkScenario scenario = new WalkScenarioLoader().load(
                 new File(WalkScenarioLoader.DEFAULT_FILE), data.getCampus());
@@ -310,6 +501,7 @@ public class QueryTest implements TestSuite {
                 "월", 14 * 60 + 30, false, "공학관", Arrays.asList(QueryCondition.Target.FLOOR));
         ValidatedQuery validated = new QueryValidator(data.getCampus(), data.getLayout())
                 .validate(condition, null);
+        check.same("CSV 공학관 지도 표시명", "공학관", validated.getPlaceDisplayName());
         QueryResult result = new QueryService(data.getCampus(), loadedEngine,
                 new CongestionAnalyzer(), QueryDataContext.localCsv()).query(validated);
         check.truth("프로젝트 CSV 층 조회", !result.getFloorRows().isEmpty());
@@ -318,12 +510,65 @@ public class QueryTest implements TestSuite {
                 loadedEngine.snapshotAt("월", 14 * 60 + 30).getOccupancy()
                         .getFloorCount(data.getCampus().getFloor(row.getTargetId())), row.getCount());
         String answer = new QueryAnswerFormatter().format(result);
+        check.truth("CSV 공학관 답변 표시명", answer.contains("조회 장소: 공학관"));
+        check.truth("CSV 답변 시점이 조건과 일치", answer.contains("월요일 14:30"));
         check.truth("로컬 CSV 출처 표시", answer.contains("로컬 프로젝트 CSV 기반 시뮬레이션"));
         check.truth("로컬 CSV를 DB로 표시하지 않음", !answer.contains("DB 기본 입력 기반"));
 
         QueryValidator validator = new QueryValidator(data.getCampus(), data.getLayout());
+        for (String name : Arrays.asList("본관", "대학본관")) {
+            ValidatedQuery mainBuilding = validator.validate(new QueryCondition(
+                    QueryCondition.Type.SNAPSHOT_RANK, "월", 14 * 60 + 30, false,
+                    name, Arrays.asList(QueryCondition.Target.FLOOR)), null);
+            check.same("CSV 본관 답변 표시명", "본관", mainBuilding.getPlaceDisplayName());
+            check.same("CSV 본관 내부 ID", "B01", mainBuilding.getBuilding().getId());
+        }
+        for (String name : Arrays.asList("야외", "운동장(서)", "서쪽 운동장")) {
+            ValidatedQuery outdoor = validator.validate(new QueryCondition(
+                    QueryCondition.Type.SNAPSHOT_RANK, "월", 14 * 60 + 30, false,
+                    name, Arrays.asList(QueryCondition.Target.FLOOR)), null);
+            check.same("CSV 야외 답변 표시명", "운동장(서)", outdoor.getPlaceDisplayName());
+            check.same("CSV 야외 내부 ID", "B11", outdoor.getBuilding().getId());
+        }
         QueryService service = new QueryService(data.getCampus(), loadedEngine,
                 new CongestionAnalyzer(), QueryDataContext.localCsv(), data.getLayout());
+        QueryFlow flow = new QueryFlow(validator, service);
+        String jsonAnswer = flow.answer("{\"query_type\":\"snapshot_rank\",\"day\":\"월\","
+                + "\"time\":\"14:30\",\"building_id\":\"공학관\","
+                + "\"targets\":[\"floor\"],\"metric\":\"occupancy_ratio\"}", null);
+        check.same("LLM 설명 요청 실패에도 CSV 조회 근거 유지", jsonAnswer,
+                QueryLiveProbeTest.explanationOutput(jsonAnswer, null,
+                        new IOException("simulated explanation API failure")));
+        check.truth("JSON부터 CSV 답변 연결", jsonAnswer.contains("1위 공학관 1층")
+                && jsonAnswer.contains("로컬 프로젝트 CSV 기반 시뮬레이션")
+                && !jsonAnswer.contains("2위 "));
+        try {
+            flow.answer("{\"query_type\":\"snapshot_rank\",\"day\":\"월\","
+                    + "\"time\":\"14:30\",\"building_id\":\"공학관\","
+                    + "\"targets\":\"floor\",\"metric\":\"occupancy_ratio\"}", null);
+            check.fail("문자열 targets를 조회 흐름에서 허용함");
+        } catch (IllegalArgumentException expected) {
+            check.truth("잘못된 JSON은 조회 전에 거부", expected.getMessage().contains("배열"));
+        }
+        String invalidJsonMessage = flow.answerOrClarify(
+                "{\"query_type\":\"snapshot_rank\",\"targets\":\"floor\"}", null);
+        check.truth("잘못된 JSON은 조건 안내로 전환", invalidJsonMessage.startsWith("조회 조건을 확인해 주세요:"));
+        String invalidPlaceMessage = flow.answerOrClarify(
+                "{\"query_type\":\"snapshot_rank\",\"day\":\"월\",\"time\":\"14:30\","
+                        + "\"building_id\":\"없는 장소\",\"targets\":[\"floor\"],"
+                        + "\"metric\":\"occupancy_ratio\"}", null);
+        check.truth("등록되지 않은 장소는 확인 안내", invalidPlaceMessage.startsWith("조회 조건을 확인해 주세요:"));
+        String comparedAnswer = flow.answer("{\"query_type\":\"compare\",\"day\":\"월\","
+                + "\"time\":\"14:30\",\"comparison_day\":\"월\","
+                + "\"comparison_time\":\"14:31\",\"building_id\":\"공학관\","
+                + "\"targets\":[\"floor\"],\"metric\":\"occupancy_ratio\"}", null);
+        check.truth("JSON 두 시점 비교 연결", comparedAnswer.contains("시뮬레이션 예측 비교"));
+        QueryResult outdoorResult = service.query(validator.validate(new QueryCondition(
+                QueryCondition.Type.SNAPSHOT_RANK, "월", 14 * 60 + 30, false,
+                "서쪽 운동장", Arrays.asList(QueryCondition.Target.FLOOR)), null));
+        String outdoorAnswer = new QueryAnswerFormatter().format(outdoorResult);
+        check.truth("CSV 운동장(서) 실제 답변", outdoorAnswer.contains("조회 장소: 운동장(서)"));
+        check.truth("CSV 운동장(서) 순위 표시", outdoorAnswer.contains("1위 운동장(서)"));
         // 같은 실제 CSV에서도 인원순과 점유율순을 다른 지표로 유지한다.
         QueryCondition countCondition = new QueryCondition(QueryCondition.Type.SNAPSHOT_RANK,
                 "월", 14 * 60 + 30, false, null, -1, false, "공학관",
@@ -355,8 +600,13 @@ public class QueryTest implements TestSuite {
                         floorRow.getRatio(), 0.000000001);
                 check.same("CSV 층 혼잡 단계", csvAnalyzer.analyzeFloor(floor, first.getOccupancy()).name(),
                         floorRow.getLevel().name());
-                check.truth("CSV 층 답변 인원·정원 단위", answer.contains(floorRow.getCount()
-                        + "명 / " + floorRow.getCapacity() + "명"));
+                if (floorRow.getRank() == 1) {
+                    check.truth("CSV 1위 층 답변 인원·정원 단위", answer.contains(floorRow.getCount()
+                            + "명 / " + floorRow.getCapacity() + "명"));
+                    check.truth("CSV 1위 층 답변 대상 ID 일치", answer.contains("ID: " + floorRow.getTargetId()));
+                } else {
+                    check.truth("CSV 비1위 층은 순위 답변에서 생략", !answer.contains("ID: " + floorRow.getTargetId()));
+                }
             }
         }
         for (QueryComparisonRow change : compared.getFloorRows()) {
@@ -366,6 +616,9 @@ public class QueryTest implements TestSuite {
             check.same("CSV 비교 첫 시점 층", before, change.getFirst().getCount());
             check.same("CSV 비교 둘째 시점 층", after, change.getSecond().getCount());
             check.same("CSV 비교 층 증감", after - before, change.getCountDifference());
+            check.truth("CSV 층 비교 답변 두 수치 일치", comparisonAnswerContainsFloor(
+                    new QueryAnswerFormatter().formatComparison(compared), change,
+                    compared.getFirst().getQuery().getMetric()));
         }
         for (QueryComparisonRow change : compared.getStairRows()) {
             Link link = localLink(data.getCampus(), change.getFirst().getTargetId());
@@ -386,8 +639,30 @@ public class QueryTest implements TestSuite {
         }
         String comparisonAnswer = new QueryAnswerFormatter().formatComparison(compared);
         check.truth("CSV 비교 출처 표시", comparisonAnswer.contains("로컬 프로젝트 CSV 기반 시뮬레이션"));
-        check.truth("CSV 계단 비교 인원 단위", comparisonAnswer.contains("계단 증감")
-                && comparisonAnswer.contains("명 → "));
+        check.truth("CSV 비교 답변 두 시점 일치", comparisonAnswer.contains("월요일 14:30")
+                && comparisonAnswer.contains("월요일 14:31"));
+        check.truth("CSV 점유율 비교는 소수점 한 자리 표시", comparisonAnswer.contains("83.0% → 83.4% (+0.4%p)"));
+        boolean stairChanged = false;
+        boolean stairUnavailable = false;
+        for (QueryComparisonRow stairChange : compared.getStairRows()) {
+            if (compared.getFirst().getQuery().getMetric() == QueryCondition.Metric.OCCUPANCY_RATIO
+                    && (!stairChange.getFirst().isRatioAvailable()
+                    || !stairChange.getSecond().isRatioAvailable())) {
+                stairUnavailable = true;
+                check.truth("점유율 미정 계단은 비교 불가로 표시",
+                        comparisonAnswer.contains("ID: " + stairChange.getFirst().getTargetId())
+                                && comparisonAnswer.contains("점유율 비교 불가"));
+            } else if (hasComparisonChange(stairChange, compared.getFirst().getQuery().getMetric())) {
+                stairChanged = true;
+            } else {
+                check.truth("변화 없는 계단은 답변에서 생략", !comparisonAnswer.contains(
+                        "ID: " + stairChange.getFirst().getTargetId()));
+            }
+        }
+        check.truth("CSV 계단 비교는 변경 항목만 표시", stairChanged
+                ? comparisonAnswer.contains("계단 증감") && comparisonAnswer.contains("명 → ")
+                : stairUnavailable ? comparisonAnswer.contains("계단 비교 불가")
+                : comparisonAnswer.contains("계단 변화 없음"));
 
         int walkTime = 9 * 60 + 23;
         QueryCondition walkCondition = new QueryCondition(QueryCondition.Type.SNAPSHOT_RANK,
@@ -511,8 +786,42 @@ public class QueryTest implements TestSuite {
             check.same("CSV 보행로 비교 둘째 시점 대기", nextMetrics.queuedFrom + nextMetrics.queuedTo,
                     change.getSecond().getQueuedTotal());
         }
-        check.truth("CSV 보행로 비교 답변 출처", new QueryAnswerFormatter()
-                .formatComparison(walkCompared).contains("로컬 프로젝트 CSV 기반 시뮬레이션"));
+        String walkComparisonAnswer = new QueryAnswerFormatter().formatComparison(walkCompared);
+        check.truth("CSV 보행로 비교 답변 출처",
+                walkComparisonAnswer.contains("로컬 프로젝트 CSV 기반 시뮬레이션"));
+        for (QueryComparisonRow walkChange : walkCompared.getWalkRows()) {
+            if (!hasWalkComparisonChange(walkChange)) {
+                check.truth("변화 없는 보행로는 답변에서 생략",
+                        !walkComparisonAnswer.contains("ID: " + walkChange.getFirst().getTargetId()));
+            }
+        }
+    }
+
+    /** 비교 문장의 두 인원 값과 증감이 근거 행의 값에서 왔는지 확인한다. */
+    private boolean comparisonAnswerContainsFloor(String answer, QueryComparisonRow row,
+                                                  QueryCondition.Metric metric) {
+        if (metric == QueryCondition.Metric.OCCUPANCY_RATIO
+                && (!row.getFirst().isRatioAvailable() || !row.getSecond().isRatioAvailable())) {
+            return answer.contains("ID: " + row.getFirst().getTargetId())
+                    && answer.contains("점유율 비교 불가");
+        }
+        if (!hasComparisonChange(row, metric)) return !answer.contains("ID: " + row.getFirst().getTargetId());
+        return answer.contains(row.getFirst().getCount() + "명 → " + row.getSecond().getCount()
+                + "명 (" + (row.getCountDifference() > 0 ? "+" : "")
+                + row.getCountDifference() + "명)");
+    }
+
+    private boolean hasComparisonChange(QueryComparisonRow row, QueryCondition.Metric metric) {
+        QueryEvidenceRow first = row.getFirst();
+        QueryEvidenceRow second = row.getSecond();
+        if (metric == QueryCondition.Metric.COUNT) return row.getCountDifference() != 0;
+        if (!first.isRatioAvailable() || !second.isRatioAvailable()) return false;
+        return Math.round(first.getRatio() * 1000.0) != Math.round(second.getRatio() * 1000.0);
+    }
+
+    private boolean hasWalkComparisonChange(QueryComparisonRow row) {
+        return row.getFirst().getCount() != row.getSecond().getCount()
+                || row.getFirst().getQueuedTotal() != row.getSecond().getQueuedTotal();
     }
 
     /** 로컬 검증용 엔진 간선 ID를 같은 캠퍼스의 간선 객체로 되돌린다. */

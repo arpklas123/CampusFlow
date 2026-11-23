@@ -112,6 +112,7 @@ public class CampusMapPanel extends JPanel {
             public void mouseClicked(MouseEvent event) {
                 Building hit = findBuildingAt(event.getX(), event.getY());
                 if (hit != null && buildingListener != null) {
+                    selectedWalk = null;
                     buildingListener.onBuildingSelected(hit);
                 } else {
                     selectedWalk = findWalkAt(event.getX(), event.getY());
@@ -123,6 +124,25 @@ public class CampusMapPanel extends JPanel {
 
     public void setBuildingListener(BuildingListener listener) {
         this.buildingListener = listener;
+    }
+
+    /** 현재 지도에서 선택한 WALK 간선을 질의 화면에 전달한다. */
+    public Link getSelectedWalkLink() {
+        return selectedWalk == null ? null : selectedWalk.link;
+    }
+
+    /** 질의응답에서 검증된 보행로를 지도에서 선택 상태로 표시한다. */
+    public void setSelectedWalkLink(Link link) {
+        selectedWalk = null;
+        if (link != null) {
+            for (WalkSegment segment : walkSegments) {
+                if (segment.link == link) {
+                    selectedWalk = segment;
+                    break;
+                }
+            }
+        }
+        repaint();
     }
 
     public void setSnapshot(SimulationSnapshot snapshot) {

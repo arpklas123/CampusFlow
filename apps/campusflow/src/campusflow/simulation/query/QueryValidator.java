@@ -10,6 +10,8 @@ import campusflow.model.LinkType;
 
 /** 허용된 자연어 조회 조건만 기존 엔진에 전달한다. */
 public final class QueryValidator {
+    private static final String WEST_FIELD_MAP_NAME = "운동장(서)";
+    private static final String WEST_FIELD_QUERY_NAME = "서쪽 운동장";
     private final Campus campus;
     private final CampusLayout layout;
 
@@ -39,11 +41,19 @@ public final class QueryValidator {
         Building building;
         if (condition.getType() == QueryCondition.Type.CURRENT_SUMMARY
                 && (condition.getPlaceText() == null || condition.getPlaceText().trim().isEmpty())) {
-            if (screen == null || (screen.getSelectedFloor() == null && screen.getSelectedLink() == null)) {
+            if (screen == null || (screen.getSelectedBuilding() == null
+                    && screen.getSelectedFloor() == null && screen.getSelectedLink() == null)) {
                 throw new IllegalArgumentException("현재 선택 대상이 필요합니다.");
             }
-            building = screen.getSelectedFloor() != null ? screen.getSelectedFloor().getBuilding()
-                    : screen.getSelectedLink().getFrom().getBuilding();
+            if (screen.getSelectedBuilding() != null) {
+                building = screen.getSelectedBuilding();
+                if (!campus.getBuildings().contains(building)) {
+                    throw new IllegalArgumentException("현재 선택된 건물을 확인할 수 없습니다.");
+                }
+            } else {
+                building = screen.getSelectedFloor() != null ? screen.getSelectedFloor().getBuilding()
+                        : screen.getSelectedLink().getFrom().getBuilding();
+            }
         } else building = resolveBuilding(condition.getPlaceText());
         Floor selectedFloor = null;
         Link selectedLink = null;
@@ -54,8 +64,12 @@ public final class QueryValidator {
             QueryCondition.Target target = condition.getTargets().get(0);
             if (target == QueryCondition.Target.FLOOR) {
                 selectedFloor = screen.getSelectedFloor();
-                if (selectedFloor == null || campus.getFloor(selectedFloor.getId()) != selectedFloor
-                        || selectedFloor.getBuilding() != building || screen.getSelectedLink() != null) {
+                boolean selectedFloorMatches = selectedFloor != null
+                        && campus.getFloor(selectedFloor.getId()) == selectedFloor
+                        && selectedFloor.getBuilding() == building;
+                boolean selectedBuildingMatches = selectedFloor == null
+                        && screen.getSelectedBuilding() == building;
+                if ((!selectedFloorMatches && !selectedBuildingMatches) || screen.getSelectedLink() != null) {
                     throw new IllegalArgumentException("현재 선택된 층이 조회 장소와 일치하지 않습니다.");
                 }
             } else {
@@ -63,6 +77,7 @@ public final class QueryValidator {
                 LinkType expected = target == QueryCondition.Target.STAIR ? LinkType.STAIR : LinkType.WALK;
                 if (selectedLink == null || !campus.getLinks().contains(selectedLink)
                         || selectedLink.getType() != expected || screen.getSelectedFloor() != null
+                        || screen.getSelectedBuilding() != null
                         || (expected == LinkType.STAIR && selectedLink.getTo().getBuilding() != building)
                         || (selectedLink.getFrom().getBuilding() != building
                         && selectedLink.getTo().getBuilding() != building)) {
@@ -79,9 +94,14 @@ public final class QueryValidator {
             validateDay(comparisonDay);
             validateTime(comparisonMinutes);
         }
+        CampusLayout.Place place = layout.findByBuilding(building.getName());
+        // 본관은 사용자 결정에 따른 이름을, 다른 강의동은 지도 표시명을 사용한다.
+        // 생활관 번호 표시명은 기존 배치 규칙을 유지한다.
+        String placeDisplayName = "본관".equals(building.getName()) ? building.getName()
+                : place != null && place.isLecture()
+                ? place.getDisplayName() : layout.displayName(building.getName());
         return new ValidatedQuery(condition.getType(), day, minutes, comparisonDay, comparisonMinutes, building,
-                condition.getTargets(), condition.getMetric(), selectedFloor, selectedLink,
-                layout.displayName(building.getName()));
+                condition.getTargets(), condition.getMetric(), selectedFloor, selectedLink, placeDisplayName);
     }
 
     private String screenDay(QueryScreenContext screen) {
@@ -114,7 +134,10 @@ public final class QueryValidator {
         Building building = campus.getBuilding(placeText);
         if (building != null) return building;
         for (CampusLayout.Place place : layout.getPlaces()) {
-            if (!placeText.equals(place.getDisplayName()) && !placeText.equals(place.getName())) continue;
+            boolean westFieldAlias = WEST_FIELD_QUERY_NAME.equals(placeText)
+                    && WEST_FIELD_MAP_NAME.equals(place.getName());
+            if (!placeText.equals(place.getDisplayName()) && !placeText.equals(place.getName())
+                    && !westFieldAlias) continue;
             building = campus.getBuilding(place.getBuildingName());
             if (building == null) building = campus.getBuilding(place.getName());
             if (building != null) return building;
