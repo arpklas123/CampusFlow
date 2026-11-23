@@ -11,6 +11,8 @@ import java.util.List;
 
 /** LLM이 반환한 조건 JSON을 기존 조회와 정형 답변에 연결한다. */
 public final class QueryFlow {
+    private static final String CLARIFICATION_PREFIX = "확인 필요:";
+    private static final int MAX_CLARIFICATION_LENGTH = 500;
     private final QueryJsonParser parser = new QueryJsonParser();
     private final QueryAnswerFormatter formatter = new QueryAnswerFormatter();
     private final QueryValidator validator;
@@ -26,6 +28,8 @@ public final class QueryFlow {
 
     /** JSON을 검증한 뒤 질의 종류에 맞는 기존 엔진 조회 결과만 답변으로 만든다. */
     public String answer(String conditionJson, QueryScreenContext screen) {
+        String clarification = clarificationMessage(conditionJson);
+        if (clarification != null) return clarification;
         ValidatedQuery query = validator.validate(parser.parse(conditionJson), screen);
         if (query.getType() == QueryCondition.Type.COMPARE) {
             return formatter.formatComparison(service.compare(query));
@@ -44,6 +48,8 @@ public final class QueryFlow {
 
     /** 답변용 한 줄 요약과 접이식 상세 근거를 함께 만든다. */
     public ChatAnswer answerForChat(String conditionJson, QueryScreenContext screen) {
+        String clarification = clarificationMessage(conditionJson);
+        if (clarification != null) return new ChatAnswer(clarification, "");
         try {
             QueryCondition condition = applyScreenSelection(parser.parse(conditionJson), screen);
             ValidatedQuery query = validator.validate(condition, screen);
@@ -68,6 +74,18 @@ public final class QueryFlow {
             }
             return new ChatAnswer("조회 조건을 확인해 주세요: " + message, "");
         }
+    }
+
+    /** 모델이 JSON 대신 반환한 확인 요청은 조회 오류로 취급하지 않고 사용자에게 전달한다. */
+    private String clarificationMessage(String response) {
+        if (response == null) return null;
+        String trimmed = response.trim();
+        if (!trimmed.startsWith(CLARIFICATION_PREFIX)) return null;
+        String question = trimmed.substring(CLARIFICATION_PREFIX.length()).trim();
+        if (question.isEmpty() || question.length() > MAX_CLARIFICATION_LENGTH) {
+            return "조회 조건을 조금 더 구체적으로 알려주세요.";
+        }
+        return "확인해 주세요: " + question;
     }
 
     /** 현재 선택 요약의 대상은 LLM 추측 대신 실제 화면에서 고른 객체로 정한다. */

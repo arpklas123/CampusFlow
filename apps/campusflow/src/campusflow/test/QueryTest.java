@@ -523,7 +523,7 @@ public class QueryTest implements TestSuite {
             queryPrompt.build("학번 " + studentIdentifier + "의 시간표를 알려줘");
             check.fail("CSV에 등록된 학생 ID 질문을 전송 허용함");
         } catch (IllegalArgumentException expected) {
-            check.truth("CSV 학생 ID 사전 차단", expected.getMessage().contains("학생별 조회"));
+            check.truth("CSV 학생 ID 사전 차단", expected.getMessage().contains("개인 대상 조회"));
         }
         String[] unregisteredNumberQuestions = new String[] {
                 "123456의 시간표 알려줘",
@@ -535,7 +535,7 @@ public class QueryTest implements TestSuite {
                 check.fail("6자리 미등록 개인 번호 질문을 전송 허용함: " + numberQuestion);
             } catch (IllegalArgumentException expected) {
                 check.truth("6자리 미등록 개인 번호 사전 차단: " + numberQuestion,
-                        expected.getMessage().contains("개인별 위치"));
+                        expected.getMessage().contains("개인 대상 조회"));
             }
         }
         String maskedNumberPrompt = unregisteredNamePrompt.build("공학관 혼잡도 기준 숫자 123456");
@@ -547,7 +547,9 @@ public class QueryTest implements TestSuite {
                 "홍길동의 2026년 11월 11일 시간표 알려줘",
                 "홍길동의 11월 11일 시간표 알려줘",
                 "홍길동의 2학기 시간표 알려줘",
-                "홍길동의 월요일 시간표 알려줘"
+                "홍길동의 월요일 시간표 알려줘",
+                "홍길동의 성적 알려줘",
+                "홍길동 학점 알려줘"
         };
         for (String personalQuestion : unregisteredPersonalQuestions) {
             try {
@@ -557,7 +559,7 @@ public class QueryTest implements TestSuite {
             } catch (IllegalArgumentException expected) {
                 check.truth("기간 표현이 있는 미등록 개인 조회 사전 차단: "
                                 + personalQuestion,
-                        expected.getMessage().contains("개인별 위치"));
+                        expected.getMessage().contains("개인 대상 조회"));
             }
         }
         check.truth("세 질의 유형과 배열 규약", prompt.contains("snapshot_rank")
@@ -604,6 +606,14 @@ public class QueryTest implements TestSuite {
         QueryService service = new QueryService(data.getCampus(), loadedEngine,
                 new CongestionAnalyzer(), QueryDataContext.localCsv(), data.getLayout());
         QueryFlow flow = new QueryFlow(validator, service);
+        String clarificationResponse = "확인 필요: 화면에서 선택한 시점을 말씀하시나요, 실제 현재 시점을 말씀하시나요?";
+        check.same("모델 확인 요청은 JSON 오류가 아닌 질문으로 전달",
+                "확인해 주세요: 화면에서 선택한 시점을 말씀하시나요, 실제 현재 시점을 말씀하시나요?",
+                flow.answerOrClarify(clarificationResponse, null));
+        QueryFlow.ChatAnswer chatClarification = flow.answerForChat(clarificationResponse, null);
+        check.same("채팅 확인 요청 요약", "확인해 주세요: 화면에서 선택한 시점을 말씀하시나요, 실제 현재 시점을 말씀하시나요?",
+                chatClarification.getSummary());
+        check.same("확인 요청에는 조회 근거가 없음", "", chatClarification.getEvidence());
         String jsonAnswer = flow.answer("{\"query_type\":\"snapshot_rank\",\"day\":\"월\","
                 + "\"time\":\"14:30\",\"building_id\":\"공학관\","
                 + "\"targets\":[\"floor\"],\"metric\":\"occupancy_ratio\"}", null);

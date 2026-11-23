@@ -17,13 +17,14 @@ import java.util.regex.Pattern;
 public final class QueryPrompt {
     private static final Pattern EXPLICIT_PERSONAL_LOOKUP = Pattern.compile(
             "(?:학번|학생별|개인별|특정\\s*학생|학생\\s*이름|"
-                    + "누구(?:의)?\\s*(?:시간표|수강|출석|위치|어디|동선|이동|수업|학번|이름)|"
-                    + "누가\\s*(?:어디|언제|어떤|이동|수업|출석|수강|위치)|"
-                    + "개인\\s*(?:정보|위치|시간표|동선|이동|수강|출석)|"
+                    + "누구(?:의)?\\s*(?:시간표|수강|성적|학점|점수|출석|위치|어디|동선|이동|수업|학번|이름)|"
+                    + "누가\\s*(?:어디|언제|어떤|이동|수업|성적|학점|출석|수강|위치)|"
+                    + "개인\\s*(?:정보|위치|시간표|동선|이동|수강|성적|학점|출석)|"
                     + "(?:내|제|본인|나)(?:가|는|의)?\\s*(?:현재\\s*)?(?:위치|어디(?:에|서|로)?|"
-                    + "시간표|수강|출석|동선|이동\\s*(?:경로|기록))|"
+                    + "시간표|수강|성적(?:표)?|학점|시험\\s*점수|점수|출석|동선|이동\\s*(?:경로|기록))|"
                     + "학생\\s*(?:의\\s*)?(?:시간표|수강(?:\\s*(?:과목|내역))?|출석(?:\\s*(?:기록|내역))?|"
-                    + "위치|동선|이동\\s*(?:경로|기록)|수업\\s*(?:시간|일정)))");
+                    + "성적(?:표)?|학점|시험\\s*점수|점수|위치|동선|이동\\s*(?:경로|기록)|"
+                    + "수업\\s*(?:시간|일정)))");
     private static final Pattern NAMED_PERSONAL_LOOKUP = Pattern.compile(
             "(?<![가-힣])([가-힣]{2,4})(?:의|은|는|이|가)?\\s*[,，:：]?\\s*(?:현재\\s*)?"
                     + "(?:(?:(?:이번|다음|지난)\\s*(?:주|달|학기)|오늘|내일|어제|"
@@ -32,12 +33,13 @@ public final class QueryPrompt {
                     + "(?:20\\d{2}\\s*학년도\\s*)?[1-2]학기|[월화수목금토일](?:요일)?|"
                     + "\\d{1,2}시(?:\\s*\\d{1,2}분)?|\\d{1,2}:\\d{2})\\s*)*"
                     + "(?:위치|어디(?:에|서|로)?(?:\\s*(?:있|야|인가|인지|나요))?|시간표|"
-                    + "수강(?:\\s*(?:과목|내역))?|출석(?:\\s*(?:기록|내역))?|동선|"
+                    + "수강(?:\\s*(?:과목|내역))?|성적(?:표)?|학점|시험\\s*점수|점수|"
+                    + "출석(?:\\s*(?:기록|내역))?|동선|"
                     + "이동\\s*(?:경로|기록)|수업\\s*(?:시간|일정))");
     private static final Pattern GENERAL_PLACE_SUBJECT = Pattern.compile(
             "(?:건물|장소|캠퍼스|학교|지도|시설|보행로|계단|층|운동장)");
     private static final Pattern NUMBERED_PERSONAL_LOOKUP = Pattern.compile(
-            "\\p{N}{6,}(?:의|은|는|이|가)?(?:시간표|수강(?:과목|내역)?|출석(?:기록|내역)?|"
+            "\\p{N}{6,}(?:의|은|는|이|가)?(?:시간표|수강(?:과목|내역)?|성적(?:표)?|학점|시험점수|점수|출석(?:기록|내역)?|"
                     + "현재위치|위치|어디(?:에|서|로)?|동선|이동(?:경로|기록)|수업(?:시간|일정))");
     private final Campus campus;
     private final CampusLayout layout;
@@ -61,10 +63,10 @@ public final class QueryPrompt {
             throw new IllegalArgumentException("해석할 질문이 필요합니다.");
         }
         if (containsStudentIdentifier(question)) {
-            throw new IllegalArgumentException("학생별 조회 요청은 지원하지 않습니다.");
+            throw new IllegalArgumentException("개인 대상 조회 요청은 지원하지 않습니다.");
         }
         if (containsIndividualLookupIntent(question)) {
-            throw new IllegalArgumentException("개인별 위치·시간표·이동 정보 조회는 지원하지 않습니다.");
+            throw new IllegalArgumentException("개인 대상 조회 요청은 지원하지 않습니다.");
         }
         String prompt = "CampusFlow 질문을 조회 조건 JSON 객체 하나로 변환하세요. "
                 + "JSON 이외의 설명이나 코드 블록은 출력하지 마세요. "
