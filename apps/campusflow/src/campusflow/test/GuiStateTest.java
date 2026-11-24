@@ -104,6 +104,7 @@ public class GuiStateTest implements TestSuite {
                     check.same("initial snapshot minute", 635, initial.getTimeMinutes());
                     StatsPanel stats = (StatsPanel) field(frame[0], "statsPanel").get(frame[0]);
                     check.same("four summary cards above map", 4, stats.getSummaryPanel().getComponentCount());
+                    checkChatStage(check, frame[0]);
                     checkDetailNavigation(check, frame[0], campus);
                     call(frame[0], "setDay", String.class, "화");
                     call(frame[0], "setDay", String.class, "월");
@@ -160,6 +161,32 @@ public class GuiStateTest implements TestSuite {
                 }
             } });
         }
+    }
+
+    private void checkChatStage(Assertions check, CampusFlowFrame frame) throws Exception {
+        Map<?, ?> views = (Map<?, ?>) field(frame, "viewButtons").get(frame);
+        Component clock = (Component) field(frame, "timeLabel").get(frame);
+        Component stats = (Component) field(frame, "statsPanel").get(frame);
+        Container clockParent = clock.getParent();
+        Container statsParent = stats.getParent();
+
+        ((JButton) views.get("chat")).doClick(0);
+        check.truth("chat becomes the visible stage card",
+                ((Component) field(frame, "chatHistory").get(frame)).isVisible());
+        check.same("chat header shows the simulation cursor", "시뮬레이션 기준  화요일 10:35",
+                ((JLabel) field(frame, "chatContext").get(frame)).getText());
+        check.truth("time controls and stats remain in place",
+                clock.getParent() == clockParent && stats.getParent() == statsParent);
+        JButton chat = (JButton) views.get("chat");
+        call(chat, "setCount", int.class, 2);
+        check.same("chat tab keeps the number outside its label", "챗봇 기록", chat.getText());
+        check.truth("chat badge count is accessible", chat.getAccessibleContext().getAccessibleName().contains("2개"));
+        call(chat, "setCount", int.class, 0);
+        check.truth("opening chat does not initialize the HTTP client",
+                field(frame, "sunmoonChat").get(frame) == null);
+        ((JButton) views.get("map")).doClick(0);
+        check.truth("returning to map hides chat",
+                !((Component) field(frame, "chatHistory").get(frame)).isVisible());
     }
 
     private void checkStartupTimes(final Assertions check, final SimulationEngine engine) throws Exception {

@@ -60,8 +60,9 @@ public final class QueryFlow {
                         result.getSecond().getQuery());
             }
             QueryResult result = service.query(query);
-            return new ChatAnswer(formatSnapshotSummary(result), formatter.format(result),
-                    result.getQuery(), null);
+            QueryEvidenceRow lead = leadEvidence(result);
+            return new ChatAnswer(formatSnapshotSummary(result, lead), formatter.format(result),
+                    result.getQuery(), null, lead);
         } catch (IllegalArgumentException invalidCondition) {
             String message = invalidCondition.getMessage();
             if (message != null && message.contains("현재 선택 대상이 필요합니다.")) {
@@ -111,18 +112,27 @@ public final class QueryFlow {
                 condition.usesComparisonScreenTime(), condition.getPlaceText(), targets, metric);
     }
 
-    /** 단일 조회는 가장 먼저 계산된 대상의 결과만 짧은 답변으로 보여준다. */
-    private String formatSnapshotSummary(QueryResult result) {
+    private QueryEvidenceRow leadEvidence(QueryResult result) {
         ValidatedQuery query = result.getQuery();
         if (query.getType() == QueryCondition.Type.CURRENT_SUMMARY
                 && query.getSelectedFloor() == null && query.getSelectedLink() == null
                 && !result.getFloorRows().isEmpty()) {
-            return summarizeSelectedBuilding(result);
+            return bestBuildingRow(result);
         }
-        QueryEvidenceRow row = null;
-        if (!result.getFloorRows().isEmpty()) row = result.getFloorRows().get(0);
-        else if (!result.getStairRows().isEmpty()) row = result.getStairRows().get(0);
-        else if (!result.getWalkRows().isEmpty()) row = result.getWalkRows().get(0);
+        if (!result.getFloorRows().isEmpty()) return result.getFloorRows().get(0);
+        if (!result.getStairRows().isEmpty()) return result.getStairRows().get(0);
+        if (!result.getWalkRows().isEmpty()) return result.getWalkRows().get(0);
+        return null;
+    }
+
+    /** 단일 조회는 대표 근거의 결과를 짧은 답변으로 보여준다. */
+    private String formatSnapshotSummary(QueryResult result, QueryEvidenceRow row) {
+        ValidatedQuery query = result.getQuery();
+        if (query.getType() == QueryCondition.Type.CURRENT_SUMMARY
+                && query.getSelectedFloor() == null && query.getSelectedLink() == null
+                && !result.getFloorRows().isEmpty()) {
+            return summarizeSelectedBuilding(query, row);
+        }
         String time = query.getDay() + "요일 " + Schedule.formatTime(query.getTimeMinutes());
         if (row == null) return query.getPlaceDisplayName() + "의 " + time + " 조회 결과가 없습니다.";
         if (row.isWalk()) {
@@ -158,8 +168,8 @@ public final class QueryFlow {
         return summary;
     }
 
-    /** 건물 선택은 층별 전체 결과 중 질문의 인원·점유율 기준 최고 층으로 요약한다. */
-    private String summarizeSelectedBuilding(QueryResult result) {
+    /** 건물 선택에서 질문의 인원·점유율 기준 최고 층을 고른다. */
+    private QueryEvidenceRow bestBuildingRow(QueryResult result) {
         ValidatedQuery query = result.getQuery();
         QueryEvidenceRow best = null;
         for (QueryEvidenceRow row : result.getFloorRows()) {
@@ -174,6 +184,10 @@ public final class QueryFlow {
                 best = row;
             }
         }
+        return best;
+    }
+
+    private String summarizeSelectedBuilding(ValidatedQuery query, QueryEvidenceRow best) {
         String time = query.getDay() + "요일 " + Schedule.formatTime(query.getTimeMinutes());
         if (best == null || (query.getMetric() == QueryCondition.Metric.OCCUPANCY_RATIO
                 && !best.isRatioAvailable())) {
@@ -196,21 +210,29 @@ public final class QueryFlow {
         private final String evidence;
         private final ValidatedQuery firstQuery;
         private final ValidatedQuery secondQuery;
+        private final QueryEvidenceRow leadEvidence;
 
         ChatAnswer(String summary, String evidence) {
             this(summary, evidence, null, null);
         }
 
         ChatAnswer(String summary, String evidence, ValidatedQuery firstQuery, ValidatedQuery secondQuery) {
+            this(summary, evidence, firstQuery, secondQuery, null);
+        }
+
+        ChatAnswer(String summary, String evidence, ValidatedQuery firstQuery, ValidatedQuery secondQuery,
+                   QueryEvidenceRow leadEvidence) {
             this.summary = summary;
             this.evidence = evidence;
             this.firstQuery = firstQuery;
             this.secondQuery = secondQuery;
+            this.leadEvidence = leadEvidence;
         }
 
         public String getSummary() { return summary; }
         public String getEvidence() { return evidence; }
         public ValidatedQuery getFirstQuery() { return firstQuery; }
         public ValidatedQuery getSecondQuery() { return secondQuery; }
+        public QueryEvidenceRow getLeadEvidence() { return leadEvidence; }
     }
 }

@@ -60,6 +60,7 @@ public class CampusMapPanel extends JPanel {
     };
     private final List<WalkSegment> walkSegments = new ArrayList<WalkSegment>();
     private WalkSegment selectedWalk;
+    private Building selectedBuilding;
 
     private static class WalkSegment {
         private final CampusLayout.Walk walk;
@@ -114,6 +115,7 @@ public class CampusMapPanel extends JPanel {
                 if (hit != null && buildingListener != null) {
                     buildingListener.onBuildingSelected(hit);
                 } else {
+                    selectedBuilding = null;
                     selectedWalk = findWalkAt(event.getX(), event.getY());
                     repaint();
                 }
@@ -123,6 +125,36 @@ public class CampusMapPanel extends JPanel {
 
     public void setBuildingListener(BuildingListener listener) {
         this.buildingListener = listener;
+    }
+
+    Link getSelectedWalkLink() {
+        return selectedWalk == null ? null : selectedWalk.link;
+    }
+
+    Building getSelectedBuilding() { return selectedBuilding; }
+
+    boolean canHighlight(Building building) {
+        return building.isLecture() && layout.findByBuilding(building.getName()) != null;
+    }
+
+    void highlightBuilding(Building building) {
+        selectedBuilding = building;
+        selectedWalk = null;
+        repaint();
+    }
+
+    void setSelectedWalkLink(Link link) {
+        selectedBuilding = null;
+        selectedWalk = null;
+        if (link != null) {
+            for (WalkSegment segment : walkSegments) {
+                if (segment.link == link) {
+                    selectedWalk = segment;
+                    break;
+                }
+            }
+        }
+        repaint();
     }
 
     public void setSnapshot(SimulationSnapshot snapshot) {
@@ -459,6 +491,11 @@ public class CampusMapPanel extends JPanel {
             int r = radiusOf(building);
             int count = occupancy.getBuildingCount(building);
             CongestionLevel level = analyzer.analyzeBuilding(building, occupancy);
+            if (building == selectedBuilding) {
+                g.setColor(Theme.ACCENT);
+                g.setStroke(new BasicStroke(2.5f));
+                g.drawOval(x - r - 5, y - r - 5, r * 2 + 10, r * 2 + 10);
+            }
 
             Integer inside = flows.get(building.getName() + "|" + building.getName());
             if (inside != null && inside > 0) {
