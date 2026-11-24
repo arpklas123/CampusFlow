@@ -16,6 +16,7 @@ import campusflow.simulation.SimulationEngine;
 import campusflow.simulation.SimulationSnapshot;
 import campusflow.simulation.Occupancy;
 import campusflow.simulation.WalkMetrics;
+import campusflow.simulation.query.QueryFlow;
 import campusflow.model.WalkScenario;
 
 import javax.swing.SwingUtilities;
@@ -23,11 +24,13 @@ import javax.swing.JLabel;
 import javax.swing.Timer;
 import javax.swing.JPanel;
 import javax.swing.JButton;
+import javax.swing.JTextField;
 import java.awt.Component;
 import java.awt.Container;
 import java.awt.Dimension;
 import java.awt.Graphics2D;
 import java.awt.GraphicsEnvironment;
+import java.awt.Rectangle;
 import java.awt.event.ComponentEvent;
 import java.awt.event.MouseEvent;
 import java.awt.image.BufferedImage;
@@ -78,7 +81,10 @@ public class GuiStateTest implements TestSuite {
         CampusFlowFrame[] frame = new CampusFlowFrame[1];
         try {
             SwingUtilities.invokeAndWait(new Runnable() { public void run() {
-                frame[0] = new CampusFlowFrame(engine, new CampusLayout(),
+                CampusLayout layout = new CampusLayout();
+                Building first = campus.getBuildings().get(0);
+                layout.addPlace(new CampusLayout.Place(first.getName(), PlaceKind.LECTURE, first.getName(), 0, 0));
+                frame[0] = new CampusFlowFrame(engine, layout,
                         Clock.fixed(Instant.parse("2026-10-27T01:35:42Z"), ZoneOffset.UTC));
                 try {
                     check.truth("wall clock starts independently", ((Timer) field(frame[0], "clockTimer").get(frame[0])).isRunning());
@@ -97,7 +103,7 @@ public class GuiStateTest implements TestSuite {
                     check.same("initial snapshot minute", 635, initial.getTimeMinutes());
                     StatsPanel stats = (StatsPanel) field(frame[0], "statsPanel").get(frame[0]);
                     check.same("four summary cards above map", 4, stats.getSummaryPanel().getComponentCount());
-                    checkChatStage(check, frame[0]);
+                    checkFloatingChat(check, frame[0], campus.getBuildings().get(0));
                     checkDetailNavigation(check, frame[0], campus);
                     call(frame[0], "setDay", String.class, "화");
                     call(frame[0], "setDay", String.class, "월");
@@ -138,30 +144,131 @@ public class GuiStateTest implements TestSuite {
         }
     }
 
-    private void checkChatStage(Assertions check, CampusFlowFrame frame) throws Exception {
+    private void checkFloatingChat(Assertions check, CampusFlowFrame frame, Building building) throws Exception {
         Map<?, ?> views = (Map<?, ?>) field(frame, "viewButtons").get(frame);
+        JPanel history = (JPanel) field(frame, "chatHistory").get(frame);
+        Container layer = (Container) field(frame, "floatingChat").get(frame);
+        JPanel popup = (JPanel) field(layer, "popup").get(layer);
+        JButton launch = (JButton) field(layer, "launcher").get(layer);
+        JButton close = (JButton) field(layer, "close").get(layer);
+        JButton reset = (JButton) field(layer, "reset").get(layer);
+        Component map = (Component) field(frame, "mapPanel").get(frame);
         Component clock = (Component) field(frame, "timeLabel").get(frame);
         Component stats = (Component) field(frame, "statsPanel").get(frame);
         Container clockParent = clock.getParent();
         Container statsParent = stats.getParent();
 
-        ((JButton) views.get("chat")).doClick(0);
-        check.truth("chat becomes the visible stage card",
-                ((Component) field(frame, "chatHistory").get(frame)).isVisible());
-        check.same("chat header shows the simulation cursor", "시뮬레이션 기준  화요일 10:35",
-                ((JLabel) field(frame, "chatContext").get(frame)).getText());
+        frame.setSize(1280, 800);
+        frame.addNotify();
+        frame.validate();
+        check.truth("launcher is visible and popup is initially closed", launch.isVisible() && !popup.isVisible());
+        check.truth("launcher is at the bottom right", launch.getX() > 800
+                && launch.getY() + launch.getHeight() == layer.getHeight());
+        launch.doClick(0);
+        check.truth("popup opens on top of the visible map", popup.isVisible() && map.isVisible() && !launch.isVisible());
+        check.truth("popup fits above the time controls", popup.getX() >= 0 && popup.getY() >= 0
+                && popup.getY() + popup.getHeight() == layer.getHeight()
+                && !SwingUtilities.isDescendingFrom(clock, layer));
+        check.same("chat header shows the simulation cursor", "화요일 10:35 · 시뮬레이션 기준",
+                ((JLabel) field(layer, "context").get(layer)).getText());
         check.truth("time controls and stats remain in place",
                 clock.getParent() == clockParent && stats.getParent() == statsParent);
-        JButton chat = (JButton) views.get("chat");
-        call(chat, "setCount", int.class, 2);
-        check.same("chat tab keeps the number outside its label", "챗봇 기록", chat.getText());
-        check.truth("chat badge count is accessible", chat.getAccessibleContext().getAccessibleName().contains("2개"));
-        call(chat, "setCount", int.class, 0);
+        check.same("only simulation views appear as tabs", 2, views.size());
+        JPanel suggestions = (JPanel) field(history, "suggestions").get(history);
+        ((JButton) suggestions.getComponent(2)).doClick(0);
+        check.same("comparison suggestion reaches floating input", "월요일 11:00과 13:00 공학관 층별 점유율 비교해줘",
+                ((JTextField) field(history, "input").get(history)).getText());
+        Method addQuestion = history.getClass().getDeclaredMethod("addQuestion", String.class, String.class);
+        addQuestion.setAccessible(true);
+        addQuestion.invoke(history, "교내 혼잡도", "화요일 10:35");
+        close.doClick(0);
+        check.truth("closing the popup restores the launcher and leaves the map", launch.isVisible()
+                && !popup.isVisible() && map.isVisible());
+        launch.doClick(0);
+        check.same("reopening preserves conversation", 1, field(history, "questionCount").getInt(history));
+        call(frame, "step", int.class, 1);
+        check.same("time controls update the open popup", "화요일 10:36 · 시뮬레이션 기준",
+                ((JLabel) field(layer, "context").get(layer)).getText());
+        reset.doClick(0);
+        check.same("explicit reset clears conversation", 0, field(history, "questionCount").getInt(history));
+        call(frame, "step", int.class, -1);
         check.truth("opening chat does not initialize the HTTP client",
                 field(frame, "sunmoonChat").get(frame) == null);
+        addQuestion.invoke(history, "Hall0 1층 혼잡도", "화요일 10:35");
+        QueryFlow flow = (QueryFlow) field(frame, "queryFlow").get(frame);
+        QueryFlow.ChatAnswer answer = flow.answerForChat(
+                "{\"query_type\":\"floor_snapshot\",\"building_id\":\"B0\",\"floor\":\"F0\","
+                        + "\"day\":\"화\",\"time\":\"10:35\",\"metric\":\"occupancy_ratio\",\"targets\":[\"floor\"]}", null);
+        call(history, "showAnswer", QueryFlow.ChatAnswer.class, answer);
+        JButton mapButton = findButton(history, "지도에서 Hall0 위치 보기");
+        JButton floorButton = findButton(history, "Hall0 층별 상세 보기");
+        check.truth("answer shows both destinations without an evidence toggle",
+                mapButton != null && floorButton != null && findButton(history, "근거 펼치기") == null);
+        JLabel notice = (JLabel) field(frame, "startupNoticeLabel").get(frame);
+        notice.setText("조회 가능 시각 안내");
+        notice.setVisible(true);
+        frame.validate();
+        Rectangle popupBounds = popup.getBounds();
+        Rectangle mapBounds = map.getBounds();
+        BufferedImage before = paintMap(map);
+        int centerX = (int) Math.round(field(map, "offsetX").getDouble(map));
+        int centerY = (int) Math.round(field(map, "offsetY").getDouble(map));
+        Method radiusOf = map.getClass().getDeclaredMethod("radiusOf", Building.class);
+        radiusOf.setAccessible(true);
+        int radius = (Integer) radiusOf.invoke(map, building);
+        floorButton.doClick(0);
+        frame.validate();
+        mapButton.doClick(0);
+        frame.validate();
+        check.truth("map navigation keeps chatbot open at the same size and highlights the building",
+                popup.isVisible() && !launch.isVisible() && popupBounds.equals(popup.getBounds())
+                        && map.isVisible() && field(map, "selectedBuilding").get(map) == building);
+        check.truth("map navigation keeps the map viewport unchanged", mapBounds.equals(map.getBounds()));
+        Rectangle changes = changedPixels(before, paintMap(map));
+        Rectangle nodeBounds = new Rectangle(centerX - radius - 2, centerY - radius - 2, 2 * radius + 5, 2 * radius + 5);
+        check.truth("building selection only changes pixels inside the original node outline",
+                !changes.isEmpty() && nodeBounds.contains(changes));
+        floorButton.doClick(0);
+        frame.validate();
+        FloorStackPanel floors = (FloorStackPanel) field(frame, "floorPanel").get(frame);
+        check.truth("floor navigation keeps chatbot open at the same size and selects the destination building",
+                popup.isVisible() && !launch.isVisible() && popupBounds.equals(popup.getBounds())
+                        && floors.getFocused() == building);
+        check.same("answer navigation switches to the floor view", "floor", (String) field(frame, "mode").get(frame));
         ((JButton) views.get("map")).doClick(0);
-        check.truth("returning to map hides chat",
-                !((Component) field(frame, "chatHistory").get(frame)).isVisible());
+        close.doClick(0);
+    }
+
+    private JButton findButton(Container parent, String text) {
+        for (Component child : parent.getComponents()) {
+            if (child instanceof JButton button && text.equals(button.getText())) return button;
+            if (child instanceof Container container) {
+                JButton match = findButton(container, text);
+                if (match != null) return match;
+            }
+        }
+        return null;
+    }
+
+    private BufferedImage paintMap(Component map) {
+        BufferedImage image = new BufferedImage(map.getWidth(), map.getHeight(), BufferedImage.TYPE_INT_RGB);
+        Graphics2D graphics = image.createGraphics();
+        try { map.paint(graphics); } finally { graphics.dispose(); }
+        return image;
+    }
+
+    private Rectangle changedPixels(BufferedImage before, BufferedImage after) {
+        if (before.getWidth() != after.getWidth() || before.getHeight() != after.getHeight()) {
+            return new Rectangle(0, 0, Math.max(before.getWidth(), after.getWidth()),
+                    Math.max(before.getHeight(), after.getHeight()));
+        }
+        Rectangle bounds = new Rectangle(0, 0, -1, -1);
+        for (int y = 0; y < before.getHeight(); y++) {
+            for (int x = 0; x < before.getWidth(); x++) {
+                if (before.getRGB(x, y) != after.getRGB(x, y)) bounds.add(new Rectangle(x, y, 1, 1));
+            }
+        }
+        return bounds;
     }
 
     private void checkStartupTimes(final Assertions check, final SimulationEngine engine) throws Exception {

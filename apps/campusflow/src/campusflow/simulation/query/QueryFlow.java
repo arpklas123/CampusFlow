@@ -100,7 +100,7 @@ public final class QueryFlow {
                 QueryComparisonResult result = service.compare(query);
                 return new ChatAnswer(formatter.summarizeComparison(result),
                         formatter.formatComparison(result), result.getFirst().getQuery(),
-                        result.getSecond().getQuery());
+                        result.getSecond().getQuery(), null, formatter.comparisonValues(result));
             }
             QueryResult result = service.query(query);
             boolean emptyRank = isEmptyRank(result);
@@ -276,6 +276,7 @@ public final class QueryFlow {
         private final ValidatedQuery firstQuery;
         private final ValidatedQuery secondQuery;
         private final QueryEvidenceRow leadEvidence;
+        private final String comparisonValues;
 
         ChatAnswer(String summary, String evidence) {
             this(summary, evidence, null, null);
@@ -287,11 +288,17 @@ public final class QueryFlow {
 
         ChatAnswer(String summary, String evidence, ValidatedQuery firstQuery, ValidatedQuery secondQuery,
                    QueryEvidenceRow leadEvidence) {
+            this(summary, evidence, firstQuery, secondQuery, leadEvidence, "");
+        }
+
+        private ChatAnswer(String summary, String evidence, ValidatedQuery firstQuery, ValidatedQuery secondQuery,
+                           QueryEvidenceRow leadEvidence, String comparisonValues) {
             this.summary = summary;
             this.evidence = evidence;
             this.firstQuery = firstQuery;
             this.secondQuery = secondQuery;
             this.leadEvidence = leadEvidence;
+            this.comparisonValues = comparisonValues;
         }
 
         public String getSummary() { return summary; }
@@ -299,5 +306,6 @@ public final class QueryFlow {
         public ValidatedQuery getFirstQuery() { return firstQuery; }
         public ValidatedQuery getSecondQuery() { return secondQuery; }
         public QueryEvidenceRow getLeadEvidence() { return leadEvidence; }
+        public String getComparisonValues() { return comparisonValues; }
     }
 }

@@ -1028,6 +1028,11 @@ public class QueryTest implements TestSuite {
                         && reversed.getFirstQuery() != null && reversed.getFirstQuery().getTimeMinutes() == 871
                         && reversed.getSecondQuery().getTimeMinutes() == 870
                         && ordered.getEvidence().contains("+0.4%p") && reversed.getEvidence().contains("-0.4%p"));
+        check.truth("채팅 비교 수치는 전후 값과 증감을 포함하며 출처와 조회 ID는 숨김",
+                ordered.getComparisonValues().contains("83.0% → 83.4% (+0.4%p)")
+                        && !ordered.getComparisonValues().contains("[ID:")
+                        && !ordered.getComparisonValues().contains("데이터 구분")
+                        && reversed.getComparisonValues().contains("83.4% → 83.0% (-0.4%p)"));
         check.truth("비교 순서를 역전한 모델 응답은 조회하지 않음",
                 flow.answerForChat(reverseJson, screen, compare).getEvidence().isEmpty());
 
