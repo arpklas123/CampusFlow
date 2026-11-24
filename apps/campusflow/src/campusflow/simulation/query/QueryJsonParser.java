@@ -15,10 +15,14 @@ public final class QueryJsonParser {
     private static final int MAX_LENGTH = 4000;
     private static final Set<String> FIELDS = new HashSet<String>(Arrays.asList(
             "query_type", "day", "time", "comparison_day", "comparison_time",
-            "use_screen_time", "comparison_use_screen_time", "building_id", "targets", "metric"));
+            "use_screen_time", "comparison_use_screen_time", "building_id", "targets", "metric", "floor"));
 
     /** 길이와 허용 필드를 먼저 제한한 뒤 JSON 값을 조회 조건으로 변환한다. */
     public QueryCondition parse(String json) {
+        return parse(json, false);
+    }
+
+    QueryCondition parse(String json, boolean questionUsesScreenTime) {
         if (json == null || json.length() > MAX_LENGTH) {
             throw new IllegalArgumentException("조회 조건 JSON 길이가 올바르지 않습니다.");
         }
@@ -29,9 +33,13 @@ public final class QueryJsonParser {
         String typeText = string(values, "query_type", true);
         QueryCondition.Type type = type(typeText);
         boolean screen = bool(values, "use_screen_time");
-        // 단일 시점 순위 질문에서 요일·시각을 모두 생략하면 현재 화면 시점을 사용한다.
-        if (type == QueryCondition.Type.SNAPSHOT_RANK && !values.containsKey("day")
-                && !values.containsKey("time")) {
+        if (questionUsesScreenTime && type != QueryCondition.Type.COMPARE) {
+            // 질문 자체에서 시점 생략을 확인한 경우만 모델이 추가한 요일·시각을 버린다.
+            values.remove("day");
+            values.remove("time");
+            screen = true;
+        } else if (type != QueryCondition.Type.CURRENT_SUMMARY && type != QueryCondition.Type.COMPARE
+                && !values.containsKey("day") && !values.containsKey("time")) {
             screen = true;
         }
         if (type == QueryCondition.Type.CURRENT_SUMMARY && !screen) {
@@ -57,6 +65,10 @@ public final class QueryJsonParser {
             comparisonTime = comparisonScreen ? -1 : time(values, "comparison_time", true);
         }
         String building = string(values, "building_id", type != QueryCondition.Type.CURRENT_SUMMARY);
+        String floor = string(values, "floor", type == QueryCondition.Type.FLOOR_SNAPSHOT);
+        if (floor != null && type != QueryCondition.Type.FLOOR_SNAPSHOT) {
+            throw new IllegalArgumentException("층 지정은 단일 층 조회에서만 사용할 수 있습니다.");
+        }
         String metric = string(values, "metric", true);
         QueryCondition.Metric parsedMetric;
         if ("occupancy_ratio".equals(metric)) parsedMetric = QueryCondition.Metric.OCCUPANCY_RATIO;
@@ -65,12 +77,14 @@ public final class QueryJsonParser {
             throw new IllegalArgumentException("지원하지 않는 조회 지표입니다: " + metric);
         }
         return new QueryCondition(type, day, time, screen, comparisonDay, comparisonTime,
-                comparisonScreen, building, targets(values), parsedMetric);
+                comparisonScreen, building, targets(values), parsedMetric, floor);
     }
 
-    /** 외부 문자열을 프로그램이 허용한 세 질의 유형에만 대응시킨다. */
+    /** 외부 문자열을 프로그램이 허용한 질의 유형에만 대응시킨다. */
     private QueryCondition.Type type(String text) {
         if ("snapshot_rank".equals(text)) return QueryCondition.Type.SNAPSHOT_RANK;
+        if ("building_count".equals(text)) return QueryCondition.Type.BUILDING_COUNT;
+        if ("floor_snapshot".equals(text)) return QueryCondition.Type.FLOOR_SNAPSHOT;
         if ("compare".equals(text)) return QueryCondition.Type.COMPARE;
         if ("current_summary".equals(text)) return QueryCondition.Type.CURRENT_SUMMARY;
         throw new IllegalArgumentException("지원하지 않는 조회 종류입니다: " + text);

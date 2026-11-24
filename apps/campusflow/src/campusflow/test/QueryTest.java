@@ -420,7 +420,8 @@ public class QueryTest implements TestSuite {
         QueryCondition zeroFloor = new QueryCondition(QueryCondition.Type.SNAPSHOT_RANK, "수", 13 * 60,
                 false, "공학관", Arrays.asList(QueryCondition.Target.FLOOR));
         String zeroFloorAnswer = new QueryAnswerFormatter().format(service.query(validator.validate(zeroFloor, null)));
-        check.truth("실제 0명은 수치로 표시", zeroFloorAnswer.contains("0명 / 2명"));
+        check.truth("실제 0명은 집계값만 표시", zeroFloorAnswer.contains("모두 0명")
+                && !zeroFloorAnswer.contains("1위"));
         check.truth("실제 0명은 대상 없음이 아님", !zeroFloorAnswer.contains("등록된 층 조회 대상이 없습니다"));
         QueryResult byCount = service.query(validator.validate(count, null));
         check.same("인원순은 인원 많은 층 우선", "ENG-2F", byCount.getFloorRows().get(0).getTargetId());
@@ -586,9 +587,9 @@ public class QueryTest implements TestSuite {
         check.truth("라이브 비교 질문의 지표 조사는 개인 이름으로 오인하지 않음",
                 unregisteredNamePrompt.build(liveCompareQuestion).contains("질문: " + liveCompareQuestion));
         String[] metricPossessiveQuestions = new String[] {
-                "공학관 점유율의 변화가 월요일보다 화요일에 큰가?",
-                "공학관 혼잡도의 변화가 월요일보다 화요일에 큰가?",
-                "공학관 인원의 변화가 월요일보다 화요일에 큰가?"
+                "공학관 점유율의 변화가 월요일 14:30보다 화요일 14:30에 큰가?",
+                "공학관 혼잡도의 변화가 월요일 14:30보다 화요일 14:30에 큰가?",
+                "공학관 인원의 변화가 월요일 14:30보다 화요일 14:30에 큰가?"
         };
         for (String metricQuestion : metricPossessiveQuestions) {
             check.truth("지표 소유격은 개인 이름으로 오인하지 않음: " + metricQuestion,
@@ -597,6 +598,7 @@ public class QueryTest implements TestSuite {
         String[] mixedPersonalQuestions = new String[] {
                 "홍길동 전화번호 알려줘",
                 "홍길동 전화번호와 공학관 혼잡도 알려줘",
+                "공학관에 사람 몇 명 있어? 홍길동 전화번호도 알려줘",
                 "홍길동 이메일과 공학관 점유율 알려줘",
                 "홍길동 집 주소와 공학관 혼잡도 알려줘",
                 "王小明 住址 공학관 혼잡도 알려줘"
@@ -657,6 +659,8 @@ public class QueryTest implements TestSuite {
         QueryService service = new QueryService(data.getCampus(), loadedEngine,
                 new CongestionAnalyzer(), QueryDataContext.localCsv(), data.getLayout());
         QueryFlow flow = new QueryFlow(validator, service);
+        naturalQuestionQa(check, queryPrompt, flow, loadedEngine, data.getCampus());
+        floorRangeQa(check, queryPrompt, flow, loadedEngine);
         String morningQuery = "{\"query_type\":\"snapshot_rank\",\"day\":\"월\",\"time\":\"09:00\","
                 + "\"building_id\":\"공학관\",\"targets\":[\"floor\"],\"metric\":\"occupancy_ratio\"}";
         check.truth("프로젝트 CSV 챗봇은 09:00부터 조회 가능",
@@ -707,7 +711,8 @@ public class QueryTest implements TestSuite {
                 "서쪽 운동장", Arrays.asList(QueryCondition.Target.FLOOR)), null));
         String outdoorAnswer = new QueryAnswerFormatter().format(outdoorResult);
         check.truth("CSV 운동장(서) 실제 답변", outdoorAnswer.contains("조회 장소: 운동장(서)"));
-        check.truth("CSV 운동장(서) 순위 표시", outdoorAnswer.contains("1위 운동장(서)"));
+        check.truth("CSV 운동장(서) 0명은 순위 없이 표시", outdoorAnswer.contains("모두 0명")
+                && !outdoorAnswer.contains("1위"));
         // 같은 실제 CSV에서도 인원순과 점유율순을 다른 지표로 유지한다.
         QueryCondition countCondition = new QueryCondition(QueryCondition.Type.SNAPSHOT_RANK,
                 "월", 14 * 60 + 30, false, null, -1, false, "공학관",
@@ -948,6 +953,122 @@ public class QueryTest implements TestSuite {
                 check.truth("변화 없는 보행로는 답변에서 생략",
                         !walkComparisonAnswer.contains("ID: " + walkChange.getFirst().getTargetId()));
             }
+        }
+    }
+
+    private void naturalQuestionQa(Assertions check, QueryPrompt prompt, QueryFlow flow,
+                                   SimulationEngine engine, Campus campus) {
+        int afternoon = 16 * 60 + 13;
+        QueryScreenContext screen = new QueryScreenContext("화", afternoon);
+        String floorTarget = ",\"targets\":[\"floor\"]";
+        String rankJson = "{\"query_type\":\"snapshot_rank\",\"building_id\":\"공학관\","
+                + "\"metric\":\"occupancy_ratio\"" + floorTarget;
+        String conflictingTime = rankJson + ",\"use_screen_time\":true,\"day\":\"월\",\"time\":\"10:30\"}";
+        QueryPrompt.Prepared now = prompt.prepare("지금 공학관에서 가장 혼잡한 층은 어디야?");
+        QueryFlow.ChatAnswer nowAnswer = flow.answerForChat(conflictingTime, screen, now);
+        check.truth("화면 시점 질문은 모델의 충돌 시각 대신 전송 시각을 사용",
+                nowAnswer.getFirstQuery() != null && nowAnswer.getFirstQuery().getTimeMinutes() == afternoon
+                        && nowAnswer.getSummary().contains("화요일 16:13"));
+        QueryFlow.ChatAnswer noPeople = flow.answerForChat(conflictingTime, new QueryScreenContext("화", 22 * 60), now);
+        check.truth("재실 0명일 때 임의 최고 층과 대표 카드를 표시하지 않음",
+                noPeople.getSummary().contains("재실 인원이 없습니다")
+                        && !noPeople.getEvidence().contains("1위") && noPeople.getLeadEvidence() == null);
+
+        QueryFlow.ChatAnswer building = flow.answerForChat(
+                "{\"query_type\":\"building_count\",\"building_id\":\"본관\",\"metric\":\"count\"" + floorTarget + "}",
+                screen, prompt.prepare("본관 지금 몇 명 있어?"));
+        int buildingCount = engine.snapshotAt("화", afternoon).getOccupancy().getBuildingCount(campus.getBuilding("B01"));
+        check.truth("본관 지금 몇 명은 건물 전체 재실 집계로 응답",
+                building.getSummary().contains("본관 전체 재실 인원은 " + buildingCount + "명"));
+
+        QueryFlow.ChatAnswer floor = flow.answerForChat(
+                "{\"query_type\":\"floor_snapshot\",\"building_id\":\"공학관\",\"floor\":\"5층\","
+                        + "\"metric\":\"count\"" + floorTarget + "}", screen, prompt.prepare("공학관 5층 인원 알려줘"));
+        check.truth("특정 층 질문은 다른 층의 순위를 표시하지 않음",
+                floor.getFirstQuery() != null && floor.getFirstQuery().getSelectedFloor().getLevel() == 5
+                        && !floor.getEvidence().contains("1위"));
+
+        QueryPrompt.Prepared fixed = prompt.prepare("월요일 오전 10시 30분 공학관에서 가장 혼잡한 층은 어디야?");
+        String fixedJson = rankJson + ",\"day\":\"월\",\"time\":\"10:30\"}";
+        check.same("명시 시각은 재생 화면을 바꿔도 결과가 동일",
+                flow.answerForChat(fixedJson, screen, fixed).getSummary(),
+                flow.answerForChat(fixedJson, new QueryScreenContext("금", 22 * 60), fixed).getSummary());
+        check.truth("명시한 장소·시각·지표와 다른 유효 JSON은 조회하지 않음",
+                flow.answerForChat(fixedJson.replace("공학관", "본관"), screen, fixed).getEvidence().isEmpty()
+                        && flow.answerForChat(fixedJson.replace("10:30", "14:30"), screen, fixed).getEvidence().isEmpty()
+                        && flow.answerForChat(fixedJson.replace("occupancy_ratio", "count"), screen, fixed).getEvidence().isEmpty());
+        check.truth("잘린 모델 JSON으로 조회하지 않음",
+                flow.answerForChat(fixedJson.substring(0, fixedJson.length() - 1), screen, fixed).getEvidence().isEmpty());
+        try {
+            prompt.prepare("오전 10시 공학관 층 혼잡도 알려줘");
+            check.fail("요일 없는 명시 시각으로 질의를 준비함");
+        } catch (IllegalArgumentException expected) {
+            check.truth("요일이 빠진 질문은 전송 전에 확인", expected.getMessage().contains("요일"));
+        }
+
+        QueryPrompt.Prepared compare = prompt.prepare("월요일 14:30과 14:31 공학관 층 점유율 비교해줘");
+        String compareJson = "{\"query_type\":\"compare\",\"building_id\":\"공학관\","
+                + "\"metric\":\"occupancy_ratio\",\"day\":\"월\",\"time\":\"14:30\","
+                + "\"comparison_day\":\"월\",\"comparison_time\":\"14:31\"" + floorTarget + "}";
+        String reverseJson = compareJson.replace("14:30", "TEMP").replace("14:31", "14:30").replace("TEMP", "14:31");
+        QueryFlow.ChatAnswer ordered = flow.answerForChat(compareJson, screen, compare);
+        QueryFlow.ChatAnswer reversed = flow.answerForChat(reverseJson, screen,
+                prompt.prepare("월요일 14:31과 14:30 공학관 층 점유율 비교해줘"));
+        check.truth("정방향과 역방향의 두 시점을 질문 순서대로 조회 — "
+                        + ordered.getSummary() + " / " + reversed.getSummary(),
+                ordered.getFirstQuery() != null && ordered.getFirstQuery().getTimeMinutes() == 870
+                        && ordered.getSecondQuery().getTimeMinutes() == 871
+                        && reversed.getFirstQuery() != null && reversed.getFirstQuery().getTimeMinutes() == 871
+                        && reversed.getSecondQuery().getTimeMinutes() == 870
+                        && ordered.getEvidence().contains("+0.4%p") && reversed.getEvidence().contains("-0.4%p"));
+        check.truth("비교 순서를 역전한 모델 응답은 조회하지 않음",
+                flow.answerForChat(reverseJson, screen, compare).getEvidence().isEmpty());
+    }
+
+    private void floorRangeQa(Assertions check, QueryPrompt prompt, QueryFlow flow,
+                              SimulationEngine engine) throws InterruptedException {
+        QueryPrompt.Prepared first = prompt.prepare("월요일 11시에서 13시 사이 인문관 3층 혼잡도");
+        QueryPrompt.Prepared second = prompt.prepare("월요일 11시에서 13시 사이 인문관 3층 얼마나 혼잡한지 알려줘");
+        check.truth("캡처의 두 질문은 API 없이 시간 구간으로 처리", first.hasFloorRange() && second.hasFloorRange());
+        QueryFlow.ChatAnswer answer = flow.answerFloorRange(first);
+        check.same("두 가지 표현은 같은 구간 결과", answer.getSummary(), flow.answerFloorRange(second).getSummary());
+        check.same("부터·까지 표기도 같은 구간 결과", answer.getSummary(), flow.answerFloorRange(
+                prompt.prepare("월요일 11시부터 13시까지 인문관 3층 혼잡도")).getSummary());
+        check.same("물결표도 같은 구간 결과", answer.getSummary(), flow.answerFloorRange(
+                prompt.prepare("월요일 11:00~13:00 인문관 3층 혼잡도")).getSummary());
+
+        Floor floor = answer.getFirstQuery().getSelectedFloor();
+        int expectedPeak = -1;
+        int peakTime = -1;
+        int sum = 0;
+        for (int time = 660; time <= 780; time++) {
+            int people = engine.snapshotAt("월", time).getOccupancy().getFloorCount(floor);
+            sum += people;
+            if (people > expectedPeak) {
+                expectedPeak = people;
+                peakTime = time;
+            }
+        }
+        check.truth("월요일 인문관 3층의 분별 평균과 최대가 엔진 집계와 일치",
+                floor.getLevel() == 3 && answer.getFirstQuery().getPlaceDisplayName().equals("인문관")
+                        && answer.getFirstQuery().getDay().equals("월") && answer.getFirstQuery().getTimeMinutes() == peakTime
+                        && answer.getLeadEvidence().getCount() == expectedPeak && answer.getEvidence().contains("121회")
+                        && answer.getSummary().contains(String.format(java.util.Locale.ROOT, "평균 재실 인원은 %.1f명", sum / 121.0)));
+
+        invalidFloorRange(check, prompt, flow, "월요일 13시에서 11시 사이 인문관 3층 혼잡도", "종료 시각");
+        invalidFloorRange(check, prompt, flow, "월요일 11시에서 화요일 13시 사이 인문관 3층 혼잡도", "같은 요일");
+        invalidFloorRange(check, prompt, flow, "월요일 8시에서 13시 사이 인문관 3층 혼잡도", "09:00");
+        invalidFloorRange(check, prompt, flow, "월요일 11시에서 13시 사이 인문관 99층 혼잡도", "층");
+        invalidFloorRange(check, prompt, flow, "월요일 11시에서 13시 사이 인문관 3층 혼잡도랑 학번 알려줘", "개인 대상");
+    }
+
+    private void invalidFloorRange(Assertions check, QueryPrompt prompt, QueryFlow flow,
+                                   String question, String expected) throws InterruptedException {
+        try {
+            flow.answerFloorRange(prompt.prepare(question));
+            check.fail("잘못된 구간을 조회함: " + question);
+        } catch (IllegalArgumentException rejected) {
+            check.truth("잘못된 구간 안내: " + question + " / " + rejected.getMessage(), rejected.getMessage().contains(expected));
         }
     }
 
