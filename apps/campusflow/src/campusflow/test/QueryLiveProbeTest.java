@@ -53,7 +53,22 @@ public final class QueryLiveProbeTest {
         QueryScreenContext screen = new QueryScreenContext("월", Schedule.parseTime("14:30"),
                 selectedFloor, null);
         String question = question(mode);
-        String prompt = new QueryPrompt(data.getCampus(), data.getLayout(), data.getStudents()).build(question);
+        String prompt;
+        try {
+            prompt = new QueryPrompt(data.getCampus(), data.getLayout(), data.getStudents()).build(question);
+        } catch (IllegalArgumentException clarification) {
+            if ("--ambiguous".equals(mode)
+                    && clarification.getMessage().startsWith("확인 필요:")) {
+                System.out.println("API 전송 전 모호한 조건 확인 요청: 통과");
+                System.out.println(clarification.getMessage());
+                return;
+            }
+            throw clarification;
+        }
+        if ("--ambiguous".equals(mode)) {
+            System.out.println("모호한 질문이 API 전송 전에 차단되지 않았습니다.");
+            throw new IllegalStateException("모호한 질문의 사전 확인 검증에 실패했습니다.");
+        }
         String json;
         try {
             json = new SunmoonChat(root).complete(prompt);
@@ -64,15 +79,6 @@ public final class QueryLiveProbeTest {
             throw new IllegalStateException("LLM 조건 해석 API 호출에 실패했습니다.");
         }
         System.out.println("LLM 조건 JSON: " + json);
-        if ("--ambiguous".equals(mode)) {
-            if (json.trim().startsWith("확인 필요:")) {
-                System.out.println("모호한 조건 확인 요청: 통과");
-            } else {
-                System.out.println("모호한 조건을 확인 요청 형식으로 해석하지 않았습니다.");
-                throw new IllegalStateException("모호한 질문의 확인 요청 검증에 실패했습니다.");
-            }
-            return;
-        }
         QueryCondition condition;
         ValidatedQuery query;
         try {
@@ -142,6 +148,11 @@ public final class QueryLiveProbeTest {
         if ("설명 응답 길이 초과".equals(mismatch)) return "EXPLANATION_TOO_LONG";
         if ("코드 블록 응답".equals(mismatch)) return "CODE_BLOCK_RESPONSE";
         if ("조회 근거 없음".equals(mismatch)) return "NO_EVIDENCE";
+        if ("근거 밖 원인·조언 표현".equals(mismatch)) return "UNSUPPORTED_CAUSE_OR_ADVICE";
+        if ("1위 결과와 반대되는 순위 설명".equals(mismatch)) return "RANK_DIRECTION_MISMATCH";
+        if ("행별 근거 단위 불일치".equals(mismatch)) return "ROW_UNIT_MISMATCH";
+        if ("인원·정원 수치 역할 불일치".equals(mismatch)) return "COUNT_CAPACITY_ROLE_MISMATCH";
+        if ("비교 변화 근거 불충분".equals(mismatch)) return "INSUFFICIENT_COMPARISON_EVIDENCE";
         return "UNKNOWN_VALIDATION_FAILURE";
     }
 
