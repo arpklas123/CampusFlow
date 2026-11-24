@@ -269,6 +269,18 @@ public class QueryTest implements TestSuite {
         }
         QueryService service = new QueryService(campus, engine, new CongestionAnalyzer(),
                 QueryDataContext.testFixture(), layout);
+        Map<Link, String> databaseLinks = new HashMap<Link, String>();
+        for (Link link : campus.getLinks()) {
+            databaseLinks.put(link, Integer.toString(databaseLinks.size() + 1));
+        }
+        QueryDataContext databaseSource = QueryDataContext.mysqlSnapshot(campus, "db-version", "csv-version",
+                databaseLinks);
+        QueryService databaseService = new QueryService(campus, engine, new CongestionAnalyzer(), databaseSource, layout);
+        String databaseAnswer = new QueryAnswerFormatter().format(databaseService.query(validated));
+        check.truth("MySQL 조회는 DB와 CSV 설정 버전을 표시",
+                databaseAnswer.contains("DB 기본 입력 기반 시뮬레이션")
+                        && databaseAnswer.contains("DB 데이터 버전: db-version")
+                        && databaseAnswer.contains("프로젝트 CSV 설정 버전: csv-version"));
         String currentAnswer = new QueryFlow(validator, service).answer(
                 "{\"query_type\":\"current_summary\",\"use_screen_time\":true,"
                         + "\"targets\":[\"floor\"],\"metric\":\"occupancy_ratio\"}",

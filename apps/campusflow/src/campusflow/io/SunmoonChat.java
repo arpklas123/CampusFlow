@@ -145,7 +145,7 @@ public final class SunmoonChat {
 
     /** .env.example을 설정값으로 쓰지 않고 루트 .env의 필요한 항목만 읽는다. */
     private Map<String, String> readSettings() throws IOException {
-        Path file = repositoryRoot.resolve(".env");
+        Path file = EnvFile.resolve(repositoryRoot);
         if (!Files.isRegularFile(repositoryRoot.resolve(".env.example"))) {
             throw new IllegalStateException("저장소 루트 경로가 올바르지 않습니다.");
         }

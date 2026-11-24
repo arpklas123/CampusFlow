@@ -4,6 +4,7 @@ import campusflow.model.CongestionLevel;
 import campusflow.model.LinkType;
 import campusflow.model.Schedule;
 import campusflow.simulation.query.QueryEvidenceRow;
+import campusflow.simulation.query.QueryDataContext;
 import campusflow.simulation.query.QueryFlow.ChatAnswer;
 import campusflow.simulation.query.ValidatedQuery;
 
@@ -65,6 +66,7 @@ final class ChatHistoryPanel extends JPanel {
     private final JLabel status = DashboardCard.label("질문을 해석하는 중…", 12, Theme.ACCENT_DEEP);
     private final int timelineStart;
     private final int timelineEnd;
+    private final String sourceDescription;
     private Actions actions;
     private int questionCount;
 
@@ -75,10 +77,13 @@ final class ChatHistoryPanel extends JPanel {
         void navigate(ValidatedQuery query, boolean map);
     }
 
-    ChatHistoryPanel(int timelineStart, int timelineEnd) {
+    ChatHistoryPanel(int timelineStart, int timelineEnd, QueryDataContext dataContext) {
         super(new BorderLayout());
         this.timelineStart = timelineStart;
         this.timelineEnd = timelineEnd;
+        this.sourceDescription = dataContext.getKind() == QueryDataContext.Kind.MYSQL_SNAPSHOT
+                ? "MySQL 기본 입력 · 지도·시나리오 CSV 기반 시뮬레이션 예측"
+                : "로컬 CSV 기반 시뮬레이션 예측 · DB 적재본 미확인";
         setBackground(Theme.PANEL);
         setBorder(BorderFactory.createLineBorder(Theme.RULE_SOFT));
         history.setBorder(BorderFactory.createEmptyBorder());
@@ -231,7 +236,7 @@ final class ChatHistoryPanel extends JPanel {
             result.setOpaque(false);
             result.add(evidence, BorderLayout.NORTH);
             result.add(detail, BorderLayout.CENTER);
-            JLabel sourceLabel = DashboardCard.label("로컬 CSV 기반 시뮬레이션 예측 · DB 적재본 미확인",
+            JLabel sourceLabel = DashboardCard.label(sourceDescription,
                     12, Theme.ACCENT_DEEP);
             JPanel source = new Surface(Theme.ACCENT_WASH, Theme.RULE, 12, new BorderLayout());
             source.setBorder(BorderFactory.createEmptyBorder(8, 12, 8, 12));
