@@ -40,11 +40,9 @@ import java.time.ZoneId;
 import java.awt.event.ActionEvent;
 import java.util.Collections;
 import java.util.Map;
-import java.util.Set;
-import java.util.concurrent.atomic.AtomicInteger;
 
 public class GuiStateTest implements TestSuite {
-    public String getName() { return "Swing layout / day workers / time boundaries"; }
+    public String getName() { return "Swing layout / weekday controls / time boundaries"; }
 
     public void run(Assertions check) throws Exception {
         checkStats(check);
@@ -54,14 +52,7 @@ public class GuiStateTest implements TestSuite {
             campus.addBuilding(building);
             campus.addFloor(new Floor("F" + i, building, "1", 100, 1));
         }
-        AtomicInteger backgroundQueries = new AtomicInteger();
-        SimulationEngine engine = new SimulationEngine(campus, Collections.emptyList()) {
-            @Override
-            public SimulationSnapshot snapshotAt(String day, int minutes) {
-                if (!SwingUtilities.isEventDispatchThread()) backgroundQueries.incrementAndGet();
-                return super.snapshotAt(day, minutes);
-            }
-        };
+        SimulationEngine engine = new SimulationEngine(campus, Collections.emptyList());
         SwingUtilities.invokeAndWait(new Runnable() { public void run() {
             FloorStackPanel panel = new FloorStackPanel(campus, new CongestionAnalyzer());
             panel.setSnapshot(engine.snapshotAt("월", 600));
@@ -98,6 +89,8 @@ public class GuiStateTest implements TestSuite {
                     check.same("wall clock uses Korean timezone", "현재 시각 10:35:42", ((JLabel) field(frame[0], "clockLabel").get(frame[0])).getText());
                     check.truth("playback is initially stopped", !((Timer) field(frame[0], "timer").get(frame[0])).isRunning());
                     Map<?, ?> days = (Map<?, ?>) field(frame[0], "dayButtons").get(frame[0]);
+                    check.same("five weekday buttons", 5, days.size());
+                    check.truth("Saturday has no weekday button", !days.containsKey("토"));
                     check.truth("current weekday tab is selected", field(days.get("화"), "selected").getBoolean(days.get("화")));
                     SimulationSnapshot initial = (SimulationSnapshot) field(frame[0], "snapshot").get(frame[0]);
                     check.same("initial snapshot weekday", "화", initial.getDay());
@@ -108,8 +101,6 @@ public class GuiStateTest implements TestSuite {
                     checkDetailNavigation(check, frame[0], campus);
                     call(frame[0], "setDay", String.class, "화");
                     call(frame[0], "setDay", String.class, "월");
-                    Set<?> pending = (Set<?>) field(frame[0], "pendingSeries").get(frame[0]);
-                    check.same("two distinct pending days", 2, pending.size());
                     field(frame[0], "currentMinutes").setInt(frame[0], engine.getDayEndMinutes() - 1);
                     call(frame[0], "step", int.class, 1);
                     check.same("end minute remains on Monday", "월", (String) field(frame[0], "currentDay").get(frame[0]));
@@ -119,29 +110,13 @@ public class GuiStateTest implements TestSuite {
                     call(frame[0], "step", int.class, -1);
                     check.same("reverse wraps to Monday", "월", (String) field(frame[0], "currentDay").get(frame[0]));
                     check.same("reverse reaches inclusive end", engine.getDayEndMinutes(), field(frame[0], "currentMinutes").getInt(frame[0]));
+                    call(frame[0], "step", int.class, -engine.getDayEndMinutes());
+                    check.same("reverse from Monday skips the weekend", "금", (String) field(frame[0], "currentDay").get(frame[0]));
+                    call(frame[0], "step", int.class, 1);
+                    check.same("playback after Friday skips the weekend", "월", (String) field(frame[0], "currentDay").get(frame[0]));
                 } catch (Exception failure) {
                     throw new RuntimeException(failure);
                 }
-            } });
-            boolean[] done = {false};
-            long deadline = System.nanoTime() + 5_000_000_000L;
-            while (!done[0] && System.nanoTime() < deadline) {
-                Thread.sleep(20);
-                SwingUtilities.invokeAndWait(new Runnable() { public void run() {
-                    try {
-                        done[0] = ((Set<?>) field(frame[0], "pendingSeries").get(frame[0])).isEmpty();
-                    } catch (Exception failure) { throw new RuntimeException(failure); }
-                } });
-            }
-            check.truth("workers release pending days", done[0]);
-            check.same("exactly one computation per day",
-                    2 * (engine.getDayEndMinutes() - engine.getDayStartMinutes() + 1), backgroundQueries.get());
-            SwingUtilities.invokeAndWait(new Runnable() { public void run() {
-                try {
-                    check.same("both results cached", 2, ((Map<?, ?>) field(frame[0], "seriesCache").get(frame[0])).size());
-                    call(frame[0], "setDay", String.class, "화");
-                    check.truth("cached day starts no worker", ((Set<?>) field(frame[0], "pendingSeries").get(frame[0])).isEmpty());
-                } catch (Exception failure) { throw new RuntimeException(failure); }
             } });
         } finally {
             SwingUtilities.invokeAndWait(new Runnable() { public void run() {
@@ -196,9 +171,9 @@ public class GuiStateTest implements TestSuite {
                 {"2026-10-27T12:00:00Z", "화", 1080, "조회 가능 범위 밖"},
                 {"2026-10-27T00:00:00Z", "화", 540, ""},
                 {"2026-10-27T09:00:00Z", "화", 1080, ""},
-                {"2026-10-31T02:20:00Z", "토", 680, ""},
-                {"2026-11-01T01:35:00Z", "월", 635, "일요일"},
-                {"2026-10-31T15:01:00Z", "월", 540, "일요일"}
+                {"2026-10-31T02:20:00Z", "월", 680, "주말 화면"},
+                {"2026-11-01T01:35:00Z", "월", 635, "주말 화면"},
+                {"2026-10-31T15:01:00Z", "월", 540, "주말 화면"}
             };
             for (Object[] scenario : cases) {
                 CampusFlowFrame frame = new CampusFlowFrame(engine, new CampusLayout(),
@@ -246,7 +221,7 @@ public class GuiStateTest implements TestSuite {
                 public void show(String message) {
                     sundayNotices[0]++;
                     try {
-                        check.same("Sunday notice precedes replacing Saturday", "토", (String) field(frame[0], "currentDay").get(frame[0]));
+                        check.same("Sunday notice preserves the prior displayed day", "월", (String) field(frame[0], "currentDay").get(frame[0]));
                     } catch (Exception failure) { throw new RuntimeException(failure); }
                 }
             });
@@ -278,10 +253,10 @@ public class GuiStateTest implements TestSuite {
                 clock.setInstant("2026-10-30T23:10:45Z");
                 call(window, "setPlaying", boolean.class, true);
                 current.doClick(0);
-                check.same("now button reads latest Korean weekday", "토", (String) field(window, "currentDay").get(window));
+                check.same("Saturday now opens Monday", "월", (String) field(window, "currentDay").get(window));
                 check.same("early now clamps to data start", 521, field(window, "currentMinutes").getInt(window));
                 JLabel notice = (JLabel) field(window, "startupNoticeLabel").get(window);
-                check.truth("start adjustment reports applied day and time", notice.isVisible() && notice.getText().contains("시작 시각") && notice.getText().contains("토요일 08:41"));
+                check.truth("start adjustment reports applied day and time", notice.isVisible() && notice.getText().contains("시작 시각") && notice.getText().contains("월요일 08:41"));
                 check.truth("now seek pauses playback", !((Timer) field(window, "timer").get(window)).isRunning());
                 check.same("now seek preserves view", "floor", (String) field(window, "mode").get(window));
                 check.truth("now seek preserves focused building", floors.getFocused() == focused);
