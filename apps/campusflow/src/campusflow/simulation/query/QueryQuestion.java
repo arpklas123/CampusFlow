@@ -47,7 +47,7 @@ final class QueryQuestion {
         String foundPlace = null;
         for (String name : registeredPlaces) {
             Pattern alias = Pattern.compile("(?<![\\p{L}\\p{N}])" + Pattern.quote(name)
-                    + "(?=$|[\\s\\p{P}]|에서|은|는|이|가|의|을|를)");
+                    + "(?=(?:(?:에서|에)(?:는|도|만)?|은|는|이|가|의|을|를)?(?:$|[\\s\\p{P}]))");
             Matcher match = alias.matcher(remaining);
             if (!match.find()) continue;
             if (foundPlace != null) {

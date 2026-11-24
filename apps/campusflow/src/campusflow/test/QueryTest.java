@@ -974,12 +974,19 @@ public class QueryTest implements TestSuite {
                 noPeople.getSummary().contains("재실 인원이 없습니다")
                         && !noPeople.getEvidence().contains("1위") && noPeople.getLeadEvidence() == null);
 
-        QueryFlow.ChatAnswer building = flow.answerForChat(
-                "{\"query_type\":\"building_count\",\"building_id\":\"본관\",\"metric\":\"count\"" + floorTarget + "}",
+        String buildingJson = "{\"query_type\":\"building_count\",\"building_id\":\"본관\",\"metric\":\"count\"" + floorTarget + "}";
+        QueryFlow.ChatAnswer building = flow.answerForChat(buildingJson,
                 screen, prompt.prepare("본관 지금 몇 명 있어?"));
         int buildingCount = engine.snapshotAt("화", afternoon).getOccupancy().getBuildingCount(campus.getBuilding("B01"));
         check.truth("본관 지금 몇 명은 건물 전체 재실 집계로 응답",
                 building.getSummary().contains("본관 전체 재실 인원은 " + buildingCount + "명"));
+        for (String question : new String[] {"본관에 지금 몇 명 있어?", "본관에서 지금 몇 명 있어?", "본관에는 지금 몇 명 있어?"}) {
+            QueryPrompt.Prepared withParticle = prompt.prepare(question);
+            check.same("장소 조사가 붙어도 같은 건물을 조회: " + question, building.getSummary(),
+                    flow.answerForChat(buildingJson, screen, withParticle).getSummary());
+            check.truth("장소 조사가 있어도 다른 건물로 바뀐 조건은 거부: " + question,
+                    flow.answerForChat(buildingJson.replace("본관", "공학관"), screen, withParticle).getEvidence().isEmpty());
+        }
 
         QueryFlow.ChatAnswer floor = flow.answerForChat(
                 "{\"query_type\":\"floor_snapshot\",\"building_id\":\"공학관\",\"floor\":\"5층\","
