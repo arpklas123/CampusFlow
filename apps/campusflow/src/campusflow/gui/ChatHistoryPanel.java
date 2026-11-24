@@ -96,7 +96,7 @@ final class ChatHistoryPanel extends JPanel {
         suggestions.setOpaque(false);
         suggestions.add(DashboardCard.label("추천 질문", 12, Theme.MUTED));
         addSuggestion("가장 혼잡한 층", "공학관에서 가장 혼잡한 층은 어디야?");
-        addSuggestion("두 시점 비교", "공학관 층 점유율은 월요일 14시 30분과 14시 31분 중 언제가 더 높아?");
+        addSuggestion("두 시점 비교", "월요일 11:00과 13:00 공학관 층별 점유율 비교해줘");
         addSuggestion("현재 선택 요약", "현재 선택 결과 요약해줘");
 
         JPanel composer = new JPanel(new BorderLayout(8, 8));

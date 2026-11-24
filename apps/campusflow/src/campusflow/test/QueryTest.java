@@ -1023,6 +1023,13 @@ public class QueryTest implements TestSuite {
                         && ordered.getEvidence().contains("+0.4%p") && reversed.getEvidence().contains("-0.4%p"));
         check.truth("비교 순서를 역전한 모델 응답은 조회하지 않음",
                 flow.answerForChat(reverseJson, screen, compare).getEvidence().isEmpty());
+
+        QueryPrompt.Prepared suggestion = prompt.prepare("월요일 11:00과 13:00 공학관 층별 점유율 비교해줘");
+        QueryFlow.ChatAnswer suggestedAnswer = flow.answerForChat(
+                compareJson.replace("14:30", "11:00").replace("14:31", "13:00"), screen, suggestion);
+        check.truth("두 시점 추천 질문은 화면 시각과 관계없이 월요일 11시와 13시를 비교",
+                !suggestion.hasFloorRange() && suggestedAnswer.getEvidence().contains("월요일 11:00과 월요일 13:00")
+                        && suggestedAnswer.getEvidence().contains("조회 장소: 공학관"));
     }
 
     private void floorRangeQa(Assertions check, QueryPrompt prompt, QueryFlow flow,
