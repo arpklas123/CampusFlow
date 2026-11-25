@@ -1,0 +1,154 @@
+package campusflow.simulation.elevator;
+
+import campusflow.model.Elevator;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+/** 호출 도착 때만 미완료 요청/정원, 거리, ID 순으로 배정하는 가상 기준 정책. ETA 최적화가 아니다. */
+public final class GroupElevatorSimulation {
+    public static final class Candidate {
+        private final Elevator elevator;
+        private final int outstanding;
+        private final double positionLevel, directTravelSeconds;
+        Candidate(Elevator elevator, int outstanding, double positionLevel, double directTravelSeconds) {
+            this.elevator = elevator; this.outstanding = outstanding;
+            this.positionLevel = positionLevel; this.directTravelSeconds = directTravelSeconds;
+        }
+        public Elevator getElevator() { return elevator; }
+        /** 이 호출을 배정하기 직전의 배정 후 미하차 인원. 객실 점유율과 다르다. */
+        public int getOutstandingCount() { return outstanding; }
+        public double getPositionLevel() { return positionLevel; }
+        /** 문·기존 정차·방향을 무시한 직접 주행 시간. 실제 픽업 ETA가 아니다. */
+        public double getDirectTravelSeconds() { return directTravelSeconds; }
+    }
+
+    public static final class Assignment {
+        private final ElevatorHallCall call;
+        private final Elevator elevator;
+        private final ElevatorRide ride;
+        private final List<Candidate> candidates;
+        Assignment(Decision decision, ElevatorRide ride) {
+            call = decision.call; elevator = decision.selected.member.getElevator();
+            candidates = decision.candidates; this.ride = ride;
+        }
+        public ElevatorHallCall getCall() { return call; }
+        public Elevator getElevator() { return elevator; }
+        public ElevatorRide getRide() { return ride; }
+        public List<Candidate> getCandidates() { return candidates; }
+    }
+
+    private static final class LiveCar {
+        final ElevatorGroup.Member member;
+        final SingleCarSimulation.Builder builder;
+        int outstanding;
+        LiveCar(ElevatorGroup.Member member, ElevatorDemand empty) {
+            this.member = member;
+            builder = new SingleCarSimulation.Builder(member.getElevator(), member.getSettings(), empty);
+        }
+    }
+
+    private static final class Decision {
+        final ElevatorHallCall call;
+        final LiveCar selected;
+        final List<Candidate> candidates;
+        Decision(ElevatorHallCall call, LiveCar selected, List<Candidate> candidates) {
+            this.call = call; this.selected = selected;
+            this.candidates = Collections.unmodifiableList(new ArrayList<Candidate>(candidates));
+        }
+    }
+
+    private final ElevatorGroup group;
+    private final Map<String, SingleCarSimulation> cars;
+    private final List<Assignment> assignments;
+    private final Map<String, Assignment> assignmentsById;
+
+    public GroupElevatorSimulation(ElevatorGroup group, ElevatorDemand demand) {
+        if (group == null || demand == null) throw new IllegalArgumentException("그룹과 요청 목록이 필요합니다.");
+        // 다른 Campus에서 만든 수요도 이 그룹의 등록 객체로 다시 검증한다.
+        ElevatorDemand checked = new ElevatorDemand(group.getCampus(), demand.getRequests());
+        ElevatorGroup.Member first = group.getMembers().get(0);
+        for (ElevatorRequest request : checked.getRequests()) {
+            if (request.getRequestedSeconds() < first.getSettings().getStartSeconds()
+                    || !first.getElevator().getStops().contains(request.getOrigin())
+                    || !first.getElevator().getStops().contains(request.getDestination())) {
+                throw new IllegalArgumentException("그룹의 시작 이후 요청이며 모든 호기가 직접 서비스하는 층이어야 합니다.");
+            }
+        }
+        ElevatorDemand empty = new ElevatorDemand(group.getCampus(), Collections.<ElevatorRequest>emptyList());
+        List<LiveCar> live = new ArrayList<LiveCar>();
+        for (ElevatorGroup.Member member : group.getMembers()) live.add(new LiveCar(member, empty));
+        List<Decision> decisions = new ArrayList<Decision>();
+        double previousTime = Double.NaN;
+        for (ElevatorRequest request : checked.getRequests()) {
+            double time = request.getRequestedSeconds();
+            if (Double.compare(time, previousTime) != 0) {
+                for (LiveCar car : live) car.builder.runBefore(time);
+                previousTime = time;
+            }
+            // 배차 함수에는 호출 투영만 전달한다. 목적층은 배정 후 운행 코어에 넘긴다.
+            Decision decision = choose(request.getHallCall(), live);
+            final LiveCar selected = decision.selected;
+            selected.outstanding++;
+            selected.builder.addRequest(request, new SingleCarSimulation.Completion() {
+                public void arrived(ElevatorRide ride) { selected.outstanding--; }
+            });
+            decisions.add(decision);
+        }
+        Map<String, SingleCarSimulation> completed = new LinkedHashMap<String, SingleCarSimulation>();
+        for (LiveCar car : live) {
+            Elevator elevator = car.member.getElevator();
+            completed.put(elevator.getId(), new SingleCarSimulation(elevator, car.member.getSettings(), car.builder));
+            if (car.outstanding != 0) throw new IllegalStateException("배정한 승강기 요청이 모두 완료되지 않았습니다.");
+        }
+        List<Assignment> results = new ArrayList<Assignment>();
+        Map<String, Assignment> byId = new LinkedHashMap<String, Assignment>();
+        for (Decision decision : decisions) {
+            Assignment assignment = new Assignment(decision,
+                    completed.get(decision.selected.member.getElevator().getId()).getRide(decision.call.getRequestId()));
+            results.add(assignment); byId.put(decision.call.getRequestId(), assignment);
+        }
+        this.group = group;
+        cars = Collections.unmodifiableMap(completed);
+        assignments = Collections.unmodifiableList(results);
+        assignmentsById = Collections.unmodifiableMap(byId);
+    }
+
+    private static Decision choose(ElevatorHallCall call, List<LiveCar> live) {
+        LiveCar selected = null;
+        Candidate best = null;
+        List<Candidate> candidates = new ArrayList<Candidate>();
+        for (LiveCar car : live) {
+            Elevator elevator = car.member.getElevator();
+            double position = car.builder.positionAt(call.getRequestedSeconds());
+            double distance = Math.abs(Elevator.level(call.getOrigin()) - position) * elevator.getFloorHeight() / elevator.getSpeed();
+            if (!Double.isFinite(distance) || (distance == 0 && position != Elevator.level(call.getOrigin()))) {
+                throw new IllegalArgumentException("배차 후보의 직접 주행 시간을 표현할 수 없습니다.");
+            }
+            Candidate candidate = new Candidate(elevator, car.outstanding, position, distance);
+            candidates.add(candidate);
+            if (best == null || compare(candidate, best) < 0) { best = candidate; selected = car; }
+        }
+        return new Decision(call, selected, candidates);
+    }
+
+    private static int compare(Candidate a, Candidate b) {
+        // 정원으로 나눈 미완료 요청량을 부동소수점 반올림 없이 비교한다.
+        int load = Long.compare((long) a.outstanding * b.elevator.getCapacity(),
+                (long) b.outstanding * a.elevator.getCapacity());
+        if (load != 0) return load;
+        int distance = Double.compare(a.directTravelSeconds, b.directTravelSeconds);
+        return distance == 0 ? a.elevator.getId().compareTo(b.elevator.getId()) : distance;
+    }
+
+    public ElevatorGroup getGroup() { return group; }
+    public Map<String, SingleCarSimulation> getCars() { return cars; }
+    public List<Assignment> getAssignments() { return assignments; }
+    public Assignment getAssignment(String requestId) {
+        Assignment result = assignmentsById.get(requestId);
+        if (result == null) throw new IllegalArgumentException("그룹의 배정 요청을 찾을 수 없습니다: " + requestId);
+        return result;
+    }
+}

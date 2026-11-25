@@ -233,7 +233,12 @@ public final class SingleCarSimulation {
         }
 
         void run() {
-            while (!events.isEmpty()) {
+            runBefore(Double.POSITIVE_INFINITY);
+        }
+
+        /** 호출 시각의 차량 완료 사건은 아직 처리하지 않는다. 같은 시각의 호출이 먼저다. */
+        void runBefore(double boundary) {
+            while (!events.isEmpty() && events.peek().time < boundary) {
                 Event event = events.remove();
                 time = event.time;
                 if (event.kind != Kind.ACTIVITY) carEndSeconds = time;
@@ -279,6 +284,17 @@ public final class SingleCarSimulation {
                         throw new IllegalStateException("알 수 없는 승강기 사건입니다.");
                 }
             }
+        }
+
+        /** 처리된 과거 기록의 마지막 이동 구간만 보간한다. 미래 큐를 읽지 않는다. */
+        double positionAt(double seconds) {
+            Frame frame = frames.get(frames.size() - 1);
+            double position = Elevator.level(frame.floor);
+            if (frame.phase == ElevatorCarSnapshot.Phase.MOVING) {
+                double fraction = Math.max(0, Math.min(1, (seconds - frame.time) / (frame.until - frame.time)));
+                position += (Elevator.level(frame.target) - position) * fraction;
+            }
+            return position;
         }
 
         void schedule(double at, Kind kind, Passenger passenger, int destination) {
