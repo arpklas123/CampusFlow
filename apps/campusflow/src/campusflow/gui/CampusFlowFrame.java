@@ -600,6 +600,7 @@ public class CampusFlowFrame extends JFrame {
             protected QueryFlow.ChatAnswer doInBackground() throws IOException, InterruptedException {
                 QueryPrompt.Prepared prompt = queryPrompt.prepare(question);
                 if (prompt.hasFloorRange()) return queryFlow.answerFloorRange(prompt);
+                if (prompt.hasShortSnapshot()) return queryFlow.answerShortSnapshot(prompt, screen);
                 String condition = chatClient().complete(prompt.getText());
                 return queryFlow.answerForChat(condition, screen, prompt);
             }

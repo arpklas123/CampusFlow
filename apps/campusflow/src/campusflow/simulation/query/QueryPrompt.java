@@ -49,7 +49,7 @@ public final class QueryPrompt {
                     + "비교|요약|선택|결과|대상|화면|시뮬레이션|예측|변화|증가|감소|"
                     + "가장|제일|높|낮|많|적|크|몰리|붐비|어때|어디|어느|어떤|언제|무엇|"
                     + "알려|알려줘|해|해줘|해주세요|줘|주|봐|보여|기준|순|순위|중|더|"
-                    + "사람|사람들|학생|구간|수요|곳|곳은|전체|총|모든|각|몇|명|몇명|있어|있나요|있습니까|얼마나|정도|상태|궁금|상위|"
+                    + "사람|사람들|학생|구간|수요|곳|곳은|전체|총|모든|각|평균|몇|명|몇명|있어|있나요|있습니까|얼마나|정도|상태|궁금|상위|"
                     + "차이|뒤|후|전|사이|"
                     + "에|에서|은|는|이|가|을|를|의|와|과|로|으로|도|만|별|보다|때|부터|까지|"
                     + "인가|인지|일까|일지|야|예요|이에요|가요|나요|한테)"
@@ -58,7 +58,7 @@ public final class QueryPrompt {
                     + "큰가|큰지|큰|높아|높은|높을까|낮아|낮은|많아|많은|적어|적은|어디야|어때요|혼잡한지)");
     private static final Pattern TIME_OR_DATE_NUMBER = Pattern.compile(
             "(?:20\\d{2}년|\\d{1,2}월|\\d{1,2}일|\\d{1,2}\\s*시(?:\\s*\\d{1,2}\\s*분)?|"
-                    + "\\d{1,2}\\s*분|\\d{1,2}:\\d{2}|(?:지하\\s*|[Bb])?\\d{1,2}\\s*층)");
+                    + "\\d{1,2}\\s*분|\\d{1,2}:\\d{1,2}(?!\\d)|(?:지하\\s*|[Bb])?\\d{1,2}\\s*층)");
     private static final Pattern QUERY_TOKEN = Pattern.compile("[\\p{L}\\p{M}\\p{N}]+");
     private static final Pattern QUERY_SEPARATOR = Pattern.compile("[\\s\\p{Z}\\p{P}~]*");
     private static final Pattern NUMBERED_PERSONAL_LOOKUP = Pattern.compile(
@@ -95,21 +95,23 @@ public final class QueryPrompt {
         if (containsIndividualLookupIntent(question)) {
             throw new IllegalArgumentException("개인 대상 조회 요청은 지원하지 않습니다.");
         }
-        if (!containsOnlySupportedQueryTerms(question)) {
+        String normalized = QueryQuestion.normalizeInput(question);
+        if (!containsOnlySupportedQueryTerms(normalized)) {
             throw new IllegalArgumentException(
                     "지원 범위 밖 표현이 포함되어 요청을 전송하지 않았습니다. 캠퍼스 혼잡도·이동 인원·시점 비교 질문을 사용해 주세요.");
         }
+        QueryQuestion verified = new QueryQuestion(normalized, placesByLength());
+        if (verified.hasFloorRange() || verified.hasShortSnapshot()) return new Prepared(null, verified);
         if (!SUPPORTED_AGGREGATE_INTENT.matcher(question).find()) {
             throw new IllegalArgumentException("캠퍼스 혼잡도·이동 인원·시점 비교·현재 선택 결과 질문만 지원합니다.");
         }
-        QueryQuestion verified = new QueryQuestion(question, placesByLength());
-        if (verified.hasFloorRange()) return new Prepared(null, verified);
         String prompt = "CampusFlow 질문을 조회 조건 JSON 객체 하나로 변환하세요. "
                 + "JSON 이외의 설명이나 코드 블록은 출력하지 마세요. "
                 + "허용 필드: query_type, day, time, comparison_day, comparison_time, "
                 + "use_screen_time, comparison_use_screen_time, building_id, floor, targets, metric. "
                 + "건물 전체 인원은 building_count와 targets=[\"floor\"], metric=count를 쓰세요. "
                 + "특정 층은 floor_snapshot과 targets=[\"floor\"]로 지정하고 floor에는 '5층' 같은 층 표기를 쓰세요. "
+                + "특정 층의 두 시점 비교는 compare와 targets=[\"floor\"]에 floor를 함께 넣으세요. "
                 + "층·계단·보행로 순위는 snapshot_rank, 두 시점 비교는 compare, "
                 + "현재 선택 결과 요약은 current_summary를 쓰세요. "
                 + "요일은 월·화·수·목·금·토 한 글자, 시각은 HH:mm 형식입니다. "
@@ -162,8 +164,10 @@ public final class QueryPrompt {
 
         public boolean hasFloorRange() { return question.hasFloorRange(); }
 
+        public boolean hasShortSnapshot() { return question.hasShortSnapshot(); }
+
         public String getText() {
-            if (text == null) throw new IllegalArgumentException("시간 구간은 시뮬레이션에서 직접 조회합니다.");
+            if (text == null) throw new IllegalArgumentException("이 질문은 시뮬레이션에서 직접 조회합니다.");
             return text;
         }
     }
