@@ -7,9 +7,9 @@
 | 현재 설계와 레이어 | [아키텍처](architecture/ARCHITECTURE.md) |
 | 요구사항과 LLM 계획 | [요구사항](requirements/REQUIREMENTS.md), [자연어 질의응답 계획](requirements/LLM_QA_USAGE_PLAN.md) |
 | 입력·출력 데이터 | [데이터](data/DATA.md), [합성 원천](../data/simulation_source/README.md) |
-| 보행·승강기 모델 | [병목](models/BOTTLENECK_MODEL.md), [보행망](models/WALK_NETWORK.md), [승강기](models/ELEVATOR_MODEL.md) |
+| 보행·승강기 모델 | [병목](models/BOTTLENECK_MODEL.md), [보행망](models/WALK_NETWORK.md), [승강기](models/ELEVATOR_MODEL.md), [승강기 운행 모델 구현 계약](models/ELEVATOR_OPERATION_PLAN.md) |
 | 화면 자료 | [엔진 기반 목업](mockup.html), [설계 화면](design-spec.html) |
-| 조사·보고서·과거 기록 | [승강기 조사](research/ELEVATOR_RESEARCH.md), [보고서 폴더](report/), [아카이브](archive/README.md) |
+| 조사·보고서·과거 기록 | [승강기 조사](research/ELEVATOR_RESEARCH.md), [승강기 시뮬레이션 참고 조사](research/ELEVATOR_SIMULATION_REFERENCES.md), [이동·승강기 연산 아키텍처](research/elevator-architecture/index.html), [보고서 폴더](report/), [아카이브](archive/README.md) |
 | 공용 DB 접속·운영 | [MySQL 관리자](guides/POSTGRESQL_SETUP.md), [MySQL 팀원](guides/POSTGRESQL_TEAM_GUIDE.md), [파이프라인](../pipeline/README.md) |
 | 공통 출처와 결함 | [출처 원본](../../../docs/data/SOURCES.md), [품질 이력](../../../docs/quality/DEFECTS.md) |
 
