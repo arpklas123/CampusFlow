@@ -24,6 +24,11 @@ public final class SingleCarSimulation {
 
     public SingleCarSimulation(Campus campus, Elevator elevator,
             ElevatorRunSettings settings, ElevatorDemand demand) {
+        this(elevator, settings, validatedBuilder(campus, elevator, settings, demand));
+    }
+
+    private static Builder validatedBuilder(Campus campus, Elevator elevator,
+            ElevatorRunSettings settings, ElevatorDemand demand) {
         if (campus == null || elevator == null || settings == null || demand == null
                 || !campus.getElevators().contains(elevator)
                 || !elevator.getStops().contains(settings.getInitialFloor())) {
@@ -38,9 +43,12 @@ public final class SingleCarSimulation {
                 throw new IllegalArgumentException("단일 호기가 서비스할 수 없는 요청 또는 시작 전 요청입니다: " + request.getId());
             }
         }
+        return new Builder(elevator, settings, demand);
+    }
+
+    SingleCarSimulation(Elevator elevator, ElevatorRunSettings settings, Builder builder) {
         this.elevator = elevator;
         this.settings = settings;
-        Builder builder = new Builder(elevator, settings, demand);
         builder.run();
         List<ElevatorRide> completed = new ArrayList<ElevatorRide>();
         Map<String, ElevatorRide> byId = new LinkedHashMap<String, ElevatorRide>();
@@ -53,6 +61,12 @@ public final class SingleCarSimulation {
             completed.add(ride);
             byId.put(passenger.request.getId(), ride);
         }
+        Collections.sort(completed, new Comparator<ElevatorRide>() {
+            public int compare(ElevatorRide a, ElevatorRide b) {
+                int time = Double.compare(a.getRequest().getRequestedSeconds(), b.getRequest().getRequestedSeconds());
+                return time == 0 ? a.getRequest().getId().compareTo(b.getRequest().getId()) : time;
+            }
+        });
         rides = Collections.unmodifiableList(completed);
         ridesById = Collections.unmodifiableMap(byId);
         frames = Collections.unmodifiableList(new ArrayList<Frame>(builder.frames));
@@ -65,7 +79,7 @@ public final class SingleCarSimulation {
             arrived[i] = rides.get(i).getArrivedSeconds();
         }
         Arrays.sort(requested); Arrays.sort(boarded); Arrays.sort(arrived);
-        endSeconds = builder.time;
+        endSeconds = builder.carEndSeconds;
     }
 
     public Elevator getElevator() { return elevator; }
@@ -117,11 +131,16 @@ public final class SingleCarSimulation {
         return low;
     }
 
+    interface Completion { void arrived(ElevatorRide ride); }
+
     private static final class Passenger {
         final ElevatorRequest request;
+        final Completion completion;
         double boarded = Double.NaN, arrived = Double.NaN;
         int denied;
-        Passenger(ElevatorRequest request) { this.request = request; }
+        Passenger(ElevatorRequest request, Completion completion) {
+            this.request = request; this.completion = completion;
+        }
     }
 
     private static final class Frame {
@@ -136,7 +155,7 @@ public final class SingleCarSimulation {
     }
 
     // 같은 시각에는 승객 도착을 먼저 등록하고 상태 변경 후의 판단을 마지막에 처리한다.
-    private enum Kind { REQUEST, ARRIVE, OPENED, ALIGHTED, BOARDED, CLOSED, WAKE }
+    private enum Kind { ACTIVITY, REQUEST, ARRIVE, OPENED, ALIGHTED, CONTINUE_SERVICE, BOARDED, CLOSED, WAKE }
 
     private static final class Event {
         final double time;
@@ -144,13 +163,17 @@ public final class SingleCarSimulation {
         final Passenger passenger;
         final int floor;
         final long serial;
+        final Runnable activity;
         Event(double time, Kind kind, Passenger passenger, int floor, long serial) {
+            this(time, kind, passenger, floor, serial, null);
+        }
+        Event(double time, Kind kind, Passenger passenger, int floor, long serial, Runnable activity) {
             this.time = time; this.kind = kind; this.passenger = passenger;
-            this.floor = floor; this.serial = serial;
+            this.floor = floor; this.serial = serial; this.activity = activity;
         }
     }
 
-    private static final class Builder {
+    static final class Builder {
         final Elevator elevator;
         final ElevatorRunSettings settings;
         final List<Floor> stops;
@@ -174,7 +197,7 @@ public final class SingleCarSimulation {
         });
         int floor, direction;
         long serial;
-        double time;
+        double time, carEndSeconds;
         ElevatorCarSnapshot.Phase phase = ElevatorCarSnapshot.Phase.IDLE;
 
         Builder(Elevator elevator, ElevatorRunSettings settings, ElevatorDemand demand) {
@@ -186,21 +209,42 @@ public final class SingleCarSimulation {
             });
             floor = stops.indexOf(settings.getInitialFloor());
             time = settings.getStartSeconds();
+            carEndSeconds = time;
             record(time, stops.get(floor));
             for (ElevatorRequest request : demand.getRequests()) {
-                Passenger passenger = new Passenger(request);
-                passengers.put(request.getId(), passenger);
-                schedule(request.getRequestedSeconds(), Kind.REQUEST, passenger, -1);
+                addRequest(request, null);
             }
+        }
+
+        void addRequest(ElevatorRequest request, Completion completion) {
+            if (request.getRequestedSeconds() < time || passengers.containsKey(request.getId())) {
+                throw new IllegalArgumentException("승강기 요청의 시각 또는 식별자가 잘못되었습니다.");
+            }
+            Passenger passenger = new Passenger(request, completion);
+            passengers.put(request.getId(), passenger);
+            schedule(request.getRequestedSeconds(), Kind.REQUEST, passenger, -1);
+        }
+
+        void activity(double at, Runnable activity) {
+            if (!Double.isFinite(at) || at < time || activity == null) {
+                throw new IllegalArgumentException("캠퍼스 후속 사건은 현재 이후의 유한한 시각이어야 합니다.");
+            }
+            events.add(new Event(at, Kind.ACTIVITY, null, -1, serial++, activity));
         }
 
         void run() {
             while (!events.isEmpty()) {
                 Event event = events.remove();
                 time = event.time;
+                if (event.kind != Kind.ACTIVITY) carEndSeconds = time;
                 switch (event.kind) {
+                    case ACTIVITY:
+                        event.activity.run();
+                        break;
                     case REQUEST:
-                        waiting.add(event.passenger);
+                        int index = 0;
+                        while (index < waiting.size() && compareRequests(waiting.get(index), event.passenger) < 0) index++;
+                        waiting.add(index, event.passenger);
                         if (phase == ElevatorCarSnapshot.Phase.IDLE) schedule(time, Kind.WAKE, null, -1);
                         break;
                     case ARRIVE:
@@ -209,12 +253,17 @@ public final class SingleCarSimulation {
                         schedule(time, Kind.WAKE, null, floor);
                         break;
                     case OPENED:
+                    case CONTINUE_SERVICE:
                         unloadNext();
                         break;
                     case ALIGHTED:
                         riders.remove(event.passenger);
                         event.passenger.arrived = time;
-                        unloadNext();
+                        if (event.passenger.completion != null) {
+                            event.passenger.completion.arrived(new ElevatorRide(event.passenger.request,
+                                    event.passenger.boarded, time, event.passenger.denied));
+                        }
+                        schedule(time, Kind.CONTINUE_SERVICE, null, -1);
                         break;
                     case BOARDED:
                         boardNext();
@@ -234,6 +283,11 @@ public final class SingleCarSimulation {
 
         void schedule(double at, Kind kind, Passenger passenger, int destination) {
             events.add(new Event(at, kind, passenger, destination, serial++));
+        }
+
+        int compareRequests(Passenger a, Passenger b) {
+            int order = Double.compare(a.request.getRequestedSeconds(), b.request.getRequestedSeconds());
+            return order == 0 ? a.request.getId().compareTo(b.request.getId()) : order;
         }
 
         double after(double seconds) {
