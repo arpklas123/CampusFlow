@@ -164,6 +164,10 @@ public final class QueryFlow {
         }
     }
 
+    ChatAnswer answerContext(QueryCondition condition, QueryScreenContext screen) {
+        return snapshotAnswer(validator.validate(applyScreenSelection(condition, screen), screen));
+    }
+
     private ChatAnswer snapshotAnswer(ValidatedQuery query) {
         QueryResult result = service.query(query);
         boolean emptyRank = isEmptyRank(result);
@@ -252,7 +256,8 @@ public final class QueryFlow {
         }
         if (row.isWalk()) {
             return query.getPlaceDisplayName() + " " + row.getDisplayName() + "의 " + time
-                    + " 구간 이동 인원은 " + row.getCount() + "명입니다.";
+                    + " 구간 이동 인원은 " + row.getCount() + "명, 진입 대기는 " + row.getQueuedTotal()
+                    + "명(시작점 " + row.getQueuedFrom() + "명, 끝점 " + row.getQueuedTo() + "명)입니다.";
         }
         String summary = query.getPlaceDisplayName() + " " + row.getDisplayName() + "은 " + time
                 + "에 " + row.getCount() + "명입니다";
@@ -345,6 +350,10 @@ public final class QueryFlow {
         }
 
         public String getSummary() { return summary; }
+
+        ChatAnswer withContext(String context) {
+            return new ChatAnswer(context + "\n" + summary, evidence, firstQuery, secondQuery, leadEvidence);
+        }
         public String getEvidence() { return evidence; }
         public ValidatedQuery getFirstQuery() { return firstQuery; }
         public ValidatedQuery getSecondQuery() { return secondQuery; }

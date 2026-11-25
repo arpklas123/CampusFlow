@@ -91,6 +91,11 @@ public final class QueryPrompt {
 
     /** 개인정보 검사를 거친 질문에서 모델 입력과 응답 대조용 조건을 함께 만든다. */
     public Prepared prepare(String question) {
+        validateInput(question);
+        return prepareChecked(question);
+    }
+
+    void validateInput(String question) {
         if (question == null || question.isBlank()) {
             throw new IllegalArgumentException("해석할 질문이 필요합니다.");
         }
@@ -100,6 +105,9 @@ public final class QueryPrompt {
         if (containsIndividualLookupIntent(question)) {
             throw new IllegalArgumentException("개인 대상 조회 요청은 지원하지 않습니다.");
         }
+    }
+
+    Prepared prepareChecked(String question) {
         String normalized = QueryQuestion.normalizeInput(question);
         List<String> registeredPlaces = placesByLength();
         String outsideKnownFields = outsideKnownFields(normalized, registeredPlaces);
@@ -264,7 +272,7 @@ public final class QueryPrompt {
     }
 
     /** 장소 이름 안의 일부 문자열이 먼저 치환되지 않도록 긴 이름부터 반환한다. */
-    private List<String> placesByLength() {
+    List<String> placesByLength() {
         List<String> names = new java.util.ArrayList<String>(placeNames());
         names.sort((first, second) -> Integer.compare(second.length(), first.length()));
         return names;

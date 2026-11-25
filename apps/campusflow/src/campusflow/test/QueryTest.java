@@ -18,6 +18,7 @@ import campusflow.simulation.SimulationEngine;
 import campusflow.simulation.SimulationSnapshot;
 import campusflow.simulation.WalkMetrics;
 import campusflow.simulation.query.QueryCondition;
+import campusflow.simulation.query.QueryConversation;
 import campusflow.simulation.query.QueryDataContext;
 import campusflow.simulation.query.QueryJsonParser;
 import campusflow.simulation.query.QueryPrompt;
@@ -666,6 +667,7 @@ public class QueryTest implements TestSuite {
         naturalQuestionQa(check, queryPrompt, flow, loadedEngine, data.getCampus());
         floorRangeQa(check, queryPrompt, flow, loadedEngine);
         shortQuestionQa(check, queryPrompt, flow, loadedEngine);
+        conversationQa(check, queryPrompt, flow, loadedEngine);
         String morningQuery = "{\"query_type\":\"snapshot_rank\",\"day\":\"월\",\"time\":\"09:00\","
                 + "\"building_id\":\"공학관\",\"targets\":[\"floor\"],\"metric\":\"occupancy_ratio\"}";
         check.truth("프로젝트 CSV 챗봇은 09:00부터 조회 가능",
@@ -1066,6 +1068,66 @@ public class QueryTest implements TestSuite {
         check.truth("두 시점 추천 질문은 화면 시각과 관계없이 월요일 11시와 13시를 비교",
                 !suggestion.hasFloorRange() && suggestedAnswer.getEvidence().contains("월요일 11:00과 월요일 13:00")
                         && suggestedAnswer.getEvidence().contains("조회 장소: 공학관"));
+    }
+
+    private void conversationQa(Assertions check, QueryPrompt prompt, QueryFlow flow, SimulationEngine engine)
+            throws Exception {
+        QueryConversation.Interpreter noNetwork = new QueryConversation.Interpreter() {
+            @Override public String interpret(String ignored) {
+                throw new AssertionError("이 맥락 조회는 외부 LLM을 호출하지 않아야 합니다.");
+            }
+        };
+        QueryScreenContext screen = new QueryScreenContext("목", 16 * 60);
+        QueryConversation empty = new QueryConversation();
+        QueryConversation.Turn first = empty.answer("월요일 14:30 공학관 인원", screen, prompt, flow, noNetwork);
+        QueryConversation.Turn followed = first.conversation().answer("그럼 인문관은?", screen, prompt, flow, noNetwork);
+        ValidatedQuery query = followed.answer().getFirstQuery();
+        check.truth("후속 질문은 새 장소에 이전 조회 시점과 지표를 유지하고 적용 조건을 표시",
+                query != null && query.getPlaceDisplayName().equals("인문관") && query.getDay().equals("월")
+                        && query.getTimeMinutes() == 870 && query.getMetric() == QueryCondition.Metric.COUNT
+                        && followed.answer().getSummary().contains("이전 조회에서 조건 이어받음"));
+        QueryConversation.Turn explicit = followed.conversation()
+                .answer("그럼 수요일 11시 3층은?", screen, prompt, flow, noNetwork);
+        ValidatedQuery overridden = explicit.answer().getFirstQuery();
+        check.truth("후속 질문에서 새 시각과 층을 적으면 이전 값 대신 사용",
+                overridden != null && overridden.getDay().equals("수") && overridden.getTimeMinutes() == 660
+                        && overridden.getPlaceDisplayName().equals("인문관") && overridden.getSelectedFloor().getLevel() == 3);
+        check.truth("초기 상태에는 이어받을 조회가 없음",
+                empty.answer("그럼 인문관은?", screen, prompt, flow, noNetwork).answer().getFirstQuery() == null);
+
+        QueryConversation.Turn missingDay = empty.answer("오전 10시 공학관 층 혼잡도 알려줘", screen, prompt, flow, noNetwork);
+        check.truth("요일 누락은 조회 없이 요일을 확인",
+                missingDay.answer().getFirstQuery() == null && missingDay.answer().getSummary().contains("요일"));
+        QueryConversation.Turn wrongSlot = missingDay.conversation().answer("11시", screen, prompt, flow, noNetwork);
+        QueryConversation.Turn filledDay = wrongSlot.conversation().answer("화요일", screen, prompt, flow, noNetwork);
+        check.truth("다른 필드 답변 뒤에도 요청한 요일로 구조화된 조회를 완성",
+                wrongSlot.answer().getFirstQuery() == null && filledDay.answer().getFirstQuery() != null
+                        && filledDay.answer().getFirstQuery().getDay().equals("화")
+                        && filledDay.answer().getFirstQuery().getTimeMinutes() == 600
+                        && filledDay.answer().getSummary().contains("확인한 조건 적용"));
+        QueryConversation.Turn missingHour = empty.answer("월요일 인문관 3층 인원", screen, prompt, flow, noNetwork);
+        QueryConversation.Turn filledHour = missingHour.conversation().answer("오후 2시", screen, prompt, flow, noNetwork);
+        check.truth("빠진 시각을 답하면 처음 지정한 요일과 층을 유지",
+                filledHour.answer().getFirstQuery() != null && filledHour.answer().getFirstQuery().getDay().equals("월")
+                        && filledHour.answer().getFirstQuery().getTimeMinutes() == 840
+                        && filledHour.answer().getFirstQuery().getSelectedFloor().getLevel() == 3);
+
+        check.truth("이전 조회가 있어도 화면 참조에 선택이 없으면 선택을 요청",
+                followed.conversation().answer("여기 대기 인원은?", screen, prompt, flow, noNetwork)
+                        .answer().getSummary().contains("보행로를 선택"));
+        SimulationSnapshot snapshot = engine.snapshotAt("화", 660);
+        for (Map.Entry<Link, WalkMetrics> found : snapshot.getWalkMetrics().entrySet()) {
+            WalkMetrics metrics = found.getValue();
+            if (metrics.capacity <= 0 || metrics.source == null || metrics.source.isBlank()) continue;
+            QueryConversation.Turn current = followed.conversation().answer("여기 대기 인원은?",
+                    new QueryScreenContext("화", 660, null, found.getKey()), prompt, flow, noNetwork);
+            check.truth("여기는 이전 건물·시각 대신 화면의 선택 보행로와 전송 시각을 사용",
+                    current.answer().getFirstQuery() != null && current.answer().getFirstQuery().getSelectedLink() == found.getKey()
+                            && current.answer().getFirstQuery().getTimeMinutes() == 660
+                            && current.answer().getSummary().contains("진입 대기는 " + metrics.queued + "명"));
+            return;
+        }
+        check.fail("화면 맥락 테스트에 사용할 등록 보행로 시나리오가 없습니다.");
     }
 
     private void shortQuestionQa(Assertions check, QueryPrompt prompt, QueryFlow flow, SimulationEngine engine)

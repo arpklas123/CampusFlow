@@ -20,6 +20,7 @@ final class QueryQuestion {
                     + "|(?<named>정오|자정)|(?<screen>지금|현재(?:\\s*화면)?)");
     private static final Pattern FLOOR = Pattern.compile("(?<![0-9])(?:지하\\s*|[Bb])?\\d{1,2}\\s*층");
     private static final Pattern SHORT_REMAINDER = Pattern.compile("(?:[\\s\\p{P}]|와|과)*");
+    private static final Pattern CONTEXT_REMAINDER = Pattern.compile("(?:[\\s\\p{P}]|은|는|요)*");
     private static final Pattern LIST_METRIC = Pattern.compile(
             "(?:(?:건물\\s*)?전체\\s*)?(?:혼잡도|점유율|인원)(?:을|를)?(?:\\s*알려줘)?");
     private static final Pattern JOINED_WEEKDAY = Pattern.compile(
@@ -47,9 +48,11 @@ final class QueryQuestion {
     private final QueryCondition.Metric metric;
     private final boolean shortSnapshot;
     private final boolean multiTimeComparison;
+    private final String contextRemainder;
     private final Set<QueryCondition.Target> targets = EnumSet.noneOf(QueryCondition.Target.class);
     private final List<TimePoint> points = new ArrayList<TimePoint>();
     private int explicitDays;
+    private String explicitDay;
     private boolean missingDay;
     private boolean unpairedDay;
     private boolean rangeConnector;
@@ -73,6 +76,10 @@ final class QueryQuestion {
     }
 
     QueryQuestion(String question, List<String> registeredPlaces) {
+        this(question, registeredPlaces, false);
+    }
+
+    private QueryQuestion(String question, List<String> registeredPlaces, boolean allowIncompleteTime) {
         String text = Normalizer.normalize(question, Normalizer.Form.NFKC);
         if (RELATIVE.matcher(text).find()) {
             throw new IllegalArgumentException("확인 필요: 조회할 장소와 요일·시각을 명시해 주세요.");
@@ -112,6 +119,7 @@ final class QueryQuestion {
         readTimes(remaining);
         int explicitTimes = explicitTimeCount();
         String withoutFloor = FLOOR.matcher(withoutTime).replaceAll(" ");
+        contextRemainder = withoutFloor;
         String shortRemainder = withoutFloor;
         if (explicitTimes > 1 || targets.isEmpty()) {
             shortRemainder = LIST_METRIC.matcher(shortRemainder).replaceAll(" ");
@@ -142,9 +150,11 @@ final class QueryQuestion {
         metric = targets.contains(QueryCondition.Target.WALK) || countRequested && !ratioRequested
                 ? QueryCondition.Metric.COUNT : ratioRequested && !countRequested
                 ? QueryCondition.Metric.OCCUPANCY_RATIO : null;
-        if (missingDay || (explicitDays > 0 && explicitTimes == 0)) {
-            String missing = explicitTimes == 0 ? "시각" : "요일";
-            throw new IllegalArgumentException("확인 필요: 조회할 " + missing + "을 알려주세요.");
+        if (!allowIncompleteTime && (missingDay || (explicitDays > 0 && explicitTimes == 0))) {
+            String message = "확인 필요: 조회할 " + (explicitTimes == 0 ? "시각" : "요일") + "을 알려주세요.";
+            QueryCondition draft = missingTimeDraft(explicitTimes, ranking);
+            if (draft != null) throw new MissingTime(message, draft);
+            throw new IllegalArgumentException(message);
         }
         if (!rangeConnector && explicitDays > 1 && unpairedDay) {
             throw new IllegalArgumentException("확인 필요: 시각이 빠진 요일에도 조회할 시각을 적어 주세요.");
@@ -179,6 +189,7 @@ final class QueryQuestion {
         while (matcher.find()) {
             if (matcher.group("day") != null) {
                 onlyDay = matcher.group("day");
+                explicitDay = onlyDay;
                 explicitDays++;
             }
         }
@@ -208,6 +219,51 @@ final class QueryQuestion {
             }
         }
         unpairedDay |= dayNeedsTime;
+    }
+
+    private QueryCondition missingTimeDraft(int explicitTimes, boolean rankRequested) {
+        if (place == null || explicitTimes > 1 || points.size() != explicitTimes || explicitDays > 1
+                || type == QueryCondition.Type.COMPARE || type == QueryCondition.Type.CURRENT_SUMMARY) return null;
+        QueryCondition.Type draftType = type;
+        if (draftType == null && (rankRequested || !targets.isEmpty())) {
+            draftType = QueryCondition.Type.SNAPSHOT_RANK;
+        } else if (draftType == null && metric == QueryCondition.Metric.OCCUPANCY_RATIO) {
+            draftType = QueryCondition.Type.BUILDING_COUNT;
+        }
+        if (draftType == null) return null;
+        List<QueryCondition.Target> draftTargets = targets.isEmpty() ? List.of(QueryCondition.Target.FLOOR) : List.copyOf(targets);
+        QueryCondition.Metric draftMetric = draftType == QueryCondition.Type.BUILDING_COUNT ? QueryCondition.Metric.COUNT
+                : metric == null ? QueryCondition.Metric.OCCUPANCY_RATIO : metric;
+        return new QueryCondition(draftType, explicitDay, explicitTimes == 0 ? -1 : points.get(0).minutes(),
+                false, null, -1, false, place, draftTargets, draftMetric, floor);
+    }
+
+    static ContextFields followUpFields(String question, List<String> registeredPlaces) {
+        QueryQuestion parsed = new QueryQuestion(normalizeInput(question), registeredPlaces, true);
+        if (parsed.explicitDays > 1 || parsed.points.size() > 1 || !CONTEXT_REMAINDER.matcher(parsed.contextRemainder).matches()) {
+            return null;
+        }
+        TimePoint point = parsed.points.isEmpty() ? null : parsed.points.get(0);
+        return new ContextFields(parsed.place, parsed.floor, parsed.explicitDay, point == null ? -1 : point.minutes(),
+                point != null && point.screen());
+    }
+
+    static ContextFields timeReply(String answer) {
+        Matcher matcher = TIME.matcher(normalizeInput(answer).replaceFirst("[\\s?!.]+$", "").strip());
+        if (!matcher.matches() || matcher.group("screen") != null) return null;
+        String day = matcher.group("day");
+        return new ContextFields(null, null, day, day == null ? minutes(matcher) : -1, false);
+    }
+
+    record ContextFields(String place, String floor, String day, int minute, boolean screen) {}
+
+    static final class MissingTime extends IllegalArgumentException {
+        final QueryCondition draft;
+
+        MissingTime(String message, QueryCondition draft) {
+            super(message);
+            this.draft = draft;
+        }
     }
 
     private void validateFloorRange() {
