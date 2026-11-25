@@ -1112,6 +1112,34 @@ public class QueryTest implements TestSuite {
                         && filledHour.answer().getFirstQuery().getTimeMinutes() == 840
                         && filledHour.answer().getFirstQuery().getSelectedFloor().getLevel() == 3);
 
+        QueryConversation.Turn missingPlace = empty.answer("월요일 11시 3층 혼잡도", screen, prompt, flow, noNetwork);
+        check.truth("건물이 빠진 질문에서는 건물을 확인", missingPlace.answer().getFirstQuery() == null
+                && missingPlace.answer().getSummary().contains("건물 이름"));
+        QueryConversation.Turn wrongPlaceSlot = missingPlace.conversation().answer("12시", screen, prompt, flow, noNetwork);
+        ValidatedQuery completedPlace = wrongPlaceSlot.conversation()
+                .answer("인문관", screen, prompt, flow, noNetwork).answer().getFirstQuery();
+        check.truth("건물 답변만 보충하면 원래 요일·시각·층·지표를 유지",
+                completedPlace != null && completedPlace.getPlaceDisplayName().equals("인문관")
+                        && completedPlace.getSelectedFloor().getLevel() == 3 && completedPlace.getDay().equals("월")
+                        && completedPlace.getTimeMinutes() == 660
+                        && completedPlace.getMetric() == QueryCondition.Metric.OCCUPANCY_RATIO);
+
+        QueryConversation.Turn missingMetric = empty.answer("공학관 월요일 11시 층별", screen, prompt, flow, noNetwork);
+        check.truth("층별 지표가 빠지면 인원과 점유율 중 선택하도록 안내",
+                missingMetric.answer().getFirstQuery() == null && missingMetric.answer().getSummary().contains("어떤 지표"));
+        ValidatedQuery completedMetric = missingMetric.conversation()
+                .answer("인원으로", screen, prompt, flow, noNetwork).answer().getFirstQuery();
+        check.truth("지표 답변만 보충하면 기존 장소와 시각으로 층별 조회",
+                completedMetric != null && completedMetric.getType() == QueryCondition.Type.SNAPSHOT_RANK
+                        && completedMetric.getPlaceDisplayName().equals("공학관") && completedMetric.getDay().equals("월")
+                        && completedMetric.getTimeMinutes() == 660 && completedMetric.getMetric() == QueryCondition.Metric.COUNT);
+        QueryScreenContext changedScreen = new QueryScreenContext("금", 10 * 60);
+        ValidatedQuery completedScreen = empty.answer("지금 3층 혼잡도", screen, prompt, flow, noNetwork).conversation()
+                .answer("인문관", changedScreen, prompt, flow, noNetwork).answer().getFirstQuery();
+        check.truth("확인 중 화면이 바뀌어도 처음 질문의 화면 시각을 사용",
+                completedScreen != null && completedScreen.getDay().equals("목")
+                        && completedScreen.getTimeMinutes() == 960);
+
         check.truth("이전 조회가 있어도 화면 참조에 선택이 없으면 선택을 요청",
                 followed.conversation().answer("여기 대기 인원은?", screen, prompt, flow, noNetwork)
                         .answer().getSummary().contains("보행로를 선택"));
@@ -1302,6 +1330,19 @@ public class QueryTest implements TestSuite {
         QueryPrompt.Prepared second = prompt.prepare("월요일 11시에서 13시 사이 인문관 3층 얼마나 혼잡한지 알려줘");
         check.truth("캡처의 두 질문은 API 없이 시간 구간으로 처리", first.hasFloorRange() && second.hasFloorRange());
         QueryFlow.ChatAnswer answer = flow.answerFloorRange(first);
+        QueryPrompt.Prepared varied = prompt.prepare("월요일 11시에서 13시 사이 인문관 3층 혼잡도를 훑어봐");
+        String rangeJson = "{\"query_type\":\"time_range\",\"building_id\":\"인문관\",\"floor\":\"3층\","
+                + "\"day\":\"월\",\"time\":\"11:00\",\"end_time\":\"13:00\",\"targets\":[\"floor\"],\"metric\":\"occupancy_ratio\"}";
+        check.truth("낯선 표현의 구간 질문은 모델을 거침", !varied.hasFloorRange() && varied.getText().contains("time_range"));
+        check.same("모델과 단축 입력의 같은 구간은 같은 집계", answer.getSummary(),
+                flow.answerForChat(rangeJson, null, varied).getSummary());
+        for (String altered : new String[] {rangeJson.replace("13:00", "13:01"), rangeJson.replace("11:00", "11:01"),
+                rangeJson.replace("인문관", "공학관"), rangeJson.replace("3층", "2층"),
+                rangeJson.replace("time_range", "floor_snapshot").replace("\"end_time\":\"13:00\",", ""),
+                rangeJson.replace("occupancy_ratio", "count"), rangeJson.replace("\"day\":\"월\",", "\"day\":\"화\",")}) {
+            check.truth("질문과 달라진 모델 구간 조건은 실행하지 않음", flow.answerForChat(altered, null, varied).getFirstQuery() == null);
+        }
+        check.truth("질문 근거 없는 모델 구간은 실행하지 않음", flow.answerForChat(rangeJson, null).getFirstQuery() == null);
         check.same("두 가지 표현은 같은 구간 결과", answer.getSummary(), flow.answerFloorRange(second).getSummary());
         check.same("부터·까지 표기도 같은 구간 결과", answer.getSummary(), flow.answerFloorRange(
                 prompt.prepare("월요일 11시부터 13시까지 인문관 3층 혼잡도")).getSummary());

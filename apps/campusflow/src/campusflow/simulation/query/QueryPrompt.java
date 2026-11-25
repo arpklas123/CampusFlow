@@ -44,7 +44,7 @@ public final class QueryPrompt {
                     + "생년월일|계좌|개인\\s*기록|시간표|성적표|출석\\s*기록|"
                     + "(?<![가-힣])[가-힣]{2,4}\\s*(?:씨|님)(?=$|[\\s\\p{P}]|은|는|이|가|도|과|와|랑|한테|에게|께))");
     private static final Pattern SUPPORTED_AGGREGATE_INTENT = Pattern.compile(
-            "(?:혼잡|점유율|인원|몇\\s*명|층|계단|보행로|진입\\s*대기|이동\\s*인원|몰리|붐비|비교|요약|"
+            "(?:혼잡|점유율|인원|몇\\s*명|층|계단|보행로|진입\\s*대기|이동\\s*인원|몰[리려]|붐비|비교|요약|"
                     + "현재\\s*선택|선택\\s*(?:결과|대상)|어때)");
     private static final Pattern SUPPORTED_QUERY_WORD = Pattern.compile(
             "(?:(?:장소|건물|캠퍼스|학교|시설|현재|지금|오늘|내일|어제|이번|다음|지난|주|달|학기|"
@@ -117,12 +117,10 @@ public final class QueryPrompt {
                     "지원 범위 밖 표현이 포함되어 요청을 전송하지 않았습니다. 캠퍼스 혼잡도·이동 인원·시점 비교 질문을 사용해 주세요.");
         }
         QueryQuestion verified = new QueryQuestion(normalized, registeredPlaces);
+        if (knownVocabulary) verified.checkMissingField();
         boolean aggregateRequest = SUPPORTED_AGGREGATE_INTENT.matcher(normalized).find();
         if (knownVocabulary && (verified.hasFloorRange() || verified.hasShortSnapshot())) {
             return new Prepared(null, verified);
-        }
-        if (!knownVocabulary && verified.hasFloorRange()) {
-            throw new IllegalArgumentException("확인 필요: 구간에서 조회할 건물 또는 층과 지표를 알려주세요.");
         }
         boolean canInterpret = knownVocabulary ? aggregateRequest
                 : verified.hasPlace() && (aggregateRequest || verified.hasExplicitTime());
@@ -132,8 +130,12 @@ public final class QueryPrompt {
         String prompt = "CampusFlow 질문을 조회 조건 JSON 객체 하나로 변환하세요. "
                 + "JSON 이외의 설명이나 코드 블록은 출력하지 마세요. "
                 + "허용 필드: query_type, day, time, comparison_day, comparison_time, "
-                + "use_screen_time, comparison_use_screen_time, building_id, floor, targets, metric. "
-                + "query_type 허용값은 building_count, floor_snapshot, snapshot_rank, compare, current_summary 다섯 개입니다. "
+                + "use_screen_time, comparison_use_screen_time, building_id, floor, targets, metric, end_time. "
+                + "query_type 허용값은 building_count, floor_snapshot, snapshot_rank, compare, current_summary, time_range입니다. "
+                + "같은 요일에서 연속된 시간 구간의 집계를 물으면 time_range와 day, time(시작), end_time(종료)을 쓰세요. "
+                + "time_range의 targets는 [\"floor\"]입니다. 특정 층이 명시되면 floor는 필수이며, "
+                + "건물 전체인 경우에만 floor를 생략하고 metric=count를 쓰세요. "
+                + "end_time은 time_range에서만 쓰세요. 각각의 시점을 비교하는 질문은 time_range가 아닙니다. "
                 + "건물에 사람이 얼마나 모였는지 묻는 단일 시점 질문은 building_count, targets=[\"floor\"], metric=count입니다. "
                 + "층·계단·보행로 중 어느 곳이 가장 혼잡한지나 순위를 물을 때 snapshot_rank를 쓰세요. "
                 + "특정 층은 floor_snapshot과 targets=[\"floor\"]로 지정하고 floor에는 '5층' 같은 층 표기를 쓰세요. "
@@ -173,6 +175,9 @@ public final class QueryPrompt {
                 + "{\"query_type\":\"building_count\",\"building_id\":\"예시관\",\"day\":\"화\",\"time\":\"11:00\",\"targets\":[\"floor\"],\"metric\":\"count\"}. "
                 + "'예시관에서 제일 북적이는 층이 어디야?' → "
                 + "{\"query_type\":\"snapshot_rank\",\"building_id\":\"예시관\",\"use_screen_time\":true,\"targets\":[\"floor\"],\"metric\":\"occupancy_ratio\"}. "
+                + "'수요일 10시부터 11시까지 예시관 5층 혼잡도를 훑어봐' → "
+                + "{\"query_type\":\"time_range\",\"building_id\":\"예시관\",\"floor\":\"5층\",\"day\":\"수\","
+                + "\"time\":\"10:00\",\"end_time\":\"11:00\",\"targets\":[\"floor\"],\"metric\":\"occupancy_ratio\"}. "
                 + "예시 장소와 시각을 실제 질문에 복사하지 마세요. "
                 + "지원되지 않는 요청은 비슷한 기능으로 바꾸지 말고 확인이 필요하다고 답하세요. "
                 + "실제 현재 시각 값은 제공되지 않으므로 이를 임의로 채우지 마세요. "
@@ -195,7 +200,7 @@ public final class QueryPrompt {
             this.question = question;
         }
 
-        public boolean hasFloorRange() { return question.hasFloorRange(); }
+        public boolean hasFloorRange() { return text == null && question.hasFloorRange(); }
         public boolean hasShortSnapshot() { return question.hasShortSnapshot(); }
 
         public String getText() {

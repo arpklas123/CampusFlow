@@ -4,13 +4,14 @@ import campusflow.model.LinkType;
 import campusflow.model.Schedule;
 import campusflow.simulation.query.QueryFlow.ChatAnswer;
 import campusflow.simulation.query.QueryQuestion.ContextFields;
+import campusflow.simulation.query.QueryQuestion.NeedsClarification;
 
 import java.io.IOException;
 import java.util.List;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-/** 채팅 세션의 마지막 검증 조회와 확인을 기다리는 시각 조건. 원문 대화는 저장하지 않는다. */
+/** 채팅 세션의 마지막 검증 조회와 확인 중인 조건. 원문 대화는 저장하지 않는다. */
 public final class QueryConversation {
     private static final Pattern FOLLOW_UP = Pattern.compile("^(?:그럼|그러면|그렇다면)[\\s,]+(.+)$");
     private static final Pattern SCREEN_REFERENCE = Pattern.compile(
@@ -18,15 +19,18 @@ public final class QueryConversation {
                     + "(?:(?:\\s|은|는|을|를|요|인원|몇\\s*명|있어|있나요|알려줘|어때|\\?|\\.)*)$");
 
     private final ValidatedQuery previous;
-    private final QueryCondition waitingForTime;
+    private final Pending pending;
+
+    private record Pending(QueryCondition draft, QueryQuestion.MissingField field, String message,
+                           QueryScreenContext screen) {}
 
     public QueryConversation() {
         this(null, null);
     }
 
-    private QueryConversation(ValidatedQuery previous, QueryCondition waitingForTime) {
+    private QueryConversation(ValidatedQuery previous, Pending pending) {
         this.previous = previous;
-        this.waitingForTime = waitingForTime;
+        this.pending = pending;
     }
 
     public interface Interpreter {
@@ -46,9 +50,9 @@ public final class QueryConversation {
         Matcher followUp = FOLLOW_UP.matcher(text);
         if (followUp.matches()) return followUp(followUp.group(1), prompt, screen, flow);
 
-        if (waitingForTime != null) {
-            ContextFields reply = QueryQuestion.timeReply(text);
-            if (reply != null) return completeTime(reply, screen, flow);
+        if (pending != null) {
+            Turn completed = completePending(text, prompt, flow);
+            if (completed != null) return completed;
         }
 
         try {
@@ -61,10 +65,11 @@ public final class QueryConversation {
                 return new Turn(answer, new QueryConversation(answer.getFirstQuery(), null));
             }
             ChatAnswer answer = flow.answerForChat(interpreter.interpret(prepared.getText()), screen, prepared);
+            if (prepared.question.hasFloorRange()) return new Turn(answer, new QueryConversation());
             return remember(answer);
-        } catch (QueryQuestion.MissingTime missing) {
+        } catch (NeedsClarification missing) {
             return new Turn(new ChatAnswer(missing.getMessage(), ""),
-                    new QueryConversation(previous, missing.draft));
+                    new QueryConversation(previous, new Pending(missing.draft, missing.field, missing.getMessage(), screen)));
         }
     }
 
@@ -108,17 +113,35 @@ public final class QueryConversation {
         return execute(condition, screen, flow, "이전 조회에서 조건 이어받음");
     }
 
-    private Turn completeTime(ContextFields reply, QueryScreenContext screen, QueryFlow flow) {
-        String day = waitingForTime.getDay();
-        int minute = waitingForTime.getTimeMinutes();
-        if (day == null && reply.day() != null) day = reply.day();
-        else if (minute < 0 && reply.minute() >= 0) minute = reply.minute();
-        else return notice(day == null ? "조회할 요일을 알려주세요." : "조회할 시각을 알려주세요.");
-
-        QueryCondition condition = new QueryCondition(waitingForTime.getType(), day, minute, false,
-                null, -1, false, waitingForTime.getPlaceText(), waitingForTime.getTargets(),
-                waitingForTime.getMetric(), waitingForTime.getFloorText());
-        return execute(condition, screen, flow, "확인한 조건 적용");
+    private Turn completePending(String text, QueryPrompt prompt, QueryFlow flow) {
+        QueryCondition draft = pending.draft();
+        String day = draft.getDay();
+        int minute = draft.getTimeMinutes();
+        String place = draft.getPlaceText();
+        QueryCondition.Metric metric = draft.getMetric();
+        switch (pending.field()) {
+            case DAY, TIME -> {
+                ContextFields reply = QueryQuestion.timeReply(text);
+                if (reply == null) return null;
+                if (day == null && reply.day() != null) day = reply.day();
+                else if (minute < 0 && reply.minute() >= 0) minute = reply.minute();
+                else return notice(pending.message());
+            }
+            case PLACE -> {
+                ContextFields reply = QueryQuestion.followUpFields(text, prompt.placesByLength());
+                if (reply == null) return null;
+                if (reply.place() == null || reply.floor() != null || reply.day() != null
+                        || reply.minute() >= 0 || reply.screen()) return notice(pending.message());
+                place = reply.place();
+            }
+            case METRIC -> {
+                metric = QueryQuestion.metricReply(text);
+                if (metric == null) return null;
+            }
+        }
+        QueryCondition condition = new QueryCondition(draft.getType(), day, minute, draft.usesScreenTime(),
+                null, -1, false, place, draft.getTargets(), metric, draft.getFloorText());
+        return execute(condition, pending.screen(), flow, "확인한 조건 적용");
     }
 
     private Turn execute(QueryCondition condition, QueryScreenContext screen, QueryFlow flow, String context) {

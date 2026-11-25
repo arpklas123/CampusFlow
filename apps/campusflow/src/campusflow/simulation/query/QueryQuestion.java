@@ -32,6 +32,10 @@ final class QueryQuestion {
     private static final Pattern BARE_RANGE_END = Pattern.compile(
             "((?:\\d{1,2}:\\d{1,2}|\\d{1,2}\\s*시)\\s*[~–-]\\s*\\d{1,2})(?![\\d:]|\\s*[시분])");
     private static final Pattern COUNT = Pattern.compile("몇\\s*명|인원|사람\\s*수");
+    private static final Pattern METRIC_REPLY = Pattern.compile(
+            "\\s*(인원(?:\\s*수)?|사람\\s*수|점유율|혼잡도)(?:으로|로|이요|요)?[\\s.!?]*");
+    private static final Pattern MISSING_METRIC_REQUEST = Pattern.compile(
+            "\\s*(?:층별|각\\s*층)?\\s*(?:어때|알려줘|알려주세요)?[\\s.!?]*");
     private static final Pattern RANK = Pattern.compile("가장|제일|순위|상위");
     private static final Pattern RATIO = Pattern.compile("점유율|혼잡");
     private static final Pattern COMPARE = Pattern.compile("비교|차이|변화|보다|증가|감소|중\\s*언제");
@@ -153,7 +157,8 @@ final class QueryQuestion {
         if (!allowIncompleteTime && (missingDay || (explicitDays > 0 && explicitTimes == 0))) {
             String message = "확인 필요: 조회할 " + (explicitTimes == 0 ? "시각" : "요일") + "을 알려주세요.";
             QueryCondition draft = missingTimeDraft(explicitTimes, ranking);
-            if (draft != null) throw new MissingTime(message, draft);
+            if (draft != null) throw new NeedsClarification(message, draft,
+                    explicitTimes == 0 ? MissingField.TIME : MissingField.DAY);
             throw new IllegalArgumentException(message);
         }
         if (!rangeConnector && explicitDays > 1 && unpairedDay) {
@@ -257,13 +262,48 @@ final class QueryQuestion {
 
     record ContextFields(String place, String floor, String day, int minute, boolean screen) {}
 
-    static final class MissingTime extends IllegalArgumentException {
-        final QueryCondition draft;
+    enum MissingField { DAY, TIME, PLACE, METRIC }
 
-        MissingTime(String message, QueryCondition draft) {
+    static final class NeedsClarification extends IllegalArgumentException {
+        final QueryCondition draft;
+        final MissingField field;
+
+        NeedsClarification(String message, QueryCondition draft, MissingField field) {
             super(message);
             this.draft = draft;
+            this.field = field;
         }
+    }
+
+    void checkMissingField() {
+        if (rangeConnector || points.size() > 1
+                || type == QueryCondition.Type.COMPARE || type == QueryCondition.Type.CURRENT_SUMMARY) return;
+        MissingField field;
+        String message;
+        if (place == null && metric != null && (type != null || !targets.isEmpty())
+                && !targets.contains(QueryCondition.Target.WALK) && !targets.contains(QueryCondition.Target.STAIR)) {
+            field = MissingField.PLACE;
+            message = "조회할 건물 이름을 알려주세요.";
+        } else if (place != null && metric == null && !shortSnapshot
+                && (floor != null || targets.equals(EnumSet.of(QueryCondition.Target.FLOOR)))
+                && MISSING_METRIC_REQUEST.matcher(contextRemainder).matches()) {
+            field = MissingField.METRIC;
+            message = "인원과 점유율 중 어떤 지표를 조회할까요?";
+        } else {
+            return;
+        }
+        QueryCondition.Type draftType = type == null ? QueryCondition.Type.SNAPSHOT_RANK : type;
+        TimePoint point = points.isEmpty() ? new TimePoint(null, -1, true, false) : points.get(0);
+        QueryCondition draft = new QueryCondition(draftType, point.day(), point.minutes(), point.screen(),
+                null, -1, false, place, List.of(QueryCondition.Target.FLOOR), metric, floor);
+        throw new NeedsClarification("확인 필요: " + message, draft, field);
+    }
+
+    static QueryCondition.Metric metricReply(String text) {
+        Matcher reply = METRIC_REPLY.matcher(text);
+        if (!reply.matches()) return null;
+        return COUNT.matcher(reply.group(1)).find()
+                ? QueryCondition.Metric.COUNT : QueryCondition.Metric.OCCUPANCY_RATIO;
     }
 
     private void validateFloorRange() {
@@ -347,6 +387,14 @@ final class QueryQuestion {
         StringBuilder result = new StringBuilder();
         if (place != null) result.append(" 장소=").append(place);
         if (floor != null) result.append(" floor=").append(floor);
+        if (rangeConnector) {
+            QueryCondition start = floorRangeStart();
+            return result.append(" query_type=time_range day=").append(start.getDay())
+                    .append(" time=").append(Schedule.formatTime(start.getTimeMinutes()))
+                    .append(" end_time=").append(Schedule.formatTime(floorRangeEnd()))
+                    .append(" targets=[floor] metric=").append(start.getMetric().name().toLowerCase(java.util.Locale.ROOT))
+                    .toString();
+        }
         if (metric != null) result.append(" metric=").append(metric.name().toLowerCase(java.util.Locale.ROOT));
         if (!targets.isEmpty()) result.append(" targets=").append(targets.toString().toLowerCase(java.util.Locale.ROOT));
         if (usesScreenTime()) result.append(" use_screen_time=true (day, time 생략)");
@@ -361,20 +409,7 @@ final class QueryQuestion {
     }
 
     void verify(QueryValidator validator, ValidatedQuery result, QueryScreenContext screen) {
-        Building building = result.getBuilding();
-        Floor selected = result.getSelectedFloor();
-        if (place == null && type != QueryCondition.Type.CURRENT_SUMMARY) {
-            throw new IllegalArgumentException("확인 필요: 조회할 건물이나 장소를 알려주세요.");
-        }
-        if ((place != null && validator.resolveBuilding(place) != building)
-                || (type != null && result.getType() != type)
-                || (metric != null && result.getMetric() != metric)
-                || (!targets.isEmpty() && (targets.size() != result.getTargets().size()
-                || !targets.containsAll(result.getTargets())))
-                || (result.getType() != QueryCondition.Type.CURRENT_SUMMARY && floor == null && selected != null)
-                || (floor != null && validator.resolveFloor(building, floor) != selected)) {
-            throw new IllegalArgumentException("확인 필요: 질문의 장소·대상·지표와 해석한 조회 조건이 다릅니다.");
-        }
+        verifyTarget(validator, result, metric);
         if (result.getType() == QueryCondition.Type.COMPARE) {
             if (points.size() != 2) {
                 throw new IllegalArgumentException("확인 필요: 비교할 두 시점의 요일과 시각을 알려주세요.");
@@ -385,6 +420,31 @@ final class QueryQuestion {
             for (TimePoint point : points) {
                 if (!point.screen()) verifyTime(point, result.getDay(), result.getTimeMinutes(), screen);
             }
+        }
+    }
+
+    void verifyRange(QueryValidator validator, ValidatedQuery start, Integer end) {
+        if (!rangeConnector || end == null || end.intValue() != floorRangeEnd()) {
+            throw new IllegalArgumentException("확인 필요: 해석한 시간 구간이 질문과 다릅니다.");
+        }
+        verifyTarget(validator, start, floor == null ? QueryCondition.Metric.COUNT : metric);
+        verifyTime(points.get(0), start.getDay(), start.getTimeMinutes(), null);
+    }
+
+    private void verifyTarget(QueryValidator validator, ValidatedQuery result, QueryCondition.Metric expectedMetric) {
+        Building building = result.getBuilding();
+        Floor selected = result.getSelectedFloor();
+        if (place == null && type != QueryCondition.Type.CURRENT_SUMMARY) {
+            throw new IllegalArgumentException("확인 필요: 조회할 건물이나 장소를 알려주세요.");
+        }
+        if ((place != null && validator.resolveBuilding(place) != building)
+                || (type != null && result.getType() != type)
+                || (expectedMetric != null && result.getMetric() != expectedMetric)
+                || (!targets.isEmpty() && (targets.size() != result.getTargets().size()
+                || !targets.containsAll(result.getTargets())))
+                || (result.getType() != QueryCondition.Type.CURRENT_SUMMARY && floor == null && selected != null)
+                || (floor != null && validator.resolveFloor(building, floor) != selected)) {
+            throw new IllegalArgumentException("확인 필요: 질문의 장소·대상·지표와 해석한 조회 조건이 다릅니다.");
         }
     }
 

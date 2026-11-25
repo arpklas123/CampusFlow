@@ -56,8 +56,11 @@ public final class QueryFlow {
     public ChatAnswer answerFloorRange(QueryPrompt.Prepared prompt) throws InterruptedException {
         QueryQuestion question = prompt.question;
         if (!question.hasFloorRange()) throw new IllegalArgumentException("조회할 시간 구간이 필요합니다.");
-        ValidatedQuery start = validator.validate(question.floorRangeStart(), null);
-        int end = question.floorRangeEnd();
+        return executeRequest(QueryRequest.range(question.floorRangeStart(), question.floorRangeEnd()),
+                null, question, false);
+    }
+
+    private ChatAnswer rangeAnswer(ValidatedQuery start, int end) throws InterruptedException {
         QueryService.FloorRange range = service.floorRange(start, end);
         QueryResult peak = range.peak();
         QueryEvidenceRow row = peak.getFloorRows().get(0);
@@ -91,14 +94,17 @@ public final class QueryFlow {
         if (!prompt.hasShortSnapshot()) throw new IllegalArgumentException("장소와 시각을 입력해 주세요.");
         QueryQuestion question = prompt.question;
         List<QueryCondition> conditions = question.shortSnapshotConditions(service.getDayStartMinutes(), service.getDayEndMinutes());
-        if (conditions.size() == 1) return snapshotAnswer(validator.validate(conditions.get(0), screen));
+        return executeRequest(new QueryRequest(conditions, null), screen, question, false);
+    }
+
+    private ChatAnswer seriesAnswer(List<ValidatedQuery> queries, QueryQuestion question) throws InterruptedException {
         boolean comparing = question.hasMultiTimeComparison();
         boolean showDayPerRow = comparing || question.hasMultipleWeekdays();
         StringBuilder summary = new StringBuilder();
         QueryEvidenceRow previous = null;
-        for (int i = 0; i < conditions.size(); i++) {
+        for (int i = 0; i < queries.size(); i++) {
             if (Thread.currentThread().isInterrupted()) throw new InterruptedException();
-            ValidatedQuery query = validator.validate(conditions.get(i), screen);
+            ValidatedQuery query = queries.get(i);
             String time = Schedule.formatTime(query.getTimeMinutes());
             String dayAndTime = query.getDay() + "요일 " + time;
             QueryEvidenceRow row;
@@ -137,17 +143,11 @@ public final class QueryFlow {
         if (clarification != null) return new ChatAnswer(clarification, "");
         try {
             QueryQuestion question = prompt == null ? null : prompt.question;
-            QueryCondition condition = applyScreenSelection(
-                    parser.parse(conditionJson, question != null && question.usesScreenTime()), screen);
-            ValidatedQuery query = validator.validate(condition, screen);
-            if (question != null) question.verify(validator, query, screen);
-            if (query.getType() == QueryCondition.Type.COMPARE) {
-                QueryComparisonResult result = service.compare(query);
-                return new ChatAnswer(formatter.summarizeComparison(result),
-                        formatter.formatComparison(result), result.getFirst().getQuery(),
-                        result.getSecond().getQuery());
-            }
-            return snapshotAnswer(query);
+            QueryRequest request = parser.parseRequest(conditionJson, question != null && question.usesScreenTime());
+            return executeRequest(request, screen, question, true);
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            return new ChatAnswer("시간 구간 조회를 취소했습니다.", "");
         } catch (IllegalArgumentException invalidCondition) {
             String message = invalidCondition.getMessage();
             String question = clarificationMessage(message);
@@ -165,7 +165,42 @@ public final class QueryFlow {
     }
 
     ChatAnswer answerContext(QueryCondition condition, QueryScreenContext screen) {
-        return snapshotAnswer(validator.validate(applyScreenSelection(condition, screen), screen));
+        return singleAnswer(validateCondition(condition, screen));
+    }
+
+    private ChatAnswer executeRequest(QueryRequest request, QueryScreenContext screen, QueryQuestion question,
+                                      boolean fromModel) throws InterruptedException {
+        List<ValidatedQuery> queries = new ArrayList<ValidatedQuery>();
+        for (QueryCondition condition : request.conditions()) {
+            queries.add(validateCondition(condition, screen));
+        }
+        ValidatedQuery first = queries.get(0);
+        if (fromModel) {
+            if (question == null) {
+                if (request.endMinute() != null) throw new IllegalArgumentException("질문에서 조회할 구간을 지정해 주세요.");
+            } else if (question.hasFloorRange() || request.endMinute() != null) {
+                question.verifyRange(validator, first, request.endMinute());
+            } else {
+                question.verify(validator, first, screen);
+            }
+        }
+        if (request.endMinute() != null) return rangeAnswer(first, request.endMinute());
+        if (queries.size() > 1) return seriesAnswer(queries, question);
+        return singleAnswer(first);
+    }
+
+    private ValidatedQuery validateCondition(QueryCondition condition, QueryScreenContext screen) {
+        return validator.validate(applyScreenSelection(condition, screen), screen);
+    }
+
+    private ChatAnswer singleAnswer(ValidatedQuery query) {
+        if (query.getType() == QueryCondition.Type.COMPARE) {
+            QueryComparisonResult result = service.compare(query);
+            return new ChatAnswer(formatter.summarizeComparison(result),
+                    formatter.formatComparison(result), result.getFirst().getQuery(),
+                    result.getSecond().getQuery());
+        }
+        return snapshotAnswer(query);
     }
 
     private ChatAnswer snapshotAnswer(ValidatedQuery query) {
