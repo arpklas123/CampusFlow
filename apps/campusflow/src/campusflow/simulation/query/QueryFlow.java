@@ -107,7 +107,7 @@ public final class QueryFlow {
             QueryEvidenceRow lead = emptyRank ? null : leadEvidence(result);
             String summary = emptyRank ? emptyRankSummary(query) : formatSnapshotSummary(result, lead);
             return new ChatAnswer(summary, formatter.format(result),
-                    result.getQuery(), null, lead);
+                    result.getQuery(), null, lead, "", snapshotSections(result));
         } catch (IllegalArgumentException invalidCondition) {
             String message = invalidCondition.getMessage();
             String question = clarificationMessage(message);
@@ -130,6 +130,34 @@ public final class QueryFlow {
                 && !QueryAnswerFormatter.hasPeople(result.getFloorRows())
                 && !QueryAnswerFormatter.hasPeople(result.getStairRows())
                 && !QueryAnswerFormatter.hasPeople(result.getWalkRows());
+    }
+
+    private List<SnapshotSection> snapshotSections(QueryResult result) {
+        List<SnapshotSection> sections = new ArrayList<SnapshotSection>();
+        for (QueryCondition.Target target : result.getQuery().getTargets()) {
+            List<QueryEvidenceRow> rows = switch (target) {
+                case FLOOR -> result.getFloorRows();
+                case STAIR -> result.getStairRows();
+                case WALK -> result.getWalkRows();
+            };
+            if (result.getQuery().getType() == QueryCondition.Type.SNAPSHOT_RANK) {
+                List<QueryEvidenceRow> visible = new ArrayList<QueryEvidenceRow>();
+                for (QueryEvidenceRow row : rows) {
+                    boolean active = row.getCount() > 0 || row.getQueuedTotal() > 0;
+                    if (active && (row.isWalk() || row.getRank() == 1 || row.getRank() == 0 && visible.isEmpty())) {
+                        visible.add(row);
+                    }
+                }
+                rows = visible;
+            }
+            sections.add(new SnapshotSection(target, rows));
+        }
+        return sections;
+    }
+
+    /** 단일 시점에서 요청한 대상과 답변 카드에 표시할 수치. */
+    public record SnapshotSection(QueryCondition.Target target, List<QueryEvidenceRow> rows) {
+        public SnapshotSection { rows = List.copyOf(rows); }
     }
 
     private String emptyRankSummary(ValidatedQuery query) {
@@ -277,6 +305,7 @@ public final class QueryFlow {
         private final ValidatedQuery secondQuery;
         private final QueryEvidenceRow leadEvidence;
         private final String comparisonValues;
+        private final List<SnapshotSection> snapshotSections;
 
         ChatAnswer(String summary, String evidence) {
             this(summary, evidence, null, null);
@@ -293,12 +322,19 @@ public final class QueryFlow {
 
         private ChatAnswer(String summary, String evidence, ValidatedQuery firstQuery, ValidatedQuery secondQuery,
                            QueryEvidenceRow leadEvidence, String comparisonValues) {
+            this(summary, evidence, firstQuery, secondQuery, leadEvidence, comparisonValues,
+                    leadEvidence == null ? List.of() : List.of(new SnapshotSection(QueryCondition.Target.FLOOR, List.of(leadEvidence))));
+        }
+
+        private ChatAnswer(String summary, String evidence, ValidatedQuery firstQuery, ValidatedQuery secondQuery,
+                           QueryEvidenceRow leadEvidence, String comparisonValues, List<SnapshotSection> snapshotSections) {
             this.summary = summary;
             this.evidence = evidence;
             this.firstQuery = firstQuery;
             this.secondQuery = secondQuery;
             this.leadEvidence = leadEvidence;
             this.comparisonValues = comparisonValues;
+            this.snapshotSections = List.copyOf(snapshotSections);
         }
 
         public String getSummary() { return summary; }
@@ -307,5 +343,6 @@ public final class QueryFlow {
         public ValidatedQuery getSecondQuery() { return secondQuery; }
         public QueryEvidenceRow getLeadEvidence() { return leadEvidence; }
         public String getComparisonValues() { return comparisonValues; }
+        public List<SnapshotSection> getSnapshotSections() { return snapshotSections; }
     }
 }

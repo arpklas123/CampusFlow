@@ -17,6 +17,10 @@ import campusflow.simulation.SimulationSnapshot;
 import campusflow.simulation.Occupancy;
 import campusflow.simulation.WalkMetrics;
 import campusflow.simulation.query.QueryFlow;
+import campusflow.simulation.query.QueryDataContext;
+import campusflow.simulation.query.QueryScreenContext;
+import campusflow.simulation.query.QueryService;
+import campusflow.simulation.query.QueryValidator;
 import campusflow.model.WalkScenario;
 
 import javax.swing.SwingUtilities;
@@ -25,6 +29,7 @@ import javax.swing.Timer;
 import javax.swing.JPanel;
 import javax.swing.JButton;
 import javax.swing.JTextField;
+import javax.swing.text.JTextComponent;
 import java.awt.Component;
 import java.awt.Container;
 import java.awt.Dimension;
@@ -236,7 +241,61 @@ public class GuiStateTest implements TestSuite {
                         && floors.getFocused() == building);
         check.same("answer navigation switches to the floor view", "floor", (String) field(frame, "mode").get(frame));
         ((JButton) views.get("map")).doClick(0);
+        checkSnapshotCards(check, history);
         close.doClick(0);
+    }
+
+    private void checkSnapshotCards(Assertions check, JPanel history) throws Exception {
+        Campus campus = new Campus();
+        Building hall = new Building("HALL", "테스트관", PlaceKind.LECTURE, 0, 0);
+        Building gate = new Building("GATE", "테스트 교문", PlaceKind.GATE, 20, 0);
+        campus.addBuilding(hall);
+        campus.addBuilding(gate);
+        Floor one = new Floor("HALL-1F", hall, "1", 100, 2);
+        Floor two = new Floor("HALL-2F", hall, "2", 100, 2);
+        Floor entry = new Floor("GATE-1F", gate, "1", 0, 0);
+        campus.addFloor(one);
+        campus.addFloor(two);
+        campus.addFloor(entry);
+        Link stair = new Link(LinkType.STAIR, one, two, 10, 80);
+        Link walk = new Link(LinkType.WALK, entry, one, 20, 0);
+        campus.addLink(stair);
+        campus.addLink(walk);
+        final Occupancy occupancy = new Occupancy();
+        occupancy.addToFloor(one, 47);
+        occupancy.addToLink(stair, 13);
+        final WalkMetrics walkMetrics = new WalkMetrics(walk, new WalkScenario.Profile(3, 2, "테스트 근거"),
+                0, 0, 0, 0, 2, 5, 0);
+        SimulationEngine engine = new SimulationEngine(campus, Collections.emptyList()) {
+            @Override public SimulationSnapshot snapshotAt(String day, int minute) {
+                return new SimulationSnapshot(day, minute, occupancy, Collections.emptyList(), Collections.emptyList(),
+                        47, 20, 0, Collections.emptyMap(), Map.of(walk, walkMetrics), "");
+            }
+        };
+        CampusLayout layout = new CampusLayout();
+        QueryFlow flow = new QueryFlow(new QueryValidator(campus, layout),
+                new QueryService(campus, engine, engine.getCongestionAnalyzer(), QueryDataContext.localCsv(), layout));
+        JPanel transcript = (JPanel) field(history, "transcript").get(history);
+        QueryFlow.ChatAnswer walkAnswer = flow.answerForChat(
+                "{\"query_type\":\"current_summary\",\"use_screen_time\":true,\"metric\":\"count\",\"targets\":[\"walk\"]}",
+                new QueryScreenContext("화", 660, null, walk));
+        int walkRow = transcript.getComponentCount();
+        call(history, "showAnswer", QueryFlow.ChatAnswer.class, walkAnswer);
+        String walkText = labelText((Container) transcript.getComponent(walkRow));
+        check.truth("walk with zero moving people still shows total and directional queues in the Swing card",
+                walkText.contains("이동 0명 · 진입 대기 7명") && walkText.contains("시작점 2명 · 끝점 5명"));
+        check.truth("walk card hides internal IDs and scenario sources",
+                !walkText.contains("ENGINE-LINK") && !walkText.contains("테스트 근거"));
+
+        QueryFlow.ChatAnswer multiAnswer = flow.answerForChat(
+                "{\"query_type\":\"snapshot_rank\",\"building_id\":\"HALL\",\"day\":\"화\",\"time\":\"11:00\","
+                        + "\"metric\":\"occupancy_ratio\",\"targets\":[\"floor\",\"stair\"]}", null);
+        int multiRow = transcript.getComponentCount();
+        call(history, "showAnswer", QueryFlow.ChatAnswer.class, multiAnswer);
+        String multiText = labelText((Container) transcript.getComponent(multiRow));
+        check.truth("the same Swing card contains floor and stair metrics",
+                multiText.contains("47명 / 100명") && multiText.contains("13명 / 80명")
+                        && multiText.contains("계단") && multiText.contains("층"));
     }
 
     private JButton findButton(Container parent, String text) {
@@ -494,6 +553,7 @@ public class GuiStateTest implements TestSuite {
         StringBuilder text = new StringBuilder();
         for (Component component : parent.getComponents()) {
             if (component instanceof JLabel) text.append(((JLabel) component).getText()).append(' ');
+            if (component instanceof JTextComponent) text.append(((JTextComponent) component).getText()).append(' ');
             if (component instanceof Container) text.append(labelText((Container) component));
         }
         return text.toString();

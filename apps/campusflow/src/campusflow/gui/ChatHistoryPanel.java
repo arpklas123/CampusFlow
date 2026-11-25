@@ -5,6 +5,7 @@ import campusflow.model.LinkType;
 import campusflow.model.Schedule;
 import campusflow.simulation.query.QueryEvidenceRow;
 import campusflow.simulation.query.QueryFlow.ChatAnswer;
+import campusflow.simulation.query.QueryFlow.SnapshotSection;
 import campusflow.simulation.query.ValidatedQuery;
 
 import javax.swing.BorderFactory;
@@ -44,6 +45,7 @@ import java.awt.RenderingHints;
 import java.awt.event.ActionEvent;
 import java.awt.event.ActionListener;
 import java.util.Locale;
+import java.util.List;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -183,8 +185,8 @@ final class ChatHistoryPanel extends JPanel {
             MessageText context = new MessageText(queryHeading(answer), Theme.INK, 12, 290);
             context.setFont(Theme.sans(Font.BOLD, 12));
             result.add(context, BorderLayout.NORTH);
-            if (answer.getLeadEvidence() != null) {
-                result.add(evidenceMetrics(answer.getLeadEvidence()), BorderLayout.CENTER);
+            if (!answer.getSnapshotSections().isEmpty()) {
+                result.add(snapshotMetrics(answer.getSnapshotSections()), BorderLayout.CENTER);
             } else if (!answer.getComparisonValues().isEmpty()) {
                 result.add(new MessageText(answer.getComparisonValues(), Theme.INK, 12, 290), BorderLayout.CENTER);
             }
@@ -236,9 +238,40 @@ final class ChatHistoryPanel extends JPanel {
         return first.getPlaceDisplayName() + "\n" + queryTime(first) + " / " + queryTime(second);
     }
 
+    private static JPanel snapshotMetrics(List<SnapshotSection> sections) {
+        JPanel list = new JPanel();
+        list.setLayout(new BoxLayout(list, BoxLayout.Y_AXIS));
+        list.setOpaque(false);
+        for (SnapshotSection section : sections) {
+            String label = switch (section.target()) {
+                case FLOOR -> "층";
+                case STAIR -> "계단";
+                case WALK -> "보행로";
+            };
+            if (sections.size() > 1 || section.rows().isEmpty()) {
+                list.add(DashboardCard.label(label, 12, Theme.MUTED));
+            }
+            if (section.rows().isEmpty()) {
+                list.add(new MessageText("표시할 집계가 없습니다.", Theme.MUTED, 12, 190));
+            }
+            for (QueryEvidenceRow row : section.rows()) {
+                list.add(evidenceMetrics(row));
+                list.add(Box.createVerticalStrut(4));
+            }
+        }
+        return list;
+    }
+
     private static JPanel evidenceMetrics(QueryEvidenceRow row) {
         JPanel metrics = new Surface(Theme.PANEL, Theme.RULE_SOFT, 12, new BorderLayout(0, 6));
         metrics.setBorder(BorderFactory.createEmptyBorder(9, 10, 9, 10));
+        if (row.isWalk()) {
+            metrics.add(new MessageText(row.getDisplayName(), Theme.INK, 12, 190), BorderLayout.NORTH);
+            String walk = String.format(Locale.KOREA, "이동 %,d명 · 진입 대기 %,d명\n시작점 %,d명 · 끝점 %,d명",
+                    row.getCount(), row.getQueuedTotal(), row.getQueuedFrom(), row.getQueuedTo());
+            metrics.add(new MessageText(walk, Theme.INK, 12, 250), BorderLayout.CENTER);
+            return metrics;
+        }
         String count = String.format(Locale.KOREA, "%,d명", row.getCount());
         if (row.isRatioAvailable()) {
             count += String.format(Locale.KOREA, " / %,d명", row.getCapacity());
@@ -247,25 +280,23 @@ final class ChatHistoryPanel extends JPanel {
         values.setOpaque(false);
         values.add(new MessageText(row.getDisplayName() + " · " + count, Theme.INK, 12, 190), BorderLayout.CENTER);
         metrics.add(values, BorderLayout.NORTH);
-        if (!row.isWalk()) {
-            String ratio = row.isRatioAvailable() ? String.format(Locale.ROOT, "%.1f%%", row.getRatio() * 100.0)
-                    : "미정";
-            Color color = row.isRatioAvailable() ? Theme.of(row.getLevel()) : Theme.MUTED;
-            String label = row.getLevel() == null ? "점유율" : row.getLevel().getDescription();
-            values.add(pill(label + " " + ratio, row.isRatioAvailable() && row.getLevel() == CongestionLevel.HIGH
-                    ? Theme.HIGH_WASH : Theme.RULE_SOFT, row.getLevel() == CongestionLevel.LOW ? STATUS_INK : Theme.INK),
-                    BorderLayout.EAST);
-            if (row.isRatioAvailable()) {
-                JProgressBar fill = new JProgressBar(0, 100);
-                fill.setUI(new BasicProgressBarUI());
-                fill.setBorderPainted(false);
-                fill.setBackground(Theme.RULE_SOFT);
-                fill.setForeground(color);
-                fill.setValue((int) Math.round(row.getRatio() * 100));
-                fill.setPreferredSize(new Dimension(0, 6));
-                fill.getAccessibleContext().setAccessibleName("점유율 " + ratio);
-                metrics.add(fill, BorderLayout.SOUTH);
-            }
+        String ratio = row.isRatioAvailable() ? String.format(Locale.ROOT, "%.1f%%", row.getRatio() * 100.0)
+                : "미정";
+        Color color = row.isRatioAvailable() ? Theme.of(row.getLevel()) : Theme.MUTED;
+        String label = row.getLevel() == null ? "점유율" : row.getLevel().getDescription();
+        values.add(pill(label + " " + ratio, row.isRatioAvailable() && row.getLevel() == CongestionLevel.HIGH
+                ? Theme.HIGH_WASH : Theme.RULE_SOFT, row.getLevel() == CongestionLevel.LOW ? STATUS_INK : Theme.INK),
+                BorderLayout.EAST);
+        if (row.isRatioAvailable()) {
+            JProgressBar fill = new JProgressBar(0, 100);
+            fill.setUI(new BasicProgressBarUI());
+            fill.setBorderPainted(false);
+            fill.setBackground(Theme.RULE_SOFT);
+            fill.setForeground(color);
+            fill.setValue((int) Math.round(row.getRatio() * 100));
+            fill.setPreferredSize(new Dimension(0, 6));
+            fill.getAccessibleContext().setAccessibleName("점유율 " + ratio);
+            metrics.add(fill, BorderLayout.SOUTH);
         }
         return metrics;
     }
