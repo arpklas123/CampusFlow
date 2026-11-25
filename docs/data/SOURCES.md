@@ -137,6 +137,8 @@
 
 2026-11-25 1차 코드 적용 범위: ELEV-SIM-04~05의 일반 호출/목적층 정보 구분 개념을 `apps/campusflow/src/campusflow/simulation/elevator/ElevatorRequest.java`, `ElevatorHallCall.java`, `ElevatorDemand.java`의 입력 계약에 참고했다. [구현 계약](../../apps/campusflow/docs/models/ELEVATOR_OPERATION_PLAN.md)에 경계를 기록했다. 새 타입은 기존 앱 경로에 연결하지 않았으며 배차·운행·정원 제한·선택 계수는 미구현이다. 요청 순서 정렬과 등록 객체 검증은 프로젝트 재현성 규칙이다. 문헌의 수치·코드를 복사하지 않았다.
 
+2026-11-25 2단계 코어 적용 추가: ELEV-SIM-01의 사건 기반 운행/방향 대기열/정원 제한, ELEV-SIM-05의 일반 호출과 목적층 정보 경계, ELEV-SIM-06의 수요/차량 상태 분리 개념을 `apps/campusflow/src/campusflow/simulation/elevator/SingleCarSimulation.java`와 실행 설정·완료 구간·스냅샷 타입에 참고했다. [단일 호기 모델](../../apps/campusflow/docs/models/SINGLE_CAR_ELEVATOR_MODEL.md)에 방향 유지·동률·닫힘 이후 도착·초기/유휴·시간 단순화와 미탑승 집계 규칙을 명시했다. 이 세부 규칙은 프로젝트의 가상 시나리오 선택이며 현장 제어기나 문헌 구현을 그대로 복제한 것이 아니다. 예시의 3층·정원 2명·각 서비스 1초는 합성 검사용 값이며 등록 사양이나 운영 기본값이 아니다. 새 코어는 별도 명시적 API이며 기존 평균 대기 앱·보행/시간표·GUI·다호기·수단 선택에는 미연결이다. 외부 라이브러리 도입·수치/코드 복사는 하지 않았다.
+
 ## 6 코드에 들어간 수치와 근거가 부족한 가정
 
 | 항목 | 현재 설정·정책 | 근거 상태 |
