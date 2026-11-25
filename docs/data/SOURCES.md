@@ -139,6 +139,8 @@
 
 2026-11-25 2단계 코어 적용 추가: ELEV-SIM-01의 사건 기반 운행/방향 대기열/정원 제한, ELEV-SIM-05의 일반 호출과 목적층 정보 경계, ELEV-SIM-06의 수요/차량 상태 분리 개념을 `apps/campusflow/src/campusflow/simulation/elevator/SingleCarSimulation.java`와 실행 설정·완료 구간·스냅샷 타입에 참고했다. [단일 호기 모델](../../apps/campusflow/docs/models/SINGLE_CAR_ELEVATOR_MODEL.md)에 방향 유지·동률·닫힘 이후 도착·초기/유휴·시간 단순화와 미탑승 집계 규칙을 명시했다. 이 세부 규칙은 프로젝트의 가상 시나리오 선택이며 현장 제어기나 문헌 구현을 그대로 복제한 것이 아니다. 예시의 3층·정원 2명·각 서비스 1초는 합성 검사용 값이며 등록 사양이나 운영 기본값이 아니다. 새 코어는 별도 명시적 API이며 기존 평균 대기 앱·보행/시간표·GUI·다호기·수단 선택에는 미연결이다. 외부 라이브러리 도입·수치/코드 복사는 하지 않았다.
 
+2026-11-25 2b 어댑터 적용 추가: ELEV-SIM-01의 시간표 수요와 사건 운행 연결 개념을 `apps/campusflow/src/campusflow/simulation/elevator/CampusJourneyPlan.java`, `CampusElevatorSimulation.java`에 참고했다. [캠퍼스 시간축](../../apps/campusflow/docs/models/CAMPUS_ELEVATOR_TIMELINE.md)에 실제 도착/수업 종료에 따른 후속 출발, 호출 공개 시점과 차량 유지, 0초 연쇄, 공강 체류 단순화의 프로젝트 정책을 명시했다. 같은 사건 큐를 재사용하며 문헌 수치·코드를 복사하지 않았다. 접근 2m·복도 3m·서비스 1초/11초 등 예시/검사는 합성 자료로 현장 보정값이 아니다. 이전 기록의 보행/시간표 미연결은 2a 당시 상태이며, 현재 별도 API로 자유 보행/시간표를 연결했다. 보행 병목·전 캠퍼스 자동 적용·다호기·선택 정책·Main/GUI는 미통합이다. 새 외부 자료의 추가 조사는 하지 않았다.
+
 ## 6 코드에 들어간 수치와 근거가 부족한 가정
 
 | 항목 | 현재 설정·정책 | 근거 상태 |
