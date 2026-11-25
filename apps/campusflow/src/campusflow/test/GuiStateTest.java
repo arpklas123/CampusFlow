@@ -4,6 +4,7 @@ import campusflow.gui.CampusFlowFrame;
 import campusflow.gui.CampusMapPanel;
 import campusflow.gui.FloorStackPanel;
 import campusflow.gui.StatsPanel;
+import campusflow.gui.Theme;
 import campusflow.model.Building;
 import campusflow.model.Campus;
 import campusflow.model.CampusLayout;
@@ -26,6 +27,8 @@ import javax.swing.JButton;
 import java.awt.Component;
 import java.awt.Container;
 import java.awt.Dimension;
+import java.awt.Font;
+import java.awt.FontMetrics;
 import java.awt.Graphics2D;
 import java.awt.GraphicsEnvironment;
 import java.awt.event.ComponentEvent;
@@ -77,6 +80,7 @@ public class GuiStateTest implements TestSuite {
             checkPaint(check, panel);
             panel.setFocused(null);
             check.truth("grid height restored", panel.getPreferredSize().height > wideHeight);
+            checkDetailMetadataGap(check);
         } });
         if (GraphicsEnvironment.isHeadless()) {
             System.out.println("         JFrame checks skipped: headless environment");
@@ -388,6 +392,54 @@ public class GuiStateTest implements TestSuite {
             if (component instanceof Container) text.append(labelText((Container) component));
         }
         return text.toString();
+    }
+
+    private void checkDetailMetadataGap(Assertions check) {
+        Campus campus = new Campus();
+        Building building = new Building("DETAIL", "본관", PlaceKind.LECTURE, 0, 0);
+        campus.addBuilding(building);
+        campus.addFloor(new Floor("DETAIL-1F", building, "1", 82, 2));
+        campus.addFloor(new Floor("DETAIL-2F", building, "2", 555, 11));
+        campus.addFloor(new Floor("DETAIL-3F", building, "3", 1200, 120));
+        SimulationEngine engine = new SimulationEngine(campus, Collections.emptyList());
+        FloorStackPanel panel = new FloorStackPanel(campus, new CongestionAnalyzer());
+        panel.setSize(760, 260);
+        panel.setFocused(building);
+        panel.setSnapshot(engine.snapshotAt("월", 600));
+
+        BufferedImage image = new BufferedImage(panel.getWidth(), panel.getHeight(), BufferedImage.TYPE_INT_RGB);
+        Graphics2D graphics = image.createGraphics();
+        FontMetrics metrics;
+        try {
+            panel.paint(graphics);
+            metrics = graphics.getFontMetrics(Theme.mono(Font.PLAIN, 11f));
+        } finally {
+            graphics.dispose();
+        }
+        int right = 14 + 720 - 16;
+        String[] labels = {"정원 1200 · 강의실 120", "정원 555 · 강의실 11", "정원 82 · 강의실 2"};
+        int left = right - metrics.stringWidth(labels[0]);
+        int firstGlyph = detailMetadataStart(image, left, right, 54);
+        check.truth("first metadata label is visible", firstGlyph >= left);
+        for (int i = 0; i < labels.length; i++) {
+            int y = 54 + i * 50;
+            int labelX = right - metrics.stringWidth(labels[i]);
+            check.same("floor metadata follows the actual text width at row " + y,
+                    firstGlyph + labelX - left, detailMetadataStart(image, left, right, y));
+            check.same("floor has space between its bar and metadata at row " + y,
+                    Theme.PANEL.getRGB(), image.getRGB(left - 5, y + 9));
+            check.same("floor bars keep the same width at row " + y,
+                    Theme.SUNKEN.getRGB(), image.getRGB(left - 16, y + 9));
+        }
+    }
+
+    private int detailMetadataStart(BufferedImage image, int left, int right, int y) {
+        for (int x = left; x < right; x++) {
+            for (int scanY = y + 4; scanY < y + 22; scanY++) {
+                if (image.getRGB(x, scanY) != Theme.PANEL.getRGB()) return x;
+            }
+        }
+        return -1;
     }
 
     private void checkPaint(Assertions check, FloorStackPanel panel) {

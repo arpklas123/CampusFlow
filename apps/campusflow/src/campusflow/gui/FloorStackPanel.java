@@ -53,7 +53,7 @@ public class FloorStackPanel extends JPanel {
     private static final int DETAIL_FLOOR_ROW = 34;
     private static final int DETAIL_STAIR_ROW = 16;
     private static final int DETAIL_LABEL = 54;
-    private static final int DETAIL_VALUE = 96;
+    private static final int DETAIL_META_GAP = 12;
 
     private final Campus campus;
     private final CongestionAnalyzer analyzer;
@@ -320,21 +320,32 @@ public class FloorStackPanel extends JPanel {
         FontMetrics fm = g.getFontMetrics();
         g.drawString(summary, x + width - 16 - fm.stringWidth(summary), y + 24);
 
+        int metaWidth = 0;
+        for (Floor floor : floors) {
+            metaWidth = Math.max(metaWidth, fm.stringWidth(detailFloorMeta(floor)));
+        }
+        int metaRight = x + width - 16;
+        int metaLeft = Math.max(x + 24 + DETAIL_LABEL, metaRight - metaWidth);
+
         int row = y + HEADER + 10;
         for (int i = floors.size() - 1; i >= 0; i--) {
-            drawDetailFloor(g, floors.get(i), occupancy, x, row, width);
+            drawDetailFloor(g, floors.get(i), occupancy, x, row, metaLeft, metaRight);
             row += DETAIL_FLOOR_ROW;
             if (i > 0) {
                 drawDetailStair(g, campus.findLink(floors.get(i - 1), floors.get(i), LinkType.STAIR),
-                        occupancy, x, row, width);
+                        occupancy, x, row, width, metaLeft);
                 row += DETAIL_STAIR_ROW;
             }
         }
         drawElevators(g, focused, occupancy, x, row, width);
     }
 
+    private String detailFloorMeta(Floor floor) {
+        return "정원 " + floor.getCapacity() + " · 강의실 " + floor.getRoomCount();
+    }
+
     private void drawDetailFloor(Graphics2D g, Floor floor, Occupancy occupancy,
-                                 int x, int y, int width) {
+                                 int x, int y, int metaLeft, int metaRight) {
         int count = occupancy.getFloorCount(floor);
         double ratio = analyzer.getFloorRatio(floor, occupancy);
 
@@ -345,14 +356,14 @@ public class FloorStackPanel extends JPanel {
         g.drawString(label, x + 16 + DETAIL_LABEL - fm.stringWidth(label), y + 19);
 
         int barX = x + 24 + DETAIL_LABEL;
-        int barWidth = width - DETAIL_LABEL - DETAIL_VALUE - 56;
+        int barWidth = Math.max(0, metaLeft - DETAIL_META_GAP - barX);
         g.setColor(Theme.SUNKEN);
         g.fillRoundRect(barX, y, barWidth, 26, 4, 4);
         g.setColor(Theme.RULE_SOFT);
         g.drawRoundRect(barX, y, barWidth, 26, 4, 4);
 
         if (count > 0) {
-            int filled = Math.max(2, (int) Math.round(barWidth * Math.min(1.0, ratio)));
+            int filled = Math.min(barWidth, Math.max(2, (int) Math.round(barWidth * Math.min(1.0, ratio))));
             g.setColor(Theme.of(analyzer.toLevel(ratio)));
             g.fillRoundRect(barX, y, filled, 26, 4, 4);
         } else if (floor.getCapacity() == 0) {
@@ -365,16 +376,20 @@ public class FloorStackPanel extends JPanel {
         String inside = count > 0
                 ? count + "명 · " + Math.round(ratio * 100) + "%"
                 : (floor.getCapacity() > 0 ? "수업 없음" : "강의실 없음");
-        g.drawString(inside, barX + 8, y + 17);
+        if (barWidth > 16) {
+            Graphics2D labelGraphics = (Graphics2D) g.create();
+            labelGraphics.clipRect(barX + 8, y, barWidth - 16, 26);
+            labelGraphics.drawString(inside, barX + 8, y + 17);
+            labelGraphics.dispose();
+        }
 
         g.setColor(Theme.MUTED);
-        String meta = "정원 " + floor.getCapacity() + " · 강의실 " + floor.getRoomCount();
-        fm = g.getFontMetrics();
-        g.drawString(meta, x + width - 16 - fm.stringWidth(meta), y + 17);
+        String meta = detailFloorMeta(floor);
+        g.drawString(meta, Math.max(metaLeft, metaRight - g.getFontMetrics().stringWidth(meta)), y + 17);
     }
 
     private void drawDetailStair(Graphics2D g, Link stair, Occupancy occupancy,
-                                 int x, int y, int width) {
+                                 int x, int y, int width, int metaLeft) {
         if (stair == null) return;
         g.setFont(Theme.mono(Font.PLAIN, 10f));
         g.setColor(Theme.FAINT);
@@ -382,7 +397,7 @@ public class FloorStackPanel extends JPanel {
         g.drawString("계단", x + 16 + DETAIL_LABEL - fm.stringWidth("계단"), y + 11);
 
         int barX = x + 24 + DETAIL_LABEL + 12;
-        int barWidth = width - DETAIL_LABEL - DETAIL_VALUE - 80;
+        int barWidth = Math.max(0, metaLeft - DETAIL_META_GAP - 12 - barX);
         g.setColor(Theme.SUNKEN);
         g.fillRoundRect(barX, y + 3, barWidth, 9, 5, 5);
         g.setColor(Theme.RULE_SOFT);
@@ -391,7 +406,7 @@ public class FloorStackPanel extends JPanel {
         int count = occupancy.getLinkCount(stair);
         if (count > 0) {
             double ratio = analyzer.getLinkRatio(stair, occupancy);
-            int filled = Math.max(3, (int) Math.round(barWidth * Math.min(1.0, ratio)));
+            int filled = Math.min(barWidth, Math.max(3, (int) Math.round(barWidth * Math.min(1.0, ratio))));
             g.setColor(ratio >= 0.5 ? Theme.of(analyzer.toLevel(ratio)) : Theme.ACCENT);
             g.fillRoundRect(barX, y + 3, filled, 9, 5, 5);
         }
