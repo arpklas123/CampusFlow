@@ -103,6 +103,7 @@ public final class ModeChoicePlanner {
         stops = Collections.unmodifiableList(ordered);
     }
     public ElevatorGroup getGroup() { return group; }
+    public ModeChoiceSettings getSettings() { return settings; }
 
     public Decision choose(Floor origin, Floor destination, double walkingSpeed) {
         if (origin == null || destination == null || campus.getFloor(origin.getId()) != origin
