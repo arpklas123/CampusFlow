@@ -1,5 +1,7 @@
 # 승강기와 캠퍼스 하루 시간축
 
+2026-11-29 확장: `(ElevatorNetwork, 요일, 계획)` 생성자는 등록한 복수 그룹을 같은 사건 큐에 연결한다. `SegmentedJourneyPlan`으로 건물별 선택과 명시적 보행을 조립하고 `getGroupSimulations()`로 그룹별 결과를 조회한다. [복수 그룹 계약](MULTI_GROUP_ELEVATOR_MODEL.md)을 따른다. 아래 단일 호기/한 그룹 설명은 각 기존 생성자의 범위이며 전 캠퍼스 자동 적용을 의미하지 않는다. 선택 비용은 [별도 선택기](ELEVATOR_MODE_CHOICE.md)가 계산한다.
+
 2026-11-25 · #115 2b 단일 호기 / 3b 그룹 연계 · [단계 계약](ELEVATOR_OPERATION_PLAN.md)
 
 `CampusElevatorSimulation`은 등록 학생의 하루 시간표와 명시적 경로를 [단일 호기 코어](SINGLE_CAR_ELEVATOR_MODEL.md) 또는 [명시적 그룹 배차](ELEVATOR_GROUP_DISPATCH.md)에 연결하는 별도 실행 API다. 기존 Main/SimulationEngine/GUI와 운영 CSV는 그대로이며 자동으로 새 모델을 적용하지 않는다. 계단 선호·경로 자동 선택·호기 목표 비율을 추가한 단계도 아니다.

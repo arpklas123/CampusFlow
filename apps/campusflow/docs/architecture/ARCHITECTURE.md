@@ -1,5 +1,9 @@
 # CampusFlow 현재 아키텍처
 
+## 복수 그룹·구간 계획 API (2026-11-29)
+
+`ElevatorNetwork`는 같은 시작 시각의 명시적 그룹과 호기 단일 소유를 등록한다. `SegmentedJourneyPlan`은 각 선택 구간과 명시적 WALK 경로를 기존 `CampusJourneyPlan`으로 조립한다. `CampusElevatorSimulation` 네트워크 생성자는 모든 그룹 세션에 공통 Timeline을 주어 실제 하차 → 보행 → 다른 그룹 호출을 같은 큐에서 처리한 뒤 그룹별 불변 결과로 동결한다. 기존 단일/한 그룹 API는 유지한다. 출입층/그룹 자동 추론·실외 경로 생성·Main/GUI·보행 병목은 후속이다. [복수 그룹 모델](../models/MULTI_GROUP_ELEVATOR_MODEL.md)을 따르며 현재 러너는 24묶음이다. 아래 이전 단계의 제약은 당시 API 범위다.
+
 ## 계단·엘리베이터 선택 API (2026-11-29)
 
 `ModeChoicePlanner`는 한 그룹에 대해 보행·계단 경로와 WALK 접근/한 번 승차/WALK 이탈 경로를 생성하고 명시적 예상 비용으로 선택한다. `ModeChoiceJourneyPlan`은 선택 기록과 기존 `CampusJourneyPlan`을 만들어 `CampusElevatorSimulation`에 전달한다. 경로 탐색은 선택 전용이며 기존 `RouteFinder`의 평균 대기 경로와 캐시를 변경하지 않는다. 고정 예상 대기/방향 가중치와 실제 사건 시간을 분리하며 임의 조회·동시 호출에 공유 가변 상태를 사용하지 않는다. Main/GUI·복수 그룹·보행 병목은 아직 미통합이다. 계약·예시는 [선택 모델](../models/ELEVATOR_MODE_CHOICE.md)을 따른다. 현재 러너는 23묶음이며 아래 과거 기준 표와 구분한다.

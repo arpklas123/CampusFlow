@@ -83,7 +83,12 @@ public final class GroupElevatorSimulation {
     }
 
     GroupElevatorSimulation(Session session) {
-        session.timeline.run();
+        this(session, true);
+    }
+
+    /** 공통 큐 실행 뒤에는 다른 그룹을 재실행하지 않고 결과만 동결한다. */
+    GroupElevatorSimulation(Session session, boolean execute) {
+        if (execute) session.timeline.run();
         Map<String, SingleCarSimulation> completed = new LinkedHashMap<String, SingleCarSimulation>();
         for (LiveCar car : session.live) {
             Elevator elevator = car.member.getElevator();
@@ -113,8 +118,11 @@ public final class GroupElevatorSimulation {
         private final List<Decision> decisions = new ArrayList<Decision>();
         private final Set<String> submitted = new HashSet<String>();
         Session(ElevatorGroup group) {
+            this(group, new SingleCarSimulation.Timeline(group.getMembers().get(0).getSettings().getStartSeconds()));
+        }
+        Session(ElevatorGroup group, SingleCarSimulation.Timeline timeline) {
             this.group = group;
-            timeline = new SingleCarSimulation.Timeline(group.getMembers().get(0).getSettings().getStartSeconds());
+            this.timeline = timeline;
             ElevatorDemand empty = new ElevatorDemand(group.getCampus(), Collections.<ElevatorRequest>emptyList());
             for (ElevatorGroup.Member member : group.getMembers()) live.add(new LiveCar(member, empty, timeline));
         }
