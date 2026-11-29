@@ -2,6 +2,7 @@ package campusflow.test;
 
 import campusflow.io.DataLoader;
 import campusflow.io.ElevatorLoader;
+import campusflow.io.ElevatorAreaLoader;
 import campusflow.io.WalkScenarioLoader;
 import campusflow.simulation.WalkMetrics;
 import campusflow.model.*;
@@ -14,9 +15,12 @@ import java.util.*;
 public final class CampusJourneyPlannerDataCheck {
     public static void main(String[] args) throws Exception {
         PrintStream out = new PrintStream(System.out, true, "UTF-8");
+        if (args.length > 2) throw new IllegalArgumentException("사용법: [보행 시나리오 CSV] [면적 시나리오 CSV]");
         DataLoader.CampusData data = new DataLoader().load(new File(DataLoader.DEFAULT_DIRECTORY));
         Campus campus = data.getCampus();
         new ElevatorLoader().load(new File(ElevatorLoader.DEFAULT_FILE), campus);
+        Map<Elevator, ElevatorAreaProfile> areas = args.length < 2 ? null
+                : new ElevatorAreaLoader().load(new File(args[1]), campus);
         Map<String, List<Elevator>> buckets = new TreeMap<String, List<Elevator>>();
         for (Elevator car : campus.getElevators()) {
             List<String> stops = new ArrayList<String>();
@@ -34,7 +38,7 @@ public final class CampusJourneyPlannerDataCheck {
                 Floor initial = campus.getFloor(car.getBuilding().getName() + "-1F");
                 if (!car.getStops().contains(initial)) throw new IllegalStateException("검증 초기층 없음");
                 members.add(new ElevatorGroup.Member(car, new ElevatorRunSettings(initial, 0, 1, 1, 1, 1,
-                        "검증 전용 합성 서비스: 각 1초")));
+                        "검증 전용 합성 서비스: 각 1초", areas == null ? null : ElevatorAreaLimit.fromProfile(areas.get(car)))));
             }
             ElevatorGroup group = new ElevatorGroup(campus, "검증-" + groups.size(), members,
                     "동일 stop 집합의 소프트웨어 호환성 검사. 실제 제어 그룹 미확인");
@@ -50,6 +54,17 @@ public final class CampusJourneyPlannerDataCheck {
         int total = 0, rides = 0, samples = 0;
         out.println(walk == null ? "자유 보행 검증" : "보행 처리율 연결 검증: " + walk.getName());
         out.println("학생 " + data.getStudents().size() + "명 · 활성 호기 " + campus.getElevators().size() + "대 · 가상 그룹 " + groups.size() + "개");
+        if (areas != null) {
+            out.println("명시적 호기별 면적 시나리오: " + args[1]);
+            for (ElevatorGroup group : groups) for (ElevatorGroup.Member member : group.getMembers()) {
+                Elevator car = member.getElevator();
+                ElevatorAreaLimit area = member.getSettings().getAreaLimit();
+                out.println(car.getId() + " · 면적 " + area.getUsableAreaSquareMeters() + "㎡ · 1인 "
+                        + area.getPassengerAreaSquareMeters() + "㎡ · 순간 상한 " + area.getMaxOccupancyRatio()
+                        + " · 등록 " + car.getCapacity() + "명 → 유효 " + member.getSettings().boardingCapacityFor(car) + "명");
+                out.println("  근거: " + area.getSource());
+            }
+        }
         for (String day : Days.all()) {
             long started = System.currentTimeMillis();
             List<CampusJourneyPlan> plans = new ArrayList<CampusJourneyPlan>();
@@ -95,6 +110,11 @@ public final class CampusJourneyPlannerDataCheck {
                         ElevatorCarSnapshot snapshot = car.snapshotAtSeconds(time);
                         if (count[0] != snapshot.getQueuedCount() || count[1] != snapshot.getOnboardCount()
                                 || count[1] > car.getBoardingCapacity()) throw new AssertionError("차량 큐/객실/유효 정원 불일치");
+                        if (areas != null && (snapshot.getAreaLimit() == null
+                                || !Double.isFinite(snapshot.getAreaOccupancyRatio())
+                                || snapshot.getAreaOccupancyRatio() > snapshot.getAreaLimit().getMaxOccupancyRatio())) {
+                            throw new AssertionError("호기별 면적 설정/점유 상한 불일치");
+                        }
                     }
                 }
                 if (walk != null) {

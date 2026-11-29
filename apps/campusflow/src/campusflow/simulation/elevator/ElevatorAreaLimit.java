@@ -1,5 +1,6 @@
 package campusflow.simulation.elevator;
 
+import campusflow.model.ElevatorAreaProfile;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 
@@ -7,6 +8,12 @@ import java.math.RoundingMode;
 public final class ElevatorAreaLimit {
     private final double usableArea, passengerArea, maxOccupancyRatio;
     private final String source;
+    /** CSV 모델 입력에서 실제 운행 제한으로 명시적으로 변환한다. */
+    public static ElevatorAreaLimit fromProfile(ElevatorAreaProfile profile) {
+        if (profile == null) throw new IllegalArgumentException("호기별 면적 프로필이 필요합니다.");
+        return new ElevatorAreaLimit(profile.getUsableAreaSquareMeters(), profile.getPassengerAreaSquareMeters(),
+                profile.getMaxOccupancyRatio(), profile.getSource());
+    }
     public ElevatorAreaLimit(double usableArea, double passengerArea, double maxOccupancyRatio, String source) {
         if (!positive(usableArea) || !positive(passengerArea) || !positive(maxOccupancyRatio)
                 || maxOccupancyRatio > 1 || source == null || source.trim().isEmpty()) {
