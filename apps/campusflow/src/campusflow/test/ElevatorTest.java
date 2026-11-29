@@ -20,6 +20,9 @@ import campusflow.model.Student;
 import campusflow.simulation.SimulationEngine;
 import campusflow.simulation.SimulationSnapshot;
 import campusflow.simulation.Transit;
+import campusflow.simulation.elevator.ElevatorDemand;
+import campusflow.simulation.elevator.ElevatorHallCall;
+import campusflow.simulation.elevator.ElevatorRequest;
 import java.io.File;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -46,6 +49,7 @@ public final class ElevatorTest implements TestSuite {
         campus.addLink(new Link(LinkType.STAIR, a, b, 20, 40));
         Elevator elevator = new Elevator("시험호기", Arrays.asList(a, c), 15, 1, 4, 30, 8, "검사용 가정");
         campus.addElevator(elevator);
+        demandContract(check, campus, a, c, basement);
         Link lift = campus.findLink(a, c, LinkType.ELEVATOR);
         check.same("계단과 엘리베이터 병렬 등록", 2, campus.findLinks(a, c).size());
         check.truth("계단 종류 조회는 별도 유지", campus.findLink(a, c, LinkType.STAIR) == stairs);
@@ -178,6 +182,52 @@ public final class ElevatorTest implements TestSuite {
         for (java.awt.Component child : container.getComponents()) {
             if (child instanceof java.awt.Container) layout((java.awt.Container) child);
         }
+    }
+
+    private void demandContract(Assertions check, Campus campus, Floor from, Floor to, Floor unserved) {
+        ElevatorRequest first = new ElevatorRequest("A", 59.125, from, to);
+        ElevatorRequest second = new ElevatorRequest("B", 59.125, to, from);
+        ElevatorRequest later = new ElevatorRequest("C", 60, from, to);
+        List<ElevatorRequest> input = new java.util.ArrayList<ElevatorRequest>(Arrays.asList(later, second, first));
+        ElevatorDemand demand = new ElevatorDemand(campus, input);
+        input.clear();
+        check.same("입력 목록 변경과 수요 분리", 3, demand.getRequests().size());
+        check.truth("동시 도착은 요청 ID 순서", demand.getRequests().get(0) == first
+                && demand.getRequests().get(1) == second && demand.getRequests().get(2) == later);
+        ElevatorDemand reversed = new ElevatorDemand(campus, Arrays.asList(first, later, second));
+        check.truth("입력 순서를 바꿔도 계산 요청 순서 동일", demand.getRequests().equals(reversed.getRequests()));
+        check.near("초 이하 요청 시각 보존", 59.125, demand.getHallCalls().get(0).getRequestedSeconds(), 0);
+        check.truth("일반 호출은 출발층과 상행", first.getHallCall().getOrigin() == from
+                && first.getHallCall().getDirection() == ElevatorHallCall.Direction.UP);
+        check.truth("목적층이 낮으면 하행", second.getHallCall().getDirection() == ElevatorHallCall.Direction.DOWN);
+        check.truth("지하 1층에서 1층 호출은 상행", new ElevatorRequest("지하", 0, unserved, from)
+                .getHallCall().getDirection() == ElevatorHallCall.Direction.UP);
+        check.truth("전체 요청의 목적층은 엔진 입력에 보존", first.getDestination() == to);
+        check.truth("호출과 요청의 식별자 연결", demand.getHallCalls().get(0).getRequestId().equals(first.getId()));
+        try { demand.getRequests().clear(); check.fail("수요 요청 목록 변경 허용"); }
+        catch (UnsupportedOperationException expected) { check.truth("수요 요청 목록 읽기 전용", true); }
+        try { demand.getHallCalls().clear(); check.fail("수요 호출 목록 변경 허용"); }
+        catch (UnsupportedOperationException expected) { check.truth("수요 호출 목록 읽기 전용", true); }
+        check.same("빈 수요 허용", 0, new ElevatorDemand(campus, Collections.<ElevatorRequest>emptyList()).getRequests().size());
+        for (double time : new double[] {Double.NaN, Double.POSITIVE_INFINITY, -1}) {
+            try { new ElevatorRequest("시간", time, from, to); check.fail("잘못된 도착 시각 허용"); }
+            catch (IllegalArgumentException expected) { check.truth("잘못된 도착 시각 거부", true); }
+        }
+        try { new ElevatorRequest("동층", 0, from, from); check.fail("같은 층 요청 허용"); }
+        catch (IllegalArgumentException expected) { check.truth("같은 층 요청 거부", true); }
+        Floor other = new Floor("다른관-6F", new Building("OTHER", "다른관", PlaceKind.LECTURE, 0, 0), "6", 100, 1);
+        try { new ElevatorRequest("건물", 0, from, other); check.fail("다른 건물 요청 허용"); }
+        catch (IllegalArgumentException expected) { check.truth("다른 건물 요청 거부", true); }
+        try { new ElevatorRequest("건물없음", 0, new Floor("건물없음-1F", null, "1", 100, 1),
+                new Floor("건물없음-6F", null, "6", 100, 1)); check.fail("건물 없는 요청 허용"); }
+        catch (IllegalArgumentException expected) { check.truth("건물 없는 요청 거부", true); }
+        try { new ElevatorDemand(campus, Arrays.asList(first, new ElevatorRequest(" A ", 70, from, to))); check.fail("중복 요청 허용"); }
+        catch (IllegalArgumentException expected) { check.truth("정규화 뒤 중복 요청 거부", true); }
+        Floor duplicate = new Floor(from.getId(), from.getBuilding(), from.getLabel(), 100, 1);
+        try { new ElevatorDemand(campus, Collections.singletonList(new ElevatorRequest("객체", 0, duplicate, to))); check.fail("미등록 층 객체 허용"); }
+        catch (IllegalArgumentException expected) { check.truth("층 ID가 같아도 등록 객체 필요", true); }
+        try { new ElevatorDemand(campus, Collections.singletonList(new ElevatorRequest("미정차", 0, unserved, to))); check.fail("서비스 불가 요청 허용"); }
+        catch (IllegalArgumentException expected) { check.truth("서비스 불가 요청 사전 거부", true); }
     }
 
     private void loader(Assertions check, Campus campus) throws Exception {
