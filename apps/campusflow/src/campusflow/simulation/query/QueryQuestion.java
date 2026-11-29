@@ -23,6 +23,8 @@ final class QueryQuestion {
     private static final Pattern CONTEXT_REMAINDER = Pattern.compile("(?:[\\s\\p{P}]|은|는|요)*");
     private static final Pattern LIST_METRIC = Pattern.compile(
             "(?:(?:건물\\s*)?전체\\s*)?(?:혼잡도|점유율|인원)(?:을|를)?(?:\\s*알려줘)?");
+    private static final Pattern BUILDING_TOTAL = Pattern.compile(
+            "(?<![가-힣])(?:건물\\s*전체|전체\\s*(?:재실\\s*)?(?:인원|점유율|혼잡도|사람\\s*수))");
     private static final Pattern JOINED_WEEKDAY = Pattern.compile(
             "(?<=시|분|:\\d{1,2})(?=[월화수목금토일](?:요일|$|[\\s\\p{P}]))");
     private static final Pattern BARE_HOURS = Pattern.compile(
@@ -52,6 +54,7 @@ final class QueryQuestion {
     private final QueryCondition.Metric metric;
     private final boolean shortSnapshot;
     private final boolean multiTimeComparison;
+    private final boolean buildingTotalComparison;
     private final String contextRemainder;
     private final Set<QueryCondition.Target> targets = EnumSet.noneOf(QueryCondition.Target.class);
     private final List<TimePoint> points = new ArrayList<TimePoint>();
@@ -128,12 +131,15 @@ final class QueryQuestion {
         boolean compareRequested = COMPARE.matcher(remaining).find();
         boolean singleFloor = floor != null && !withoutFloor.contains("층")
                 && targets.equals(EnumSet.of(QueryCondition.Target.FLOOR));
+        buildingTotalComparison = !rangeConnector && targets.isEmpty()
+                && (compareRequested || points.size() > 1) && BUILDING_TOTAL.matcher(remaining).find();
         boolean buildingComparison = targets.isEmpty() && explicitTimes >= 2
                 && SHORT_REMAINDER.matcher(COMPACT_COMPARISON.matcher(shortRemainder).replaceAll(" ")).matches();
         boolean floorComparison = singleFloor && explicitTimes > 2;
-        multiTimeComparison = place != null && !ranking && (buildingComparison || floorComparison)
-                && !rangeConnector && compareRequested && explicitTimes == points.size();
-        shortSnapshot = multiTimeComparison || (place != null && !points.isEmpty() && !rangeConnector
+        multiTimeComparison = place != null && !rangeConnector
+                && (buildingTotalComparison && points.size() >= 2
+                || !ranking && (buildingComparison || floorComparison) && compareRequested && explicitTimes == points.size());
+        shortSnapshot = multiTimeComparison || (!buildingTotalComparison && place != null && !points.isEmpty() && !rangeConnector
                 && SHORT_REMAINDER.matcher(shortRemainder).matches());
         if (rangeConnector) {
             type = floor == null ? QueryCondition.Type.BUILDING_COUNT : QueryCondition.Type.FLOOR_SNAPSHOT;
@@ -330,6 +336,8 @@ final class QueryQuestion {
     boolean hasShortSnapshot() { return shortSnapshot; }
 
     boolean hasMultiTimeComparison() { return multiTimeComparison; }
+
+    boolean hasBuildingTotalComparison() { return buildingTotalComparison && multiTimeComparison; }
 
     boolean hasMultipleWeekdays() { return explicitDays > 1; }
 

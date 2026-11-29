@@ -1341,6 +1341,7 @@ public class QueryTest implements TestSuite {
         String twoBuildingTimes = flow.answerShortSnapshot(prompt.prepare("인문 11시 14시 수 비교"), screen).getSummary();
         check.same("건물 전체 두 시점 비교의 인원·점유율과 증감이 세 시점 비교의 첫 두 행과 같음",
                 String.join("\n", buildingTimes[0], buildingTimes[1], buildingTimes[2]), twoBuildingTimes);
+        buildingTotalComparisonQa(check, prompt, flow, engine, screen);
         try {
             prompt.prepare("월 11시 화 14시 금 인문 3층 비교");
             check.fail("시각이 빠진 금요일을 무시하고 두 시점 비교를 허용함");
@@ -1425,6 +1426,42 @@ public class QueryTest implements TestSuite {
                 check.truth("짧은 질문의 시점 누락·충돌 및 개인 조회 차단: " + question,
                         expected.getMessage().contains("확인 필요") || expected.getMessage().contains("개인 대상"));
             }
+        }
+    }
+
+    private void buildingTotalComparisonQa(Assertions check, QueryPrompt prompt, QueryFlow flow,
+                                          SimulationEngine engine, QueryScreenContext screen) throws InterruptedException {
+        QueryPrompt.Prepared plain = prompt.prepare("공학관 건물 전체 인원을 월요일 11시와 13시 비교해줘");
+        QueryPrompt.Prepared withParticle = prompt.prepare("공학관 건물 전체 인원을 월요일 11시와 13시에 비교해줘");
+        check.truth("시각에 조사가 붙어도 건물 전체 비교는 직접 조회", plain.hasShortSnapshot() && withParticle.hasShortSnapshot());
+        String summary = flow.answerShortSnapshot(withParticle, screen).getSummary();
+        check.same("건물 전체 비교에서 시각 조사 유무에 따른 결과가 동일",
+                flow.answerShortSnapshot(plain, screen).getSummary(), summary);
+        Building building = engine.getCampus().getBuilding("B03");
+        int first = engine.snapshotAt("월", 660).getOccupancy().getBuildingCount(building);
+        int second = engine.snapshotAt("월", 780).getOccupancy().getBuildingCount(building);
+        check.truth("조사가 있는 두 시점 비교에서 층별 값 대신 기존 엔진 건물 합계와 증감을 표시",
+                summary.contains("공학관 건물 전체") && summary.contains("월요일 11:00 · " + first + "명")
+                        && summary.contains("월요일 13:00 · " + second + "명")
+                        && summary.contains(String.format(java.util.Locale.ROOT, "직전 표시 시점 대비 %+d명", second - first)));
+        check.same("시·분 표기와 조사가 달라도 건물 전체 비교 결과가 동일", summary,
+                flow.answerShortSnapshot(
+                        prompt.prepare("공학관 건물 전체 인원을 월요일 11:00과 13:00에 비교해줘"), screen).getSummary());
+        String layerCompare = "{\"query_type\":\"compare\",\"building_id\":\"공학관\",\"day\":\"월\",\"time\":\"11:00\","
+                + "\"comparison_day\":\"월\",\"comparison_time\":\"13:00\",\"targets\":[\"floor\"],\"metric\":\"count\"}";
+        QueryFlow.ChatAnswer rejected = flow.answerForChat(layerCompare, screen, withParticle);
+        check.truth("건물 전체 질문에 층별 비교 응답이 들어와도 집계 전에 차단",
+                rejected.getFirstQuery() == null && rejected.getSecondQuery() == null
+                        && rejected.getEvidence().isEmpty() && rejected.getSummary().contains("조회 종류"));
+        check.truth("층별 비교를 명시한 질문에서는 기존 비교 응답이 유효",
+                flow.answerForChat(layerCompare, screen, prompt.prepare(
+                        "공학관 층별 인원을 월요일 11시와 13시에 비교해줘")).getSecondQuery() != null);
+        try {
+            prompt.prepare("공학관 건물 전체 인원을 월요일 11시에 비교해줘");
+            check.fail("비교할 시각이 하나만 있는 건물 전체 질문을 허용함");
+        } catch (IllegalArgumentException expected) {
+            check.truth("건물 전체 비교에서 두 번째 시각이 빠지면 확인 요청",
+                    expected.getMessage().contains("두 시점"));
         }
     }
 

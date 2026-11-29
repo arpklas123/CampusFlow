@@ -125,7 +125,8 @@ public final class QueryPrompt {
         }
         QueryQuestion verified = new QueryQuestion(normalized, registeredPlaces);
         verified.checkMissingField();
-        if (vocabulary == Vocabulary.STANDARD && (verified.hasFloorRange() || verified.hasShortSnapshot())) {
+        if (verified.hasBuildingTotalComparison()
+                || vocabulary == Vocabulary.STANDARD && (verified.hasFloorRange() || verified.hasShortSnapshot())) {
             return new Prepared(null, verified);
         }
         if (!verified.hasFloorRange() && !SUPPORTED_AGGREGATE_INTENT.matcher(normalized).find()) {
