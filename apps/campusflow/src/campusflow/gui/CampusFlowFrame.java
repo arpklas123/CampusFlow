@@ -127,22 +127,35 @@ public class CampusFlowFrame extends JFrame {
 
     /** 시작 시각을 고정해 GUI의 날짜·경계 동작을 검증할 수 있다. */
     public CampusFlowFrame(SimulationEngine engine, CampusLayout layout, Clock clock) {
+        this(engine, layout, clock, QueryDataContext.localCsv());
+    }
+
+    public CampusFlowFrame(SimulationEngine engine, CampusLayout layout, QueryDataContext dataContext) {
+        this(engine, layout, Clock.system(ZoneId.of("Asia/Seoul")), dataContext);
+    }
+
+    private CampusFlowFrame(SimulationEngine engine, CampusLayout layout, Clock clock, QueryDataContext dataContext) {
         this(engine, layout, clock, new TimeNotice() {
             @Override
             public void show(String message) {
                 JOptionPane.showMessageDialog(null, message, "요일 데이터 안내", JOptionPane.INFORMATION_MESSAGE);
             }
-        });
+        }, dataContext);
     }
 
     public CampusFlowFrame(SimulationEngine engine, CampusLayout layout, Clock clock, TimeNotice timeNotice) {
+        this(engine, layout, clock, timeNotice, QueryDataContext.localCsv());
+    }
+
+    private CampusFlowFrame(SimulationEngine engine, CampusLayout layout, Clock clock, TimeNotice timeNotice,
+                            QueryDataContext dataContext) {
         super("CampusFlow — 시간표 기반 캠퍼스 혼잡도 시뮬레이션");
         this.engine = engine;
         this.chatHistory = new ChatHistoryPanel(engine.getDayStartMinutes(), engine.getDayEndMinutes());
         this.queryPrompt = new QueryPrompt(engine.getCampus(), layout, engine.getStudents());
         this.queryFlow = new QueryFlow(new QueryValidator(engine.getCampus(), layout),
                 new QueryService(engine.getCampus(), engine, engine.getCongestionAnalyzer(),
-                        QueryDataContext.localCsv(), layout));
+                        dataContext, layout));
         this.campusClock = clock.withZone(ZoneId.of("Asia/Seoul"));
         this.timeNotice = timeNotice;
         initializeTime(ZonedDateTime.now(campusClock));

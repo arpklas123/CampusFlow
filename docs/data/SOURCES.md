@@ -325,3 +325,9 @@ MySQL 관리자·팀원 가이드의 적용 경로는 `apps/campusflow/docs/guid
 | Tailscale, [사용자 초대](https://tailscale.com/docs/features/sharing/how-to/invite-any-user), [계정 전환](https://tailscale.com/docs/features/client/fast-user-switching) | Users 가입과 Machines 기기 등록·Mac 프로필 전환 | 계정 가입과 기기의 서버 연결을 각각 확인 |
 
 사용자 확인 자료로 MySQL 설치·적재, 팀원별 접속·학생/시간표 건수 조회, 조회 전용 권한, 재부팅 후 팀원 재접속·조회를 기록한다. 6개 테이블 전체·한글·참조 관계와 학교 내부/외부별 상세 검증 기록은 이슈 #97의 후속 항목이다. GUI의 DB 직접 조회와 vision 원격 전송 구현 완료로 확대 해석하지 않는다. 별도 초기 적재 패키지는 원천 CSV 전수 대조 및 로컬 MySQL 26.7 검증을 수행했으며 학교 서버 8.0.31의 직접 실행 검증은 사용자 보고 기준이다.
+
+## MySQL 읽기 전용 런타임 입력 (2026-11-24)
+
+- Oracle, *MySQL Connector/J Developer Guide, Security*, 게시일 미확인, 2026-11-24 확인. `MySqlDataLoader`의 암호화 연결 설정에 적용했다. `REQUIRED`는 TLS를 요구하며 서버 인증서의 신원까지 검증하는 모드는 아니다. 팀의 기존 사설 접속 경로와 조회 계정을 전제로 한다. [공식 원문](https://dev.mysql.com/doc/connector-j/en/connector-j-connp-props-security.html)
+- Oracle, *Java SE 21 API, java.sql.Connection*, Java SE 21, 2026-11-24 확인. `MySqlDataLoader`에서 읽기 모드, 트랜잭션 격리, 자동 커밋 및 종료 처리의 JDBC 계약을 참고했다. 팀 계정의 DB 권한과 JDBC API 설정은 별개다. [공식 원문](https://docs.oracle.com/en/java/javase/21/docs/api/java.sql/java/sql/Connection.html)
+- 팀 프로젝트 MySQL `campusflow`의 여섯 테이블과 추적 중인 지도·보행·승강기 설정 CSV를 2026-11-24 확인했다. DB 입력과 설정 파일 내용에 각각 SHA-256 식별자를 부여한다. 이 값은 읽은 내용의 식별자이며 적재 시점이나 실측 정확도의 증명이 아니다. 기존 CSV와의 대조 범위는 `--db-check`의 여섯 시점과 두 챗봇 질의다.

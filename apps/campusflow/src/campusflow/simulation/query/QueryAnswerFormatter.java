@@ -459,8 +459,7 @@ public final class QueryAnswerFormatter {
     /** 출처를 확인하지 못한 결과에는 수치 답변을 만들지 않는다. */
     private void requireKnownOrigin(QueryResult result) {
         if (result.getDataContext() == null
-                || (result.getDataContext().getKind() != QueryDataContext.Kind.TEST_FIXTURE
-                && result.getDataContext().getKind() != QueryDataContext.Kind.LOCAL_CSV)
+                || !result.getDataContext().supportsQueries()
                 || result.getQueryId() == null || result.getQueryId().isEmpty()) {
             throw new IllegalStateException("조회 데이터 출처가 확인되지 않아 답변을 만들 수 없습니다.");
         }

@@ -145,8 +145,7 @@ public final class QueryService {
         if (dataContext == null) {
             throw new IllegalStateException("조회 데이터 출처가 확인되지 않아 답변을 만들 수 없습니다.");
         }
-        if (dataContext.getKind() != QueryDataContext.Kind.TEST_FIXTURE
-                && dataContext.getKind() != QueryDataContext.Kind.LOCAL_CSV) {
+        if (!dataContext.supportsQueries()) {
             throw new IllegalStateException("실제 DB 입력과 CSV 설정의 대응 검증 전에는 답변을 만들 수 없습니다.");
         }
     }
@@ -260,8 +259,8 @@ public final class QueryService {
     }
 
     private String linkId(Link link) {
-        return dataContext.getKind() == QueryDataContext.Kind.PROJECT_DATA
-                ? dataContext.getLinkId(link) : "ENGINE-LINK-" + campus.getLinks().indexOf(link);
+        String databaseId = dataContext.getLinkId(link);
+        return databaseId == null ? "ENGINE-LINK-" + campus.getLinks().indexOf(link) : databaseId;
     }
 
     /** 점유율 내림차순과 공동 순위를 적용하고 용량 미정은 순위에서 제외한다. */

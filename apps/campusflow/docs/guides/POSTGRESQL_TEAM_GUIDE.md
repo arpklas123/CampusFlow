@@ -118,7 +118,7 @@ DB_USER=campusflow_team2
 DB_PASSWORD="<본인에게_발급된_비밀번호>"
 ```
 
-현재 Java GUI와 CsvIngest에는 이 DB_* 설정을 .env에서 자동으로 읽는 기능이 구현돼 있지 않다. 위 값은 MySQL 접속 정보 보관용이며 DBeaver에는 직접 입력한다. Java 앱의 DB 조회와 해당 설정 로딩은 후속 구현 범위다. 향후 사용할 dotenv 로더에서 비밀번호의 따옴표·특수문자 처리도 확인한다.
+Java 앱은 `run.bat --db`에서 루트 `.env`의 DB_* 설정을 읽는다. 기존 MySQL Connector/J JAR 경로는 `MYSQL_JDBC_JAR`로 지정한다. `run.bat --db-check`는 화면과 LLM 없이 읽기 전용 조회와 CSV 결과 대조를 수행한다. 기존 PostgreSQL 적재 도구의 설정은 별도로 유지한다. [MySQL 실행 방법](../../README.md#mysql-읽기-전용-실행)
 
 `.env`는 저장소에서 무시된다. 개인 파일을 공유하거나 강제로 Git에 추가하지 않는다. 접속이 확인되면 다음처럼 결과를 개인 메시지로 보낸다.
 
