@@ -47,6 +47,7 @@ public class TestRunner {
         suites.add(new ModeChoiceTest());
         suites.add(new MultiGroupElevatorTest());
         suites.add(new CampusJourneyPlannerTest());
+        suites.add(new WalkElevatorTimelineTest());
         suites.add(new DormDisplayNameTest());
         suites.add(new QueryTest());
 
