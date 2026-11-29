@@ -32,7 +32,7 @@ public class ReportGenerator {
             throw new IOException("결과 폴더를 만들 수 없습니다: " + outputDirectory.getPath());
         }
 
-        String time = Schedule.formatTime(snapshot.getTimeMinutes());
+        String time = snapshot.getReportTimeText();
         File file = new File(outputDirectory,
                 "result_" + snapshot.getDay() + "_" + time.replace(':', '-') + ".csv");
 
@@ -88,7 +88,7 @@ public class ReportGenerator {
                               String name, int count, int capacity, String source) throws IOException {
         String[] cells = new String[20];
         java.util.Arrays.fill(cells, "");
-        cells[0] = snapshot.getDay(); cells[1] = Schedule.formatTime(snapshot.getTimeMinutes());
+        cells[0] = snapshot.getDay(); cells[1] = snapshot.getReportTimeText();
         cells[2] = type; cells[3] = name; cells[4] = String.valueOf(count);
         cells[5] = capacity > 0 ? String.valueOf(capacity) : "";
         cells[9] = snapshot.getScenarioLabel();

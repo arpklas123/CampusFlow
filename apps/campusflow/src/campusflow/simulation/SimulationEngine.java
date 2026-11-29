@@ -335,6 +335,12 @@ public class SimulationEngine {
         return campus;
     }
 
+    /** 사건 운행 전용 초 단위 조회. 위치와 모든 인원 집계를 같은 실제 시각에서 읽는다. */
+    public SimulationSnapshot snapshotAtSeconds(String day, double seconds) {
+        if (eventSimulation == null) throw new IllegalStateException("초 단위 조회는 사건 운행 모드에서 지원합니다.");
+        return eventSimulation.snapshotSeconds(day, seconds);
+    }
+
     public boolean usesElevatorEvents() { return eventSimulation != null; }
     public CampusElevatorSimulation getElevatorTimeline(String day) {
         if (eventSimulation == null) throw new IllegalStateException("사건 운행 모드가 아닙니다.");

@@ -87,7 +87,13 @@ final class EventCampusSimulation {
     }
 
     SimulationSnapshot snapshot(String day, int minute) {
-        double seconds = minute * 60.0;
+        return snapshotSeconds(day, minute * 60.0);
+    }
+
+    SimulationSnapshot snapshotSeconds(String day, double seconds) {
+        if (!Double.isFinite(seconds) || seconds < 0 || seconds / 60 > Integer.MAX_VALUE) {
+            throw new IllegalArgumentException("조회 시각은 표현 가능한 유한한 0 이상 초여야 합니다.");
+        }
         CampusElevatorSimulation simulation = timeline(day);
         Occupancy occupancy = new Occupancy();
         int inClass = 0, moving = 0, waiting = 0;
@@ -125,7 +131,7 @@ final class EventCampusSimulation {
                 bottlenecks.add(entry.getKey());
             }
         }
-        return new SimulationSnapshot(day, minute, occupancy, bottlenecks,
+        return new SimulationSnapshot(day, seconds, occupancy, bottlenecks,
                 logs, inClass, moving, waiting, flows, metrics, label, cars);
     }
 }

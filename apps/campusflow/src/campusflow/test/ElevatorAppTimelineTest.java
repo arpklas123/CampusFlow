@@ -113,7 +113,7 @@ public final class ElevatorAppTimelineTest implements TestSuite {
         try { Files.write(file.toPath(), content.getBytes(StandardCharsets.UTF_8)); return new ElevatorEventLoader().load(file, campus); }
         finally { Files.deleteIfExists(file.toPath()); }
     }
-    private static final class Fixture {
+    static final class Fixture {
         final Campus campus = new Campus();
         final Building building = new Building("B", "시험관", PlaceKind.LECTURE, 0, 0);
         final Building outside = new Building("H", "출발지", PlaceKind.GATE, 0, 0);
