@@ -1028,6 +1028,20 @@ public class QueryTest implements TestSuite {
         check.same("혼잡도 동의 표현과 기존 질문의 조회 결과가 일치",
                 nowAnswer.getSummary(), flow.answerForChat(conflictingTime, screen, rankParaphrase).getSummary());
 
+        QueryPrompt.Prepared floorRank = prompt.prepare("공학관에서 인원이 가장 많은 층은 어디야?");
+        String countRankJson = rankJson.replace("\"occupancy_ratio\"", "\"count\"") + ",\"use_screen_time\":true}";
+        QueryFlow.ChatAnswer rankedFloor = flow.answerForChat(countRankJson, screen, floorRank);
+        check.truth("층 인원 순위 질문은 정상 순위 응답을 허용하고 모델 프롬프트에 조회 종류를 단정하지 않음",
+                rankedFloor.getFirstQuery() != null
+                        && rankedFloor.getFirstQuery().getType() == QueryCondition.Type.SNAPSHOT_RANK
+                        && rankedFloor.getFirstQuery().getMetric() == QueryCondition.Metric.COUNT
+                        && !floorRank.getText().contains("query_type=snapshot_rank"));
+        QueryFlow.ChatAnswer mistakenTotal = flow.answerForChat(
+                countRankJson.replace("\"snapshot_rank\"", "\"building_count\""), screen, floorRank);
+        check.truth("층 인원 순위 질문에 대한 건물 전체 집계 응답은 조회 전에 거부",
+                mistakenTotal.getFirstQuery() == null && mistakenTotal.getEvidence().isEmpty()
+                        && mistakenTotal.getSummary().contains("조회 종류"));
+
         String paraphrasedCount = "화요일 11시 인문관에 사람이 얼마나 몰려?";
         QueryPrompt.Prepared countParaphrase = prompt.prepare(paraphrasedCount);
         String paraphrasedCountJson = "{\"query_type\":\"building_count\",\"building_id\":\"B02\","

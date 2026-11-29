@@ -133,6 +133,8 @@ final class QueryQuestion {
             type = QueryCondition.Type.FLOOR_SNAPSHOT;
         } else if (shortSnapshot || !ranking && targets.isEmpty() && countRequested) {
             type = QueryCondition.Type.BUILDING_COUNT;
+        } else if (ranking && !targets.isEmpty()) {
+            type = QueryCondition.Type.SNAPSHOT_RANK;
         } else {
             type = null;
         }
@@ -320,7 +322,7 @@ final class QueryQuestion {
                 || !targets.containsAll(result.getTargets())))
                 || (result.getType() != QueryCondition.Type.CURRENT_SUMMARY && floor == null && selected != null)
                 || (floor != null && validator.resolveFloor(building, floor) != selected)) {
-            throw new IllegalArgumentException("확인 필요: 질문의 장소·대상·지표와 해석한 조회 조건이 다릅니다.");
+            throw new IllegalArgumentException("확인 필요: 질문의 조회 종류·장소·대상·지표와 해석한 조건이 다릅니다.");
         }
         if (result.getType() == QueryCondition.Type.COMPARE) {
             if (points.size() != 2) {
