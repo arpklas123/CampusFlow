@@ -103,5 +103,5 @@ Export에는 `elevators` 사양과 `frames[day].elevator[minute][id] = [이용 �
 승강장 대기·도착 경계·인원 보존, 되감기·동시 조회, 잘못된 설정의 전체 등록 취소,
 보고서의 20열과 객실 점유율 공란, EDT에서 호기 행을 포함한 그리기를 검사한다.
 검사 데이터의 시간 가정은 테스트 전용이며 운영 기본값으로 사용하지 않는다.
-현재 TestRunner는 QueryTest와 별도 SingleCarElevatorTest 등을 포함해 총 21묶음이다. 기본 Verify로 운영 설정 13대의 전체 시점 인원 보존을 확인한다.
+현재 TestRunner는 QueryTest와 별도 SingleCarElevatorTest 등을 포함해 총 22묶음이다. 기본 Verify로 운영 설정 13대의 전체 시점 인원 보존을 확인한다.
 별도의 활성 테스트 시나리오로 병렬 경로·대기·도착 경계를 검사한다.

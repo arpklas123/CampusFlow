@@ -6,6 +6,8 @@ import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.HashSet;
+import java.util.Set;
 
 /** 호출 도착 때만 미완료 요청/정원, 거리, ID 순으로 배정하는 가상 기준 정책. ETA 최적화가 아니다. */
 public final class GroupElevatorSimulation {
@@ -44,9 +46,9 @@ public final class GroupElevatorSimulation {
         final ElevatorGroup.Member member;
         final SingleCarSimulation.Builder builder;
         int outstanding;
-        LiveCar(ElevatorGroup.Member member, ElevatorDemand empty) {
+        LiveCar(ElevatorGroup.Member member, ElevatorDemand empty, SingleCarSimulation.Timeline timeline) {
             this.member = member;
-            builder = new SingleCarSimulation.Builder(member.getElevator(), member.getSettings(), empty);
+            builder = new SingleCarSimulation.Builder(member.getElevator(), member.getSettings(), empty, timeline);
         }
     }
 
@@ -66,54 +68,82 @@ public final class GroupElevatorSimulation {
     private final Map<String, Assignment> assignmentsById;
 
     public GroupElevatorSimulation(ElevatorGroup group, ElevatorDemand demand) {
+        this(prepared(group, demand));
+    }
+
+    private static Session prepared(ElevatorGroup group, ElevatorDemand demand) {
         if (group == null || demand == null) throw new IllegalArgumentException("그룹과 요청 목록이 필요합니다.");
         // 다른 Campus에서 만든 수요도 이 그룹의 등록 객체로 다시 검증한다.
         ElevatorDemand checked = new ElevatorDemand(group.getCampus(), demand.getRequests());
-        ElevatorGroup.Member first = group.getMembers().get(0);
+        Session session = new Session(group);
         for (ElevatorRequest request : checked.getRequests()) {
-            if (request.getRequestedSeconds() < first.getSettings().getStartSeconds()
-                    || !first.getElevator().getStops().contains(request.getOrigin())
-                    || !first.getElevator().getStops().contains(request.getDestination())) {
-                throw new IllegalArgumentException("그룹의 시작 이후 요청이며 모든 호기가 직접 서비스하는 층이어야 합니다.");
-            }
+            session.submit(request, null);
         }
-        ElevatorDemand empty = new ElevatorDemand(group.getCampus(), Collections.<ElevatorRequest>emptyList());
-        List<LiveCar> live = new ArrayList<LiveCar>();
-        for (ElevatorGroup.Member member : group.getMembers()) live.add(new LiveCar(member, empty));
-        List<Decision> decisions = new ArrayList<Decision>();
-        double previousTime = Double.NaN;
-        for (ElevatorRequest request : checked.getRequests()) {
-            double time = request.getRequestedSeconds();
-            if (Double.compare(time, previousTime) != 0) {
-                for (LiveCar car : live) car.builder.runBefore(time);
-                previousTime = time;
-            }
-            // 배차 함수에는 호출 투영만 전달한다. 목적층은 배정 후 운행 코어에 넘긴다.
-            Decision decision = choose(request.getHallCall(), live);
-            final LiveCar selected = decision.selected;
-            selected.outstanding++;
-            selected.builder.addRequest(request, new SingleCarSimulation.Completion() {
-                public void arrived(ElevatorRide ride) { selected.outstanding--; }
-            });
-            decisions.add(decision);
-        }
+        return session;
+    }
+
+    GroupElevatorSimulation(Session session) {
+        session.timeline.run();
         Map<String, SingleCarSimulation> completed = new LinkedHashMap<String, SingleCarSimulation>();
-        for (LiveCar car : live) {
+        for (LiveCar car : session.live) {
             Elevator elevator = car.member.getElevator();
             completed.put(elevator.getId(), new SingleCarSimulation(elevator, car.member.getSettings(), car.builder));
             if (car.outstanding != 0) throw new IllegalStateException("배정한 승강기 요청이 모두 완료되지 않았습니다.");
         }
         List<Assignment> results = new ArrayList<Assignment>();
         Map<String, Assignment> byId = new LinkedHashMap<String, Assignment>();
-        for (Decision decision : decisions) {
+        for (Decision decision : session.decisions) {
             Assignment assignment = new Assignment(decision,
                     completed.get(decision.selected.member.getElevator().getId()).getRide(decision.call.getRequestId()));
             results.add(assignment); byId.put(decision.call.getRequestId(), assignment);
         }
-        this.group = group;
+        this.group = session.group;
         cars = Collections.unmodifiableMap(completed);
         assignments = Collections.unmodifiableList(results);
         assignmentsById = Collections.unmodifiableMap(byId);
+    }
+
+    interface Completion { void arrived(Elevator elevator, ElevatorRide ride); }
+
+    /** 외부에 노출하지 않는 구성 세션. 완료된 결과만 공개한다. */
+    static final class Session {
+        final ElevatorGroup group;
+        final SingleCarSimulation.Timeline timeline;
+        private final List<LiveCar> live = new ArrayList<LiveCar>();
+        private final List<Decision> decisions = new ArrayList<Decision>();
+        private final Set<String> submitted = new HashSet<String>();
+        Session(ElevatorGroup group) {
+            this.group = group;
+            timeline = new SingleCarSimulation.Timeline(group.getMembers().get(0).getSettings().getStartSeconds());
+            ElevatorDemand empty = new ElevatorDemand(group.getCampus(), Collections.<ElevatorRequest>emptyList());
+            for (ElevatorGroup.Member member : group.getMembers()) live.add(new LiveCar(member, empty, timeline));
+        }
+        void submit(final ElevatorRequest request, final Completion completion) {
+            ElevatorGroup.Member first = group.getMembers().get(0);
+            if (request == null || request.getRequestedSeconds() < first.getSettings().getStartSeconds()
+                    || group.getCampus().getFloor(request.getOrigin().getId()) != request.getOrigin()
+                    || group.getCampus().getFloor(request.getDestination().getId()) != request.getDestination()
+                    || !first.getElevator().getStops().contains(request.getOrigin())
+                    || !first.getElevator().getStops().contains(request.getDestination())
+                    || !submitted.add(request.getId())) {
+                throw new IllegalArgumentException("그룹 요청의 시각·등록 층·정차 범위·중복 ID를 확인하세요.");
+            }
+            timeline.dispatch(request.getRequestedSeconds(), request.getId(), new Runnable() {
+                public void run() {
+                    // 목적층은 배정 후 운행에만 전달한다.
+                    Decision decision = choose(request.getHallCall(), live);
+                    final LiveCar selected = decision.selected;
+                    selected.outstanding++;
+                    selected.builder.addRequest(request, new SingleCarSimulation.Completion() {
+                        public void arrived(ElevatorRide ride) {
+                            selected.outstanding--;
+                            if (completion != null) completion.arrived(selected.member.getElevator(), ride);
+                        }
+                    });
+                    decisions.add(decision);
+                }
+            });
+        }
     }
 
     private static Decision choose(ElevatorHallCall call, List<LiveCar> live) {
