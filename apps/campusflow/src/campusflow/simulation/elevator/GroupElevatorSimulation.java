@@ -67,6 +67,8 @@ public final class GroupElevatorSimulation {
     private final Map<String, SingleCarSimulation> cars;
     private final List<Assignment> assignments;
     private final Map<String, Assignment> assignmentsById;
+    private final long predictionCount, predictionEvents;
+    private final int maxPredictionEvents;
 
     public GroupElevatorSimulation(ElevatorGroup group, ElevatorDemand demand) {
         this(prepared(group, demand));
@@ -107,6 +109,8 @@ public final class GroupElevatorSimulation {
         cars = Collections.unmodifiableMap(completed);
         assignments = Collections.unmodifiableList(results);
         assignmentsById = Collections.unmodifiableMap(byId);
+        predictionCount = session.predictionCount; predictionEvents = session.predictionEvents;
+        maxPredictionEvents = session.maxPredictionEvents;
     }
 
     interface Completion { void arrived(Elevator elevator, ElevatorRide ride); }
@@ -118,6 +122,8 @@ public final class GroupElevatorSimulation {
         private final List<LiveCar> live = new ArrayList<LiveCar>();
         private final List<Decision> decisions = new ArrayList<Decision>();
         private final Set<String> submitted = new HashSet<String>();
+        private long predictionCount, predictionEvents;
+        private int maxPredictionEvents;
         Session(ElevatorGroup group) {
             this(group, new SingleCarSimulation.Timeline(group.getMembers().get(0).getSettings().getStartSeconds()));
         }
@@ -126,6 +132,34 @@ public final class GroupElevatorSimulation {
             this.timeline = timeline;
             ElevatorDemand empty = new ElevatorDemand(group.getCampus(), Collections.<ElevatorRequest>emptyList());
             for (ElevatorGroup.Member member : group.getMembers()) live.add(new LiveCar(member, empty, timeline));
+        }
+        ElevatorEtaEstimate estimate(double now, ElevatorRequest hypothetical) {
+            if (!Double.isFinite(now) || hypothetical.getRequestedSeconds() < now) {
+                throw new IllegalArgumentException("관측 이후의 가상 호출이 필요합니다.");
+            }
+            final Session shadow = new Session(group, new SingleCarSimulation.Timeline(now));
+            int unknown = 0;
+            for (int i = 0; i < live.size(); i++) {
+                LiveCar source = live.get(i);
+                final LiveCar target = shadow.live.get(i);
+                unknown += source.builder.copyObservedTo(target.builder, now, new SingleCarSimulation.Completion() {
+                    public void arrived(ElevatorRide ride) { target.outstanding--; }
+                });
+                target.outstanding = target.builder.waiting.size() + target.builder.riders.size();
+            }
+            final ElevatorRide[] result = new ElevatorRide[1];
+            final Elevator[] assigned = new Elevator[1];
+            shadow.submit(hypothetical, new Completion() {
+                public void arrived(Elevator elevator, ElevatorRide ride) { assigned[0] = elevator; result[0] = ride; }
+            });
+            int events = 0;
+            while (result[0] == null) {
+                if (events == 20000) throw new IllegalStateException("엘베 예측 사건 상한20000을 넘었습니다.");
+                if (!shadow.timeline.runOne()) throw new IllegalStateException("엘베 예측에서 승차/하차를 완료하지 못했습니다.");
+                events++;
+            }
+            predictionCount++; predictionEvents += events; maxPredictionEvents = Math.max(maxPredictionEvents, events);
+            return new ElevatorEtaEstimate(assigned[0], now, result[0], unknown, events);
         }
         void submit(final ElevatorRequest request, final Completion completion) {
             ElevatorGroup.Member first = group.getMembers().get(0);
@@ -183,6 +217,10 @@ public final class GroupElevatorSimulation {
     }
 
     public ElevatorGroup getGroup() { return group; }
+    /** 탈락한 정차층 조합의 예측 호출까지 포함한 생성 중 연산 계측. */
+    public long getPredictionCount() { return predictionCount; }
+    public long getPredictionEventCount() { return predictionEvents; }
+    public int getMaxPredictionEvents() { return maxPredictionEvents; }
     public Map<String, SingleCarSimulation> getCars() { return cars; }
     public List<Assignment> getAssignments() { return assignments; }
     public Assignment getAssignment(String requestId) {

@@ -17,18 +17,27 @@ import java.util.PriorityQueue;
 /** 한 그룹·최대 한 번의 승차에 대한 결정론적 사전 선택. 실행 결과나 가변 캐시를 읽지 않는다. */
 public final class ModeChoicePlanner {
     public enum Mode { WALK_STAIRS, ELEVATOR }
+    interface RidePredictor {
+        ElevatorEtaEstimate predict(Floor from, Floor to, double accessSeconds, int accessSteps);
+    }
 
     public static final class Candidate {
         private final Mode mode;
         private final List<Link> route;
         private final double walking, up, down, waiting, riding, cost;
         private final String key;
+        private final ElevatorEtaEstimate eta;
         private Candidate(Mode mode, List<Link> route, double walking, double up, double down,
                 double waiting, double riding, ModeChoiceSettings settings, String key) {
+            this(mode, route, walking, up, down, waiting, riding, settings, key, null);
+        }
+        private Candidate(Mode mode, List<Link> route, double walking, double up, double down,
+                double waiting, double riding, ModeChoiceSettings settings, String key, ElevatorEtaEstimate eta) {
             this.mode = mode;
             this.route = Collections.unmodifiableList(new ArrayList<Link>(route));
             this.walking = walking; this.up = up; this.down = down;
             this.waiting = waiting; this.riding = riding; this.key = key;
+            this.eta = eta;
             this.cost = finite(walking + finite(up * settings.getUpWeight())
                     + finite(down * settings.getDownWeight()) + waiting + riding);
         }
@@ -39,6 +48,8 @@ public final class ModeChoicePlanner {
         public double getDownStairSeconds() { return down; }
         public double getExpectedWaitSeconds() { return waiting; }
         public double getExpectedRideSeconds() { return riding; }
+        /** 기존 고정 정책은 null. 현재 상태 기반 선택은 예측/근사 근거를 보관한다. */
+        public ElevatorEtaEstimate getEtaEstimate() { return eta; }
         /** 초 상당의 선택 비용이며 실제 이동 시간으로 사용할 수 없다. */
         public double getCost() { return cost; }
     }
@@ -106,6 +117,10 @@ public final class ModeChoicePlanner {
     public ModeChoiceSettings getSettings() { return settings; }
 
     public Decision choose(Floor origin, Floor destination, double walkingSpeed) {
+        return chooseLive(origin, destination, walkingSpeed, null);
+    }
+
+    Decision chooseLive(Floor origin, Floor destination, double walkingSpeed, RidePredictor predictor) {
         if (origin == null || destination == null || campus.getFloor(origin.getId()) != origin
                 || campus.getFloor(destination.getId()) != destination
                 || !Double.isFinite(walkingSpeed) || walkingSpeed < 0.1) {
@@ -130,10 +145,14 @@ public final class ModeChoicePlanner {
                     route.add(elevatorLink(from, to));
                     Collections.reverse(after);
                     route.addAll(after);
+                    ElevatorEtaEstimate eta = predictor == null ? null
+                            : predictor.predict(from, to, access.costs.get(from), before.size());
+                    if (predictor != null && eta == null) throw new IllegalStateException("현재 상태 예측 결과가 필요합니다.");
                     Candidate current = new Candidate(Mode.ELEVATOR, route,
                             finite(access.costs.get(from) + egress.costs.get(to)), 0, 0,
-                            settings.getExpectedWaitSeconds(), estimateRide(from, to), settings,
-                            from.getId() + "\u0000" + to.getId());
+                            eta == null ? settings.getExpectedWaitSeconds() : eta.getWaitingSeconds(),
+                            eta == null ? estimateRide(from, to) : eta.getRidingSeconds(), settings,
+                            from.getId() + "\u0000" + to.getId(), eta);
                     if (elevator == null || ORDER.compare(current, elevator) < 0) elevator = current;
                 }
             }

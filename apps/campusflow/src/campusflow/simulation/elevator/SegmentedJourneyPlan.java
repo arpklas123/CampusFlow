@@ -33,6 +33,9 @@ public final class SegmentedJourneyPlan {
             if (planner == null) throw new IllegalArgumentException("구간 선택기가 필요합니다.");
             return new Leg(destination, Collections.singletonList(planner), null, false);
         }
+        Floor destination() { return destination; }
+        List<ModeChoicePlanner> planners() { return planners; }
+        List<Link> walk() { return walk; }
         /** 보행 경로의 출입층·실외 경계는 호출자가 명시한다. */
         public static Leg walk(Floor destination, List<Link> route) { return new Leg(destination, null, route, false); }
         /** 여러 명시적 그룹을 비교한다. 동률은 보행/계단, 그룹 ID 순이다. */
@@ -56,6 +59,7 @@ public final class SegmentedJourneyPlan {
             departure = plannedDepartureSeconds;
             this.legs = Collections.unmodifiableList(new ArrayList<Leg>(legs));
         }
+        List<Leg> legs() { return legs; }
     }
     public static final class LegResult {
         private final Floor origin, destination;
@@ -81,6 +85,7 @@ public final class SegmentedJourneyPlan {
     }
 
     private final CampusJourneyPlan plan;
+    private final List<Visit> intents;
     private final List<List<LegResult>> results;
     public SegmentedJourneyPlan(ElevatorNetwork network, Student student, String day, List<Visit> input) {
         if (network == null || student == null || day == null || day.trim().isEmpty() || input == null
@@ -166,9 +171,11 @@ public final class SegmentedJourneyPlan {
             records.add(Collections.unmodifiableList(legs));
         }
         plan = new CampusJourneyPlan(student, day, visits);
+        intents = Collections.unmodifiableList(new ArrayList<Visit>(input));
         results = Collections.unmodifiableList(records);
     }
     public CampusJourneyPlan getPlan() { return plan; }
+    List<Visit> intents() { return intents; }
     /** 수업 순서 → 명시적 구간 순서의 불변 결과. */
     public List<List<LegResult>> getResults() { return results; }
 }

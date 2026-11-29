@@ -83,6 +83,28 @@ public final class CampusElevatorSimulation {
         public Link getLink() { return link; }
     }
 
+    public static final class ChoiceRecord {
+        private final String studentId, groupId;
+        private final double seconds;
+        private final int visitIndex, legIndex;
+        private final ModeChoicePlanner.Decision decision;
+        private final List<ModeChoicePlanner.Decision> comparisons;
+        ChoiceRecord(String studentId, String groupId, double seconds, int visitIndex, int legIndex,
+                ModeChoicePlanner.Decision decision, List<ModeChoicePlanner.Decision> comparisons) {
+            this.studentId = studentId; this.groupId = groupId; this.seconds = seconds;
+            this.visitIndex = visitIndex; this.legIndex = legIndex; this.decision = decision;
+            this.comparisons = Collections.unmodifiableList(new ArrayList<ModeChoicePlanner.Decision>(comparisons));
+        }
+        public String getStudentId() { return studentId; }
+        public String getGroupId() { return groupId; }
+        public double getSeconds() { return seconds; }
+        public int getVisitIndex() { return visitIndex; }
+        public int getLegIndex() { return legIndex; }
+        public ModeChoicePlanner.Decision getDecision() { return decision; }
+        public List<ModeChoicePlanner.Decision> getComparisons() { return comparisons; }
+    }
+
+    private final List<ChoiceRecord> choices;
     private final String day;
     private final SingleCarSimulation car;
     private final GroupElevatorSimulation groupSimulation;
@@ -92,14 +114,14 @@ public final class CampusElevatorSimulation {
 
     public CampusElevatorSimulation(Campus campus, Elevator elevator, ElevatorRunSettings settings,
             String day, List<CampusJourneyPlan> plans) {
-        this(campus, elevator, settings, null, null, null, day, plans);
+        this(campus, elevator, settings, null, null, null, day, plans, null);
     }
 
     /** 그룹의 계획 승강기 간선은 승강장/목적층을 지정하며, 실제 호기는 도착 때 배정한다. */
     public CampusElevatorSimulation(ElevatorGroup group, String day, List<CampusJourneyPlan> plans) {
         this(group == null ? null : group.getCampus(),
                 group == null ? null : group.getMembers().get(0).getElevator(),
-                group == null ? null : group.getMembers().get(0).getSettings(), group, null, null, day, plans);
+                group == null ? null : group.getMembers().get(0).getSettings(), group, null, null, day, plans, null);
     }
 
     /** 등록된 모든 그룹·학생을 한 사건 큐에서 실행한다. */
@@ -107,7 +129,7 @@ public final class CampusElevatorSimulation {
         this(network == null ? null : network.getCampus(),
                 network == null ? null : network.getGroups().values().iterator().next().getMembers().get(0).getElevator(),
                 network == null ? null : network.getGroups().values().iterator().next().getMembers().get(0).getSettings(),
-                null, network, null, day, plans);
+                null, network, null, day, plans, null);
     }
 
     /** 기존 처리율 프로필과 실제 그룹 운행을 공통 초 단위 사건 큐에 연결한다. */
@@ -115,15 +137,33 @@ public final class CampusElevatorSimulation {
         this(network == null ? null : network.getCampus(),
                 network == null ? null : network.getGroups().values().iterator().next().getMembers().get(0).getElevator(),
                 network == null ? null : network.getGroups().values().iterator().next().getMembers().get(0).getSettings(),
-                null, network, requiredWalkScenario(walkScenario), day, plans);
+                null, network, requiredWalkScenario(walkScenario), day, plans, null);
     }
+    /** 현재 상태 기반 별도 실행 경로. null 보행 시나리오는 기존 자유 보행과 같다. */
+    public static CampusElevatorSimulation createLive(ElevatorNetwork network, WalkScenario walkScenario,
+            String day, List<LiveJourneyPlan> input) {
+        if (network == null || input == null) throw new IllegalArgumentException("네트워크와 실제 시점 선택 계획이 필요합니다.");
+        Map<String, LiveJourneyPlan> live = new LinkedHashMap<String, LiveJourneyPlan>();
+        List<CampusJourneyPlan> plans = new ArrayList<CampusJourneyPlan>();
+        for (LiveJourneyPlan plan : input) {
+            if (plan == null || plan.network() != network
+                    || live.put(plan.getBaselinePlan().getStudentId(), plan) != null) {
+                throw new IllegalArgumentException("같은 네트워크의 중복 없는 실제 시점 선택 계획이 필요합니다.");
+            }
+            plans.add(plan.getBaselinePlan());
+        }
+        ElevatorGroup.Member first = network.getGroups().values().iterator().next().getMembers().get(0);
+        return new CampusElevatorSimulation(network.getCampus(), first.getElevator(), first.getSettings(),
+                null, network, walkScenario, day, plans, live);
+    }
+
     private static WalkScenario requiredWalkScenario(WalkScenario scenario) {
         if (scenario == null) throw new IllegalArgumentException("보행 처리율 입력이 필요합니다.");
         return scenario;
     }
 
     private CampusElevatorSimulation(final Campus campus, final Elevator elevator, ElevatorRunSettings settings,
-            ElevatorGroup group, final ElevatorNetwork network, WalkScenario walkScenario, String day, List<CampusJourneyPlan> plans) {
+            ElevatorGroup group, final ElevatorNetwork network, WalkScenario walkScenario, String day, List<CampusJourneyPlan> plans, final Map<String, LiveJourneyPlan> livePlans) {
         if (campus == null || settings == null || elevator == null
                 || !campus.getElevators().contains(elevator)
                 || !elevator.getStops().contains(settings.getInitialFloor())
@@ -159,6 +199,7 @@ public final class CampusElevatorSimulation {
             }
         }
         final WalkAdmission admission = walkScenario == null ? null : new WalkAdmission(campus, walkScenario);
+        final List<ChoiceRecord> decisions = new ArrayList<ChoiceRecord>();
         Service service = new Service() {
             public void activity(double at, Runnable action) {
                 if (shared != null) shared.activity(at, action);
@@ -168,6 +209,43 @@ public final class CampusElevatorSimulation {
                 if (admission == null) completion.entered(requested);
                 else shared.walkAdmission(requested, id, new Runnable() {
                     public void run() { completion.entered(admission.enter(link, requested)); }
+                });
+            }
+            public void choose(final String studentId, final int visitIndex, final int legIndex,
+                    final int stepIndex, final Floor from, final Floor to, final double speed,
+                    final List<ModeChoicePlanner> planners, final double time, final ChoiceCompletion completion) {
+                shared.choice(time, requestId(studentId, visitIndex, stepIndex), new Runnable() {
+                    public void run() {
+                        ModeChoicePlanner.Decision best = null;
+                        String selectedGroup = null;
+                        List<ModeChoicePlanner.Decision> comparisons = new ArrayList<ModeChoicePlanner.Decision>();
+                        List<ModeChoicePlanner> ordered = new ArrayList<ModeChoicePlanner>(planners);
+                        Collections.sort(ordered, new Comparator<ModeChoicePlanner>() {
+                            public int compare(ModeChoicePlanner a, ModeChoicePlanner b) {
+                                return a.getGroup().getId().compareTo(b.getGroup().getId());
+                            }
+                        });
+                        for (final ModeChoicePlanner planner : ordered) {
+                            ModeChoicePlanner.Decision current = planner.chooseLive(from, to, speed,
+                                    new ModeChoicePlanner.RidePredictor() {
+                                public ElevatorEtaEstimate predict(Floor origin, Floor destination, double access, int accessSteps) {
+                                    ElevatorRequest request = new ElevatorRequest(requestId(studentId, visitIndex, stepIndex + accessSteps),
+                                            plus(time, access), origin, destination);
+                                    return sessions.get(planner.getGroup().getId()).estimate(time, request);
+                                }
+                            });
+                            comparisons.add(current);
+                            if (current.isReachable() && (best == null
+                                    || current.getSelected().getCost() < best.getSelected().getCost()
+                                    || (current.getSelected().getCost() == best.getSelected().getCost()
+                                    && current.getSelected().getMode().compareTo(best.getSelected().getMode()) < 0))) {
+                                best = current; selectedGroup = planner.getGroup().getId();
+                            }
+                        }
+                        if (best == null) throw new IllegalStateException("실제 선택 지점에서 이용 가능한 경로가 없습니다.");
+                        decisions.add(new ChoiceRecord(studentId, selectedGroup, time, visitIndex, legIndex, best, comparisons));
+                        completion.selected(best.getSelected().getRoute());
+                    }
                 });
             }
             public void request(Elevator planned, ElevatorRequest request, final GroupElevatorSimulation.Completion completion) {
@@ -182,7 +260,7 @@ public final class CampusElevatorSimulation {
         for (CampusJourneyPlan plan : ordered) {
             List<Journey> list = new ArrayList<Journey>();
             results.put(plan.getStudentId(), list);
-            new Traveler(campus, service, plan, list).start(0, settings.getStartSeconds());
+            new Traveler(campus, service, plan, livePlans == null ? null : livePlans.get(plan.getStudentId()), list).start(0, settings.getStartSeconds());
         }
         Map<String, GroupElevatorSimulation> completedGroups = new LinkedHashMap<String, GroupElevatorSimulation>();
         if (single) {
@@ -207,6 +285,7 @@ public final class CampusElevatorSimulation {
         }
         journeys = Collections.unmodifiableMap(frozen);
         walkFlow = walkScenario == null ? null : new WalkFlowTimeline(campus, walkScenario, journeys);
+        choices = Collections.unmodifiableList(new ArrayList<ChoiceRecord>(decisions));
         this.day = day;
     }
 
@@ -264,6 +343,7 @@ public final class CampusElevatorSimulation {
     /** 그룹 ID 순 불변 결과. 단일 호기 모드는 빈 맵이다. */
     public Map<String, GroupElevatorSimulation> getGroupSimulations() { return groupSimulations; }
     public Map<String, List<Journey>> getJourneys() { return journeys; }
+    public List<ChoiceRecord> getChoiceDecisions() { return choices; }
 
     /** 처리율 모드의 보행 분석. 자유 이동 생성자는 이 API를 제공하지 않는다. */
     public Map<Link, WalkMetrics> getWalkMetricsAtSeconds(double seconds) {
@@ -318,9 +398,16 @@ public final class CampusElevatorSimulation {
         return result;
     }
 
+    private static String requestId(String studentId, int visitIndex, int stepIndex) {
+        return studentId.length() + ":" + studentId + ":" + visitIndex + ":" + stepIndex;
+    }
+    private interface ChoiceCompletion { void selected(List<Link> route); }
+
     private interface WalkCompletion { void entered(double seconds); }
 
     private interface Service {
+        void choose(String studentId, int visitIndex, int legIndex, int stepIndex, Floor from, Floor to,
+                double speed, List<ModeChoicePlanner> planners, double time, ChoiceCompletion completion);
         void walk(String id, Link link, double requested, WalkCompletion completion);
         void activity(double at, Runnable action);
         void request(Elevator planned, ElevatorRequest request, GroupElevatorSimulation.Completion completion);
@@ -330,9 +417,10 @@ public final class CampusElevatorSimulation {
         final Campus campus;
         final Service service;
         final CampusJourneyPlan plan;
+        final LiveJourneyPlan livePlan;
         final List<Journey> completed;
-        Traveler(Campus campus, Service service, CampusJourneyPlan plan, List<Journey> completed) {
-            this.campus = campus; this.service = service; this.plan = plan; this.completed = completed;
+        Traveler(Campus campus, Service service, CampusJourneyPlan plan, LiveJourneyPlan livePlan, List<Journey> completed) {
+            this.campus = campus; this.service = service; this.plan = plan; this.livePlan = livePlan; this.completed = completed;
         }
 
         void start(final int index, double arrived) {
@@ -342,23 +430,42 @@ public final class CampusElevatorSimulation {
             double previousEnd = index == 0 ? 0 : plan.getVisits().get(index - 1).getSchedule().getEndMinutes() * 60.0;
             final double departure = Math.max(Math.max(arrived, previousEnd), visit.getPlannedDepartureSeconds());
             service.activity(departure, new Runnable() {
-                public void run() { step(index, 0, origin, origin, departure, departure, new ArrayList<Step>()); }
+                public void run() {
+                    List<Step> steps = new ArrayList<Step>();
+                    if (livePlan == null) step(index, 0, origin, origin, departure, departure, steps, visit.getRoute(), -1);
+                    else leg(index, 0, origin, origin, departure, departure, steps);
+                }
+            });
+        }
+
+        void finish(int visitIndex, Floor origin, double departure, double time, List<Step> steps) {
+            completed.add(new Journey(plan.getVisits().get(visitIndex).getSchedule(), origin, departure, time, steps));
+            start(visitIndex + 1, time);
+        }
+        void leg(final int visitIndex, final int legIndex, final Floor origin, final Floor from,
+                final double departure, final double time, final List<Step> steps) {
+            List<SegmentedJourneyPlan.Leg> legs = livePlan.visits().get(visitIndex).legs();
+            if (legIndex == legs.size()) { finish(visitIndex, origin, departure, time, steps); return; }
+            SegmentedJourneyPlan.Leg leg = legs.get(legIndex);
+            if (leg.planners() == null) step(visitIndex, 0, origin, from, departure, time, steps, leg.walk(), legIndex);
+            else service.choose(plan.getStudentId(), visitIndex, legIndex, steps.size(), from, leg.destination(),
+                    plan.getWalkingSpeed(), leg.planners(), time, new ChoiceCompletion() {
+                public void selected(List<Link> route) { step(visitIndex, 0, origin, from, departure, time, steps, route, legIndex); }
             });
         }
 
         void step(final int visitIndex, final int stepIndex, final Floor origin, final Floor from,
-                final double departure, final double time, final List<Step> steps) {
-            final CampusJourneyPlan.Visit visit = plan.getVisits().get(visitIndex);
-            if (stepIndex == visit.getRoute().size()) {
-                completed.add(new Journey(visit.getSchedule(), origin, departure, time, steps));
-                start(visitIndex + 1, time);
+                final double departure, final double time, final List<Step> steps, final List<Link> route, final int legIndex) {
+            if (stepIndex == route.size()) {
+                if (livePlan == null) finish(visitIndex, origin, departure, time, steps);
+                else leg(visitIndex, legIndex + 1, origin, from, departure, time, steps);
                 return;
             }
-            final Link link = visit.getRoute().get(stepIndex);
+            final Link link = route.get(stepIndex);
             final Floor to = link.getOther(from);
             if (link.getType() == LinkType.ELEVATOR) {
                 // 길이를 붙여 학번에 구분 문자가 들어 있어도 요청 ID 충돌을 막는다.
-                String id = plan.getStudentId().length() + ":" + plan.getStudentId() + ":" + visitIndex + ":" + stepIndex;
+                String id = requestId(plan.getStudentId(), visitIndex, steps.size());
                 service.request(((ElevatorLink) link).getElevator(), new ElevatorRequest(id, time, from, to), new GroupElevatorSimulation.Completion() {
                     public void arrived(Elevator elevator, final ElevatorRide ride) {
                         Link actual = link;
@@ -373,7 +480,7 @@ public final class CampusElevatorSimulation {
                         steps.add(new Step(link, actual, from, time, ride.getBoardedSeconds(), ride.getArrivedSeconds(), ride));
                         service.activity(ride.getArrivedSeconds(), new Runnable() {
                             public void run() {
-                                step(visitIndex, stepIndex + 1, origin, to, departure, ride.getArrivedSeconds(), steps);
+                                step(visitIndex, stepIndex + 1, origin, to, departure, ride.getArrivedSeconds(), steps, route, legIndex);
                             }
                         });
                     }
@@ -384,12 +491,12 @@ public final class CampusElevatorSimulation {
                         final double exit = plus(entered, link.getTravelMinutes(plan.getWalkingSpeed()) * 60);
                         steps.add(new Step(link, from, time, entered, exit, null));
                         service.activity(exit, new Runnable() {
-                            public void run() { step(visitIndex, stepIndex + 1, origin, to, departure, exit, steps); }
+                            public void run() { step(visitIndex, stepIndex + 1, origin, to, departure, exit, steps, route, legIndex); }
                         });
                     }
                 };
                 if (link.getType() == LinkType.WALK) {
-                    String id = plan.getStudentId().length() + ":" + plan.getStudentId() + ":" + visitIndex + ":" + stepIndex;
+                    String id = requestId(plan.getStudentId(), visitIndex, steps.size());
                     service.walk(id, link, time, completion);
                 } else completion.entered(time);
             }
