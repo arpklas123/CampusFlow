@@ -13,6 +13,8 @@ import java.util.List;
 public final class QueryCondition {
     public enum Type {
         SNAPSHOT_RANK,
+        BUILDING_COUNT,
+        FLOOR_SNAPSHOT,
         COMPARE,
         CURRENT_SUMMARY
     }
@@ -38,6 +40,7 @@ public final class QueryCondition {
     private final String placeText;
     private final List<Target> targets;
     private final Metric metric;
+    private final String floorText;
 
     public QueryCondition(Type type, String day, int timeMinutes, boolean screenTime,
                           String placeText, List<Target> targets) {
@@ -55,6 +58,13 @@ public final class QueryCondition {
     public QueryCondition(Type type, String day, int timeMinutes, boolean screenTime,
                           String comparisonDay, int comparisonTimeMinutes, boolean comparisonScreenTime,
                           String placeText, List<Target> targets, Metric metric) {
+        this(type, day, timeMinutes, screenTime, comparisonDay, comparisonTimeMinutes,
+                comparisonScreenTime, placeText, targets, metric, null);
+    }
+
+    public QueryCondition(Type type, String day, int timeMinutes, boolean screenTime,
+                          String comparisonDay, int comparisonTimeMinutes, boolean comparisonScreenTime,
+                          String placeText, List<Target> targets, Metric metric, String floorText) {
         this.type = type;
         this.day = day;
         this.timeMinutes = timeMinutes;
@@ -65,6 +75,7 @@ public final class QueryCondition {
         this.placeText = placeText;
         this.targets = Collections.unmodifiableList(new ArrayList<Target>(targets));
         this.metric = metric;
+        this.floorText = floorText;
     }
 
     public Type getType() { return type; }
@@ -77,4 +88,5 @@ public final class QueryCondition {
     public String getPlaceText() { return placeText; }
     public List<Target> getTargets() { return targets; }
     public Metric getMetric() { return metric; }
+    public String getFloorText() { return floorText; }
 }

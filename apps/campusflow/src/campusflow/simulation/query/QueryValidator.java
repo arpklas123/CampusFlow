@@ -57,6 +57,19 @@ public final class QueryValidator {
         } else building = resolveBuilding(condition.getPlaceText());
         Floor selectedFloor = null;
         Link selectedLink = null;
+        if (condition.getType() == QueryCondition.Type.BUILDING_COUNT
+                || condition.getType() == QueryCondition.Type.FLOOR_SNAPSHOT) {
+            if (!condition.getTargets().equals(java.util.Collections.singletonList(QueryCondition.Target.FLOOR))) {
+                throw new IllegalArgumentException("건물 전체와 단일 층 조회는 층 재실 결과만 지원합니다.");
+            }
+            if (condition.getType() == QueryCondition.Type.BUILDING_COUNT
+                    && condition.getMetric() != QueryCondition.Metric.COUNT) {
+                throw new IllegalArgumentException("건물 전체 인원은 인원 기준으로 조회합니다.");
+            }
+            if (condition.getType() == QueryCondition.Type.FLOOR_SNAPSHOT) {
+                selectedFloor = resolveFloor(building, condition.getFloorText());
+            }
+        }
         if (condition.getType() == QueryCondition.Type.CURRENT_SUMMARY) {
             if (screen == null || condition.getTargets().size() != 1) {
                 throw new IllegalArgumentException("현재 선택 대상 하나가 필요합니다.");
@@ -127,7 +140,7 @@ public final class QueryValidator {
     }
 
     /** 내부 건물명·ID를 우선 찾고 지도 표시명은 기존 건물 객체로만 연결한다. */
-    private Building resolveBuilding(String placeText) {
+    Building resolveBuilding(String placeText) {
         if (placeText == null || placeText.trim().isEmpty()) {
             throw new IllegalArgumentException("조회할 장소가 필요합니다.");
         }
@@ -143,5 +156,16 @@ public final class QueryValidator {
             if (building != null) return building;
         }
         throw new IllegalArgumentException("등록된 장소를 찾을 수 없습니다: " + placeText);
+    }
+
+    Floor resolveFloor(Building building, String text) {
+        if (text != null) {
+            String normalized = text.replaceAll("\\s+", "");
+            for (Floor floor : building.getFloors()) {
+                if (normalized.equalsIgnoreCase(floor.getId()) || normalized.equalsIgnoreCase(floor.getLabel())
+                        || normalized.equals(floor.getDisplayLabel())) return floor;
+            }
+        }
+        throw new IllegalArgumentException("해당 건물에서 조회할 층을 확인해 주세요.");
     }
 }

@@ -8,6 +8,7 @@ import campusflow.model.Schedule;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 
 /** LLM이 반환한 조건 JSON을 기존 조회와 정형 답변에 연결한다. */
 public final class QueryFlow {
@@ -48,11 +49,53 @@ public final class QueryFlow {
 
     /** 답변용 한 줄 요약과 접이식 상세 근거를 함께 만든다. */
     public ChatAnswer answerForChat(String conditionJson, QueryScreenContext screen) {
+        return answerForChat(conditionJson, screen, null);
+    }
+
+    /** 명시된 시간 구간을 검증한 뒤 시뮬레이션의 분별 결과를 요약한다. */
+    public ChatAnswer answerFloorRange(QueryPrompt.Prepared prompt) throws InterruptedException {
+        QueryQuestion question = prompt.question;
+        if (!question.hasFloorRange()) throw new IllegalArgumentException("조회할 시간 구간이 필요합니다.");
+        ValidatedQuery start = validator.validate(question.floorRangeStart(), null);
+        int end = question.floorRangeEnd();
+        QueryService.FloorRange range = service.floorRange(start, end);
+        QueryResult peak = range.peak();
+        QueryEvidenceRow row = peak.getFloorRows().get(0);
+        String window = start.getDay() + "요일 " + Schedule.formatTime(start.getTimeMinutes())
+                + "~" + Schedule.formatTime(end);
+        String place = start.getPlaceDisplayName() + " " + row.getDisplayName();
+        String peakTime = Schedule.formatTime(peak.getQuery().getTimeMinutes());
+        String summary;
+        if (row.getCount() == 0) {
+            summary = window + " 시뮬레이션에서 " + place + "에 재실 인원이 없습니다.";
+        } else {
+            summary = String.format(Locale.ROOT,
+                    "%s 시뮬레이션에서 %s의 평균 재실 인원은 %.1f명, 최대 재실 인원은 %d명(%s)입니다.",
+                    window, place, range.average(), row.getCount(), peakTime);
+        }
+        if (row.isRatioAvailable()) {
+            summary += String.format(Locale.ROOT, " 평균 점유율은 %.1f%%, 최대 점유율은 %.1f%%입니다.",
+                    range.average() * 100.0 / row.getCapacity(), row.getRatio() * 100.0);
+        } else {
+            summary += " 정원 정보가 없어 점유율은 계산할 수 없습니다.";
+        }
+        String evidence = window + " 양 끝 시각을 포함해 1분 간격으로 "
+                + (end - start.getTimeMinutes() + 1) + "회 조회했습니다.\n"
+                + "최저 재실 인원 " + range.minimum() + "명. 최대 인원이 같은 시각이 여럿이면 첫 시각을 표시합니다.\n"
+                + formatter.format(peak);
+        return new ChatAnswer(summary, evidence, peak.getQuery(), null, row);
+    }
+
+    /** 앱 채팅은 사용자 문장에서 확인한 조건도 모델 응답과 대조한다. */
+    public ChatAnswer answerForChat(String conditionJson, QueryScreenContext screen, QueryPrompt.Prepared prompt) {
         String clarification = clarificationMessage(conditionJson);
         if (clarification != null) return new ChatAnswer(clarification, "");
         try {
-            QueryCondition condition = applyScreenSelection(parser.parse(conditionJson), screen);
+            QueryQuestion question = prompt == null ? null : prompt.question;
+            QueryCondition condition = applyScreenSelection(
+                    parser.parse(conditionJson, question != null && question.usesScreenTime()), screen);
             ValidatedQuery query = validator.validate(condition, screen);
+            if (question != null) question.verify(validator, query, screen);
             if (query.getType() == QueryCondition.Type.COMPARE) {
                 QueryComparisonResult result = service.compare(query);
                 return new ChatAnswer(formatter.summarizeComparison(result),
@@ -60,11 +103,15 @@ public final class QueryFlow {
                         result.getSecond().getQuery());
             }
             QueryResult result = service.query(query);
-            QueryEvidenceRow lead = leadEvidence(result);
-            return new ChatAnswer(formatSnapshotSummary(result, lead), formatter.format(result),
+            boolean emptyRank = isEmptyRank(result);
+            QueryEvidenceRow lead = emptyRank ? null : leadEvidence(result);
+            String summary = emptyRank ? emptyRankSummary(query) : formatSnapshotSummary(result, lead);
+            return new ChatAnswer(summary, formatter.format(result),
                     result.getQuery(), null, lead);
         } catch (IllegalArgumentException invalidCondition) {
             String message = invalidCondition.getMessage();
+            String question = clarificationMessage(message);
+            if (question != null) return new ChatAnswer(question, "");
             if (message != null && message.contains("현재 선택 대상이 필요합니다.")) {
                 return new ChatAnswer("먼저 지도에서 건물이나 보행로를 선택해 주세요. "
                         + "선택한 대상의 현재 시뮬레이션 결과를 요약할게요.", "");
@@ -75,6 +122,21 @@ public final class QueryFlow {
             }
             return new ChatAnswer("조회 조건을 확인해 주세요: " + message, "");
         }
+    }
+
+    private boolean isEmptyRank(QueryResult result) {
+        return result.getQuery().getType() == QueryCondition.Type.SNAPSHOT_RANK
+                && (!result.getFloorRows().isEmpty() || !result.getStairRows().isEmpty() || !result.getWalkRows().isEmpty())
+                && !QueryAnswerFormatter.hasPeople(result.getFloorRows())
+                && !QueryAnswerFormatter.hasPeople(result.getStairRows())
+                && !QueryAnswerFormatter.hasPeople(result.getWalkRows());
+    }
+
+    private String emptyRankSummary(ValidatedQuery query) {
+        String population = query.getTargets().equals(java.util.Collections.singletonList(QueryCondition.Target.FLOOR))
+                ? "재실 인원" : "조회 대상에 집계된 인원";
+        return query.getDay() + "요일 " + Schedule.formatTime(query.getTimeMinutes()) + " 기준 "
+                + query.getPlaceDisplayName() + "에 " + population + "이 없습니다.";
     }
 
     /** 모델이 JSON 대신 반환한 확인 요청은 조회 오류로 취급하지 않고 사용자에게 전달한다. */
@@ -135,6 +197,9 @@ public final class QueryFlow {
         }
         String time = query.getDay() + "요일 " + Schedule.formatTime(query.getTimeMinutes());
         if (row == null) return query.getPlaceDisplayName() + "의 " + time + " 조회 결과가 없습니다.";
+        if (query.getType() == QueryCondition.Type.BUILDING_COUNT) {
+            return time + " 기준 " + query.getPlaceDisplayName() + " 전체 재실 인원은 " + row.getCount() + "명입니다.";
+        }
         if (row.isWalk()) {
             return query.getPlaceDisplayName() + " " + row.getDisplayName() + "의 " + time
                     + " 구간 이동 인원은 " + row.getCount() + "명입니다.";

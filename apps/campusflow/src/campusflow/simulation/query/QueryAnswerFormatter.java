@@ -171,7 +171,8 @@ public final class QueryAnswerFormatter {
         text.append("조회 장소: ").append(query.getPlaceDisplayName()).append('\n');
         appendMetadata(text, result);
         if (query.getTargets().contains(QueryCondition.Target.FLOOR)) {
-            appendRows(text, "층", query.getPlaceDisplayName(), result.getFloorRows(), query);
+            String title = query.getType() == QueryCondition.Type.BUILDING_COUNT ? "건물 전체 재실" : "층";
+            appendRows(text, title, query.getPlaceDisplayName(), result.getFloorRows(), query);
         }
         if (query.getTargets().contains(QueryCondition.Target.STAIR)) {
             appendRows(text, "계단", "", result.getStairRows(), query);
@@ -220,13 +221,20 @@ public final class QueryAnswerFormatter {
             return;
         }
         boolean rankedAnswer = query.getType() == QueryCondition.Type.SNAPSHOT_RANK;
+        if (rankedAnswer && !hasPeople(rows)) {
+            text.append(title).append(" 집계 인원이 모두 0명입니다.\n");
+            if (query.getMetric() == QueryCondition.Metric.OCCUPANCY_RATIO && rows.get(0).getRank() == 0) {
+                text.append(title).append(" 점유율을 계산할 수 있는 대상이 없습니다.\n");
+            }
+            return;
+        }
         if (rankedAnswer && query.getMetric() == QueryCondition.Metric.OCCUPANCY_RATIO
                 && rows.get(0).getRank() == 0) {
             text.append(title).append(" 점유율을 계산할 수 있는 대상이 없습니다.\n");
             return;
         }
         text.append(title).append(query.getType() == QueryCondition.Type.CURRENT_SUMMARY
-                ? " 선택 결과\n" : " (" + metric(query.getMetric()) + ")\n");
+                ? " 선택 결과\n" : rankedAnswer ? " (" + metric(query.getMetric()) + ")\n" : " 조회 결과\n");
         for (QueryEvidenceRow row : rows) {
             if (rankedAnswer && row.getRank() != 1) break;
             if (row.getRank() > 0) text.append(row.getRank()).append("위 ");
@@ -245,6 +253,13 @@ public final class QueryAnswerFormatter {
                 text.append(")\n");
             }
         }
+    }
+
+    static boolean hasPeople(java.util.List<QueryEvidenceRow> rows) {
+        for (QueryEvidenceRow row : rows) {
+            if (row.getCount() > 0 || row.isWalk() && row.getQueuedTotal() > 0) return true;
+        }
+        return false;
     }
 
     /** 두 시점의 인원 차이와 산정 가능한 점유율 차이를 출력한다. */

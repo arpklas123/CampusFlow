@@ -27,7 +27,7 @@ import java.nio.file.Path;
 
 /** 고정 질문별 LLM 조건 해석·기존 조회·근거 설명을 실제 API로 수동 확인한다. */
 public final class QueryLiveProbeTest {
-    private static final String AMBIGUOUS_QUESTION = "공학관은 지금 어때?";
+    private static final String AMBIGUOUS_QUESTION = "오전 10시 공학관 층 혼잡도 알려줘";
 
     private QueryLiveProbeTest() { }
 

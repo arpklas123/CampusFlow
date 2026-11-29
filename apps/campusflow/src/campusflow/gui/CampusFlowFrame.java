@@ -598,9 +598,10 @@ public class CampusFlowFrame extends JFrame {
         chatWorker = new SwingWorker<QueryFlow.ChatAnswer, Void>() {
             @Override
             protected QueryFlow.ChatAnswer doInBackground() throws IOException, InterruptedException {
-                String prompt = queryPrompt.build(question);
-                String condition = chatClient().complete(prompt);
-                return queryFlow.answerForChat(condition, screen);
+                QueryPrompt.Prepared prompt = queryPrompt.prepare(question);
+                if (prompt.hasFloorRange()) return queryFlow.answerFloorRange(prompt);
+                String condition = chatClient().complete(prompt.getText());
+                return queryFlow.answerForChat(condition, screen, prompt);
             }
 
             @Override
