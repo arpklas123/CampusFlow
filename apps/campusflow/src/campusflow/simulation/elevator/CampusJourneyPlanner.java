@@ -68,6 +68,15 @@ public final class CampusJourneyPlanner {
     public String getSource() { return source; }
     public Map<Building, Floor> getEntrances() { return entrances; }
 
+    /** 기존 경로/출발 검증을 재사용하되 선택 구간을 실행 시점까지 보존한다. */
+    public List<LiveJourneyPlan> createLivePlans(List<Student> students, String day, double departureLeadSeconds) {
+        List<LiveJourneyPlan> result = new ArrayList<LiveJourneyPlan>();
+        for (SegmentedJourneyPlan plan : createPlans(students, day, departureLeadSeconds)) {
+            result.add(new LiveJourneyPlan(network, plan));
+        }
+        return Collections.unmodifiableList(result);
+    }
+
     /** 출발 여유는 명시적 초 단위 입력. 실제 하차 지연/직전 수업 종료는 기존 엔진이 반영한다. */
     public List<SegmentedJourneyPlan> createPlans(List<Student> students, String day, double departureLeadSeconds) {
         if (students == null || day == null || day.trim().isEmpty() || !Double.isFinite(departureLeadSeconds)

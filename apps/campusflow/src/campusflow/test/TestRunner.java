@@ -52,6 +52,7 @@ public class TestRunner {
         suites.add(new ElevatorAreaScenarioTest());
         suites.add(new ElevatorAppTimelineTest());
         suites.add(new ElevatorSecondsPlaybackTest());
+        suites.add(new ElevatorLiveChoiceTest());
         suites.add(new DormDisplayNameTest());
         suites.add(new QueryTest());
 

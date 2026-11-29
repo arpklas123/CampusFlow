@@ -24,6 +24,9 @@ public final class ElevatorAppTimelineTest implements TestSuite {
         final Fixture f = new Fixture();
         final SimulationEngine engine = f.engine();
         check.truth("명시적 사건 모드", engine.usesElevatorEvents());
+        check.truth("사건 앱도 실제 도착 시 선택 기록 생성", !engine.getElevatorTimeline("월").getChoiceDecisions().isEmpty());
+        check.near("보행 진입 지연을 포함한 분기점 선택", 2,
+                engine.getElevatorTimeline("월").getChoiceDecisions().get(0).getSeconds(), 0);
         check.same("시작은 실제 계획 출발", 0, engine.getDayStartMinutes());
         check.truth("종료가 수업/실제 도착을 포함", engine.getDayEndMinutes() >= 20);
         for (String day : Arrays.asList("월", "화", "일")) for (int minute = 0; minute <= 24; minute++) {

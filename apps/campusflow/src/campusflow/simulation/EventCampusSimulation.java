@@ -61,9 +61,8 @@ final class EventCampusSimulation {
         double earliest = Double.POSITIVE_INFINITY, latest = Double.NEGATIVE_INFINITY;
         List<String> names = new ArrayList<String>(Days.all()); names.add("일");
         for (String day : names) {
-            List<CampusJourneyPlan> plans = new ArrayList<CampusJourneyPlan>();
-            for (SegmentedJourneyPlan plan : planner.createPlans(input, day, first.departureLeadSeconds)) plans.add(plan.getPlan());
-            CampusElevatorSimulation simulation = new CampusElevatorSimulation(network, walk, day, plans);
+            CampusElevatorSimulation simulation = CampusElevatorSimulation.createLive(network, walk, day,
+                    planner.createLivePlans(input, day, first.departureLeadSeconds));
             completed.put(day, simulation);
             for (List<CampusElevatorSimulation.Journey> journeys : simulation.getJourneys().values()) {
                 for (CampusElevatorSimulation.Journey journey : journeys) {
@@ -75,7 +74,7 @@ final class EventCampusSimulation {
         days = Collections.unmodifiableMap(completed);
         startMinutes = Double.isFinite(earliest) ? (int) Math.floor(earliest / 60) : 540;
         endMinutes = Double.isFinite(latest) ? (int) Math.ceil(latest / 60) : 1080;
-        label = "가상 사건 운행 · 호기별 면적 제한 · " + walk.getName();
+        label = "가상 사건 운행 · 현재 상태 기반 선택 · 호기별 면적 제한 · " + walk.getName();
     }
 
     int start() { return startMinutes; }

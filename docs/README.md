@@ -35,6 +35,7 @@
 | [보행망](../apps/campusflow/docs/models/WALK_NETWORK.md) | 실외 노드·대표 진입점·형상·지도와 간선 대응 |
 | [보행 병목](../apps/campusflow/docs/models/BOTTLENECK_MODEL.md) | 폭·처리율·수요·진입 대기·지연·판정 |
 | [엘리베이터](../apps/campusflow/docs/models/ELEVATOR_MODEL.md) | 호기 입력·시간 경로·평균 대기·수요 표시 |
+| [현재 상태 ETA·도착 시 선택](../apps/campusflow/docs/models/ELEVATOR_LIVE_CHOICE.md) | 사건 모드의 공개 상태 기반 예측·계단 기준선 유지·실제 도착 선택 |
 | [데이터](../apps/campusflow/docs/data/DATA.md) | 파일 역할·생성 흐름·공통 스키마·표시명·출력 |
 | [자료 출처](data/SOURCES.md) | 공식 자료·합성·문헌·사용자 결정·가정의 구분 |
 | [품질 안내](quality/DEFECTS.md) | 결함 상태 요약·검증 결과·상세 이력 |

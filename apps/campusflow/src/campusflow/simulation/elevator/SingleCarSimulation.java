@@ -159,7 +159,7 @@ public final class SingleCarSimulation {
     }
 
     // 같은 시각에는 승객 도착을 먼저 등록하고 상태 변경 후의 판단을 마지막에 처리한다.
-    private enum Kind { ACTIVITY, WALK_ADMISSION, DISPATCH, REQUEST, ARRIVE, OPENED, ALIGHTED, CONTINUE_SERVICE, BOARDED, CLOSED, WAKE }
+    private enum Kind { ACTIVITY, WALK_ADMISSION, DISPATCH, REQUEST, ARRIVE, OPENED, ALIGHTED, CONTINUE_SERVICE, BOARDED, CLOSED, WAKE, CHOICE }
 
     private static final class Event {
         final double time;
@@ -201,11 +201,13 @@ public final class SingleCarSimulation {
             }
         });
         Timeline(double start) { time = start; }
-        void add(double at, Kind kind, Passenger passenger, int floor, Runnable action, Builder owner, String key) {
+        Event add(double at, Kind kind, Passenger passenger, int floor, Runnable action, Builder owner, String key) {
             if (!Double.isFinite(at) || at < time) {
                 throw new IllegalArgumentException("사건은 현재 이후의 유한한 시각이어야 합니다.");
             }
-            events.add(new Event(at, kind, passenger, floor, serial++, action, owner, key));
+            Event event = new Event(at, kind, passenger, floor, serial++, action, owner, key);
+            events.add(event);
+            return event;
         }
         void activity(double at, Runnable action) {
             if (action == null) throw new IllegalArgumentException("학생 활동이 필요합니다.");
@@ -217,12 +219,18 @@ public final class SingleCarSimulation {
         void walkAdmission(double at, String requestId, Runnable action) {
             add(at, Kind.WALK_ADMISSION, null, -1, action, null, requestId);
         }
+        void choice(double at, String requestId, Runnable action) {
+            add(at, Kind.CHOICE, null, -1, action, null, requestId);
+        }
+        boolean runOne() {
+            if (events.isEmpty()) return false;
+            Event event = events.remove();
+            time = event.time;
+            if (event.owner == null) event.activity.run(); else event.owner.handle(event);
+            return true;
+        }
         void run() {
-            while (!events.isEmpty()) {
-                Event event = events.remove();
-                time = event.time;
-                if (event.owner == null) event.activity.run(); else event.owner.handle(event);
-            }
+            while (runOne()) { /* 기존 정렬 순서대로 공통 사건 처리 */ }
         }
     }
 
@@ -239,6 +247,7 @@ public final class SingleCarSimulation {
         int floor, direction;
         double time, carEndSeconds;
         ElevatorCarSnapshot.Phase phase = ElevatorCarSnapshot.Phase.IDLE;
+        private Event continuation;
 
         Builder(Elevator elevator, ElevatorRunSettings settings, ElevatorDemand demand) {
             this(elevator, settings, demand, new Timeline(settings.getStartSeconds()));
@@ -280,6 +289,7 @@ public final class SingleCarSimulation {
         }
 
         private void handle(Event event) {
+            if (continuation == event) continuation = null;
             time = event.time;
             carEndSeconds = time;
             switch (event.kind) {
@@ -334,8 +344,37 @@ public final class SingleCarSimulation {
         }
 
         void schedule(double at, Kind kind, Passenger passenger, int destination) {
-            timeline.add(at, kind, passenger, destination, null, this,
+            Event event = timeline.add(at, kind, passenger, destination, null, this,
                     passenger == null ? null : passenger.request.getId());
+            if (kind != Kind.REQUEST) continuation = event;
+        }
+
+        /** CHOICE 경계에서만 사용. 현재 인원/진행 사건을 독립 상태로 옮기며 미래 큐/실제 콜백은 읽지 않는다. */
+        int copyObservedTo(Builder target, double now, Completion completion) {
+            if (!Double.isFinite(now) || now < time) throw new IllegalArgumentException("현재 이후의 관측 시각이 필요합니다.");
+            target.floor = floor; target.direction = direction; target.phase = phase;
+            target.time = now; target.carEndSeconds = now;
+            target.frames.clear(); target.frames.add(frames.get(frames.size() - 1));
+            for (Passenger passenger : riders) {
+                Passenger copy = new Passenger(passenger.request, completion);
+                copy.boarded = passenger.boarded;
+                target.riders.add(copy); target.passengers.put(copy.request.getId(), copy);
+            }
+            for (Passenger passenger : waiting) {
+                ElevatorHallCall call = passenger.request.getHallCall();
+                Floor assumed = call.getDirection() == ElevatorHallCall.Direction.UP
+                        ? stops.get(stops.size() - 1) : stops.get(0);
+                Passenger copy = new Passenger(new ElevatorRequest(call.getRequestId(), call.getRequestedSeconds(),
+                        call.getOrigin(), assumed), completion);
+                target.waiting.add(copy); target.passengers.put(copy.request.getId(), copy);
+            }
+            if (continuation != null) {
+                Passenger copy = continuation.passenger == null ? null
+                        : target.passengers.get(continuation.passenger.request.getId());
+                if (continuation.passenger != null && copy == null) throw new IllegalStateException("진행 중 승객이 관측에 없습니다.");
+                target.schedule(continuation.time, continuation.kind, copy, continuation.floor);
+            }
+            return waiting.size();
         }
 
         int compareRequests(Passenger a, Passenger b) {
