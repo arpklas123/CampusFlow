@@ -657,6 +657,13 @@ public class QueryTest implements TestSuite {
         QueryService service = new QueryService(data.getCampus(), loadedEngine,
                 new CongestionAnalyzer(), QueryDataContext.localCsv(), data.getLayout());
         QueryFlow flow = new QueryFlow(validator, service);
+        String morningQuery = "{\"query_type\":\"snapshot_rank\",\"day\":\"월\",\"time\":\"09:00\","
+                + "\"building_id\":\"공학관\",\"targets\":[\"floor\"],\"metric\":\"occupancy_ratio\"}";
+        check.truth("프로젝트 CSV 챗봇은 09:00부터 조회 가능",
+                flow.answerForChat(morningQuery, null).getEvidence().contains("월요일 09:00"));
+        QueryFlow.ChatAnswer beforeStart = flow.answerForChat(morningQuery.replace("09:00", "08:59"), null);
+        check.truth("프로젝트 CSV 조회 범위 밖 안내는 09:00 시작을 표시",
+                beforeStart.getEvidence().isEmpty() && beforeStart.getSummary().contains("09:00부터"));
         String clarificationResponse = "확인 필요: 화면에서 선택한 시점을 말씀하시나요, 실제 현재 시점을 말씀하시나요?";
         check.same("모델 확인 요청은 JSON 오류가 아닌 질문으로 전달",
                 "확인해 주세요: 화면에서 선택한 시점을 말씀하시나요, 실제 현재 시점을 말씀하시나요?",

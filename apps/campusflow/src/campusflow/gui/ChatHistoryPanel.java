@@ -345,6 +345,7 @@ final class ChatHistoryPanel extends JPanel {
 
     private void addDestination(JPanel destinations, final ValidatedQuery query, boolean comparison) {
         if (query == null || query.getBuilding() == null) return;
+        if (!CampusFlowFrame.DISPLAY_DAYS.contains(query.getDay())) return;
         if (query.getTimeMinutes() < timelineStart || query.getTimeMinutes() > timelineEnd) return;
         boolean walk = query.getSelectedLink() != null && query.getSelectedLink().getType() == LinkType.WALK;
         String place = query.getPlaceDisplayName();
