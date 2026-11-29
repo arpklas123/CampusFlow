@@ -1,5 +1,7 @@
 # 모노레포 아키텍처
 
+2026-11-29 [객실 면적 제한](../apps/campusflow/docs/models/ELEVATOR_AREA_LIMIT.md)은 Java 실행 설정의 선택적 불변 입력이다. 등록 사양과 유효 탑승 한도를 구분해 코어/배차/스냅샷에 일관되게 적용한다. 학교 실제 면적 데이터 연결과 Main/GUI·Export는 후속이다.
+
 2026-11-29 [보행·엘베 공통 시간축](../apps/campusflow/docs/models/WALK_ELEVATOR_TIMELINE.md)은 기존 WALK 처리율과 실제 그룹 운행의 지연을 Java 내부 공통 큐로 연결한다. 생성용 진입 예약과 읽기 전용 보행 지표를 구분하며 Main/GUI·면적 제한·비전/DB 연계는 별도다.
 
 2026-11-29 [학교 이동 계획 자동 생성](../apps/campusflow/docs/models/CAMPUS_JOURNEY_PLANNER.md)은 별도 시나리오 CSV 없이 등록 그룹/명시적 설정과 기존 시간표/그래프를 연결한다. 그룹 간 비교·미활성 건물 계단·출입층 판단·WALK 경로 생성은 Java 앱 내부 API이며 Main/GUI·비전/DB와는 별도다.

@@ -94,7 +94,7 @@ public final class CampusJourneyPlannerDataCheck {
                         if (count == null) count = new int[2];
                         ElevatorCarSnapshot snapshot = car.snapshotAtSeconds(time);
                         if (count[0] != snapshot.getQueuedCount() || count[1] != snapshot.getOnboardCount()
-                                || count[1] > car.getElevator().getCapacity()) throw new AssertionError("차량 큐/객실/정원 불일치");
+                                || count[1] > car.getBoardingCapacity()) throw new AssertionError("차량 큐/객실/유효 정원 불일치");
                     }
                 }
                 if (walk != null) {

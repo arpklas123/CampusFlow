@@ -9,19 +9,20 @@ import java.util.Map;
 import java.util.HashSet;
 import java.util.Set;
 
-/** 호출 도착 때만 미완료 요청/정원, 거리, ID 순으로 배정하는 가상 기준 정책. ETA 최적화가 아니다. */
+/** 호출 도착 때만 미완료 요청/유효 탑승 한도, 거리, ID 순으로 배정하는 가상 정책. ETA 최적화가 아니다. */
 public final class GroupElevatorSimulation {
     public static final class Candidate {
         private final Elevator elevator;
-        private final int outstanding;
+        private final int outstanding, boardingCapacity;
         private final double positionLevel, directTravelSeconds;
-        Candidate(Elevator elevator, int outstanding, double positionLevel, double directTravelSeconds) {
-            this.elevator = elevator; this.outstanding = outstanding;
+        Candidate(Elevator elevator, int boardingCapacity, int outstanding, double positionLevel, double directTravelSeconds) {
+            this.elevator = elevator; this.outstanding = outstanding; this.boardingCapacity = boardingCapacity;
             this.positionLevel = positionLevel; this.directTravelSeconds = directTravelSeconds;
         }
         public Elevator getElevator() { return elevator; }
         /** 이 호출을 배정하기 직전의 배정 후 미하차 인원. 객실 점유율과 다르다. */
         public int getOutstandingCount() { return outstanding; }
+        public int getBoardingCapacity() { return boardingCapacity; }
         public double getPositionLevel() { return positionLevel; }
         /** 문·기존 정차·방향을 무시한 직접 주행 시간. 실제 픽업 ETA가 아니다. */
         public double getDirectTravelSeconds() { return directTravelSeconds; }
@@ -165,7 +166,7 @@ public final class GroupElevatorSimulation {
             if (!Double.isFinite(distance) || (distance == 0 && position != Elevator.level(call.getOrigin()))) {
                 throw new IllegalArgumentException("배차 후보의 직접 주행 시간을 표현할 수 없습니다.");
             }
-            Candidate candidate = new Candidate(elevator, car.outstanding, position, distance);
+            Candidate candidate = new Candidate(elevator, car.builder.boardingCapacity, car.outstanding, position, distance);
             candidates.add(candidate);
             if (best == null || compare(candidate, best) < 0) { best = candidate; selected = car; }
         }
@@ -173,9 +174,9 @@ public final class GroupElevatorSimulation {
     }
 
     private static int compare(Candidate a, Candidate b) {
-        // 정원으로 나눈 미완료 요청량을 부동소수점 반올림 없이 비교한다.
-        int load = Long.compare((long) a.outstanding * b.elevator.getCapacity(),
-                (long) b.outstanding * a.elevator.getCapacity());
+        // 실제 승차에 사용하는 유효 한도로 나눈 미완료 요청량을 반올림 없이 비교한다.
+        int load = Long.compare((long) a.outstanding * b.boardingCapacity,
+                (long) b.outstanding * a.boardingCapacity);
         if (load != 0) return load;
         int distance = Double.compare(a.directTravelSeconds, b.directTravelSeconds);
         return distance == 0 ? a.elevator.getId().compareTo(b.elevator.getId()) : distance;

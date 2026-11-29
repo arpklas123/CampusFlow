@@ -169,6 +169,14 @@
 
 기존 4절 보행 문헌의 수요/처리율/밀도/대기 구분과 ELEV-SIM-01·05~06의 시간표·배차·차량 사건 분리 개념을 연결하되 새로운 외부 원문/수치/코드·의존성을 추가하지 않았다. 별도 병목/면적 조사 worktree는 미통합 상태로 보존한다. 접근 2m/10초 간격·출구 3m/20초 간격·호기2대/정원1/각 서비스1초의 18/38/58초 결과는 합성 회귀값이다. 학교 CSV 연결은 기존 `data/walk_scenario.csv`의 현장 미검증 폭/처리율과 기존 검사 가상 그룹/시간 입력을 사용했다. 이동52,007건·승차14,763건·1,740시점 보존은 이 고정 설정의 연결 결과이며 실제 폭/대기 공간/정차층/선택률·현장 정확도 검증으로 확대하지 않는다. 운영 CSV나 객실 면적 자료를 변경/확정하지 않았다.
 
+### 객실 면적 제한 코드 적용 (2026-11-29, #131)
+
+Peters Research의 공식 도움말 *How does Elevate calculate the number of people in an elevator?* ([원문](https://elevate-desktop.freshdesk.com/support/solutions/articles/203000003305-how-does-elevate-calculate-the-number-of-people-in-an-elevator-), 수정2025-08-06), *Capacity factor by area* ([원문](https://elevate-desktop.freshdesk.com/support/solutions/articles/203000003236-capacity-factor-by-area), 수정2025-08-06), *Car area* ([원문](https://elevate-desktop.freshdesk.com/support/solutions/articles/203000003183-car-area), 수정2025-04-02)의 공개 공식 본문을 2026-11-29 조사에서 확인했다. 객실 바닥면적·1인 면적·면적 점유 한도를 질량/등록 사양과 구분하고 다음 승객이 한도를 넘으면 탑승시키지 않는 개념을 참고했다. 제품 기본 수치·사무실 관측 사례·계산용 평균 부하율을 학교 기본값이나 매 운행의 강제 점유 목표로 채택하지 않았다. 표준 전문 직접 확인과 구분한다.
+
+**문헌 참고/사용자 결정·임시가정.** `ElevatorAreaLimit`·선택적 `ElevatorRunSettings` 입력·단일 호기의 모든 정원 판단·그룹 배차 분모·스냅샷에 적용했다. 계약은 [면적 제한](../../apps/campusflow/docs/models/ELEVATOR_AREA_LIMIT.md)이다. 동일 1인 면적의 `min(등록 정원, floor(사용 가능 면적×허용 비율/1인 면적))`, 10진수 경계 계산, 유효0 거부·미적용null/NaN·면적설정별 근거 기록은 프로젝트 정책이다. 새 외부 라이브러리를 도입하지 않았다.
+
+현재 조사 JSON에는 객실 내부 면적 열이 없고 사용자가 언급한 별도 면적 자료의 위치/원본/승강기번호 대응은 확인 대기다. 학교 운영 CSV를 수정하거나 면적을 역산/추정하지 않았다. 등록5명/합성 면적1㎡/1인0.4㎡/허용80%의 유효2명·14/15/37초 하차는 합성 회귀 예시이며 학교 실측값이 아니다. 기존 한국/병목·면적 전체 조사 문서의 다른 작업자 출처 대조/통합은 별도 후속이다. 추후 연구 기록을 합칠 때 이 코드 적용 기록과 서지를 중복 집계하지 않는다.
+
 ## 6 코드에 들어간 수치와 근거가 부족한 가정
 
 | 항목 | 현재 설정·정책 | 근거 상태 |

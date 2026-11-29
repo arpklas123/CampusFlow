@@ -19,6 +19,7 @@ public final class ElevatorGroup {
                 throw new IllegalArgumentException("호기와 해당 호기의 초기 정차층·실행 설정이 필요합니다.");
             }
             this.elevator = elevator; this.settings = settings;
+            settings.boardingCapacityFor(elevator);
         }
         public Elevator getElevator() { return elevator; }
         public ElevatorRunSettings getSettings() { return settings; }
