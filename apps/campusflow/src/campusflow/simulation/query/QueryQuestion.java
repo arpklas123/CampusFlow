@@ -94,10 +94,7 @@ final class QueryQuestion {
         String remaining = text;
         String foundPlace = null;
         for (String name : registeredPlaces) {
-            Pattern alias = Pattern.compile("(?<![\\p{L}\\p{N}])" + Pattern.quote(name)
-                    + "(?=(?:(?:에서|에)(?:는|도|만)?|은|는|이|가|의|을|를)?(?:$|[\\s\\p{P}])"
-                    + "|\\d{1,2}(?:\\s*[시층]|:\\d{1,2}(?!\\d))|[월화수목금토일]요일)");
-            Matcher match = alias.matcher(remaining);
+            Matcher match = registeredPlacePattern(name).matcher(remaining);
             if (!match.find()) continue;
             if (foundPlace != null) {
                 throw new IllegalArgumentException("확인 필요: 조회할 장소 하나를 지정해 주세요.");
@@ -148,6 +145,8 @@ final class QueryQuestion {
             type = QueryCondition.Type.FLOOR_SNAPSHOT;
         } else if (shortSnapshot || !ranking && targets.isEmpty() && countRequested) {
             type = QueryCondition.Type.BUILDING_COUNT;
+        } else if (ranking && !targets.isEmpty()) {
+            type = QueryCondition.Type.SNAPSHOT_RANK;
         } else {
             type = null;
         }
@@ -185,6 +184,12 @@ final class QueryQuestion {
                 && points.size() > 1 && explicitTimes != points.size()) {
             throw new IllegalArgumentException("확인 필요: 여러 시점을 조회할 때는 요일과 시각을 직접 적어 주세요.");
         }
+    }
+
+    static Pattern registeredPlacePattern(String name) {
+        return Pattern.compile("(?<![\\p{L}\\p{N}])" + Pattern.quote(name)
+                + "(?=(?:(?:에서|에)(?:는|도|만)?|은|는|이|가|의|을|를|인데|이고)?(?:$|[\\s\\p{P}])"
+                + "|\\d{1,2}(?:\\s*[시층]|:\\d{1,2}(?!\\d))|[월화수목금토일]요일)");
     }
 
     private void readTimes(String text) {
@@ -322,10 +327,6 @@ final class QueryQuestion {
 
     boolean hasFloorRange() { return rangeConnector; }
 
-    boolean hasPlace() { return place != null; }
-
-    boolean hasExplicitTime() { return explicitTimeCount() > 0; }
-
     boolean hasShortSnapshot() { return shortSnapshot; }
 
     boolean hasMultiTimeComparison() { return multiTimeComparison; }
@@ -444,7 +445,7 @@ final class QueryQuestion {
                 || !targets.containsAll(result.getTargets())))
                 || (result.getType() != QueryCondition.Type.CURRENT_SUMMARY && floor == null && selected != null)
                 || (floor != null && validator.resolveFloor(building, floor) != selected)) {
-            throw new IllegalArgumentException("확인 필요: 질문의 장소·대상·지표와 해석한 조회 조건이 다릅니다.");
+            throw new IllegalArgumentException("확인 필요: 질문의 조회 종류·장소·대상·지표와 해석한 조건이 다릅니다.");
         }
     }
 

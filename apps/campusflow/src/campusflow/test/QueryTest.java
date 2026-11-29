@@ -620,6 +620,52 @@ public class QueryTest implements TestSuite {
                                 || expected.getMessage().contains("지원 범위 밖 표현"));
             }
         }
+        String[] mixedIdentityQuestions = {
+                "제 이름은 문가람입니다. 공학관 혼잡도 알려줘",
+                "공학관에서 제일 북적이는 층이 어디야? 내이름은 문가람",
+                "성명：문가람. 공학관 점유율 알려줘",
+                "이름은 문가람입니다. 공학관 혼잡도 알려줘",
+                "저는 문가람입니다. 공학관 혼잡도 알려줘",
+                "나는 문가람인데 공학관에 몇 명 있어?",
+                "저는 ‘문가람’이라고 합니다. 공학관 혼잡도 알려줘",
+                "나는 문가람이야. 공학관 혼잡도 알려줘",
+                "저는 문가람이고요. 공학관 혼잡도 알려줘",
+                "저는 지금 문가람이거든요, 공학관 혼잡도 알려줘",
+                "나는문가람이야 공학관 혼잡도 알려줘",
+                "나는 공학관 인원이 궁금하고, 저는 문가람이에요",
+                "저는 공학관 3층 학생 문가람입니다. 공학관 혼잡도 알려줘",
+                "문가람이야. 공학관 혼잡도 알려줘",
+                "공학관 혼잡도 알려줘. 문가람",
+                "공학관문가람은 몇 명 있어?"
+        };
+        for (String question : mixedIdentityQuestions) {
+            try {
+                unregisteredNamePrompt.prepare(question);
+                check.fail("미등록 이름이 포함된 질문에서 모델 요청이 준비됨: " + question);
+            } catch (IllegalArgumentException expected) {
+                check.truth("미등록 이름의 자기소개를 모델 요청 준비 전에 차단",
+                        expected.getMessage().contains("개인 대상 조회")
+                                || expected.getMessage().contains("지원 범위 밖 표현"));
+            }
+        }
+        for (String question : new String[] {
+                "저는 공학관이 궁금한데 제일 북적이는 층이 어디야?",
+                "저는 공학관인데, 공학관 점유율 알려줘",
+                "나는 지금 공학관에 사람이 얼마나 몰리는지 궁금해",
+                "전 월요일 오후 2시 공학관 혼잡도가 궁금해",
+                "나는 가장 혼잡한 층이 궁금해. 공학관 기준으로 알려줘",
+                "공학관에서 제일 북적이는 층이 어디야?",
+                "공학관에서 제일 북적이는 층 이름은 뭐야?",
+                "공학관에서 제일 북적이는 층 이름이 뭐야?"
+        }) {
+            check.truth("이름을 제시하지 않은 자연어 집계 질문은 모델 요청에 포함: " + question,
+                    unregisteredNamePrompt.build(question).contains("질문: "));
+        }
+        for (String prefix : new String[] {"저는 궁금한 게 있는데 ", "제가 보기엔 ", "저는 궁금한 게 있는데, "}) {
+            String aggregate = "공학관 혼잡도 알려줘";
+            check.truth("검증된 말머리를 제외한 집계 질문만 모델 요청에 포함: " + prefix,
+                    unregisteredNamePrompt.build(prefix + aggregate).endsWith("질문: " + aggregate));
+        }
         check.truth("세 질의 유형과 배열 규약", prompt.contains("snapshot_rank")
                 && prompt.contains("compare") && prompt.contains("current_summary")
                 && prompt.contains("[\"floor\"]")
@@ -984,6 +1030,20 @@ public class QueryTest implements TestSuite {
         check.same("혼잡도 동의 표현과 기존 질문의 조회 결과가 일치",
                 nowAnswer.getSummary(), flow.answerForChat(conflictingTime, screen, rankParaphrase).getSummary());
 
+        QueryPrompt.Prepared floorRank = prompt.prepare("공학관에서 인원이 가장 많은 층은 어디야?");
+        String countRankJson = rankJson.replace("\"occupancy_ratio\"", "\"count\"") + ",\"use_screen_time\":true}";
+        QueryFlow.ChatAnswer rankedFloor = flow.answerForChat(countRankJson, screen, floorRank);
+        check.truth("층 인원 순위 질문은 정상 순위 응답을 허용하고 모델 프롬프트에 조회 종류를 단정하지 않음",
+                rankedFloor.getFirstQuery() != null
+                        && rankedFloor.getFirstQuery().getType() == QueryCondition.Type.SNAPSHOT_RANK
+                        && rankedFloor.getFirstQuery().getMetric() == QueryCondition.Metric.COUNT
+                        && !floorRank.getText().contains("query_type=snapshot_rank"));
+        QueryFlow.ChatAnswer mistakenTotal = flow.answerForChat(
+                countRankJson.replace("\"snapshot_rank\"", "\"building_count\""), screen, floorRank);
+        check.truth("층 인원 순위 질문에 대한 건물 전체 집계 응답은 조회 전에 거부",
+                mistakenTotal.getFirstQuery() == null && mistakenTotal.getEvidence().isEmpty()
+                        && mistakenTotal.getSummary().contains("조회 종류"));
+
         String paraphrasedCount = "화요일 11시 인문관에 사람이 얼마나 몰려?";
         QueryPrompt.Prepared countParaphrase = prompt.prepare(paraphrasedCount);
         String paraphrasedCountJson = "{\"query_type\":\"building_count\",\"building_id\":\"B02\","
@@ -1086,6 +1146,27 @@ public class QueryTest implements TestSuite {
                 query != null && query.getPlaceDisplayName().equals("인문관") && query.getDay().equals("월")
                         && query.getTimeMinutes() == 870 && query.getMetric() == QueryCondition.Metric.COUNT
                         && followed.answer().getSummary().contains("이전 조회에서 조건 이어받음"));
+        QueryConversation.Turn modelFirst = empty.answer("제가 보기엔 월요일 14시 30분 공학관에 사람이 얼마나 몰려?",
+                screen, prompt, flow, new QueryConversation.Interpreter() {
+                    @Override public String interpret(String modelPrompt) {
+                        if (modelPrompt.contains("제가 보기엔")) throw new AssertionError("말머리가 모델 요청에 남았습니다.");
+                        return "{\"query_type\":\"building_count\",\"building_id\":\"공학관\",\"day\":\"월\",\"time\":\"14:30\","
+                                + "\"targets\":[\"floor\"],\"metric\":\"count\"}";
+                    }
+                });
+        QueryConversation.Turn modelFollowed = modelFirst.conversation()
+                .answer("그럼 인문관은?", screen, prompt, flow, noNetwork);
+        check.same("전송 검사와 모델 조건 검증을 거친 첫 답변도 같은 후속 조회를 지원",
+                followed.answer().getSummary(), modelFollowed.answer().getSummary());
+        try {
+            followed.conversation().answer("저는 문가람이야. 월요일 11시에서 13시 사이 인문관 3층 혼잡도를 훑어봐",
+                    screen, prompt, flow, noNetwork);
+            check.fail("이름이 섞인 구간 질문을 차단하지 않았습니다.");
+        } catch (IllegalArgumentException rejected) {
+            check.truth("허용된 구간 표현과 섞인 이름도 모델 요청 전에 차단",
+                    rejected.getMessage().contains("지원 범위 밖 표현")
+                            || rejected.getMessage().contains("개인 대상 조회"));
+        }
         QueryConversation.Turn explicit = followed.conversation()
                 .answer("그럼 수요일 11시 3층은?", screen, prompt, flow, noNetwork);
         ValidatedQuery overridden = explicit.answer().getFirstQuery();
