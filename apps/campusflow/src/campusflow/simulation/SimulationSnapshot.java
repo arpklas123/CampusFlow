@@ -2,6 +2,8 @@ package campusflow.simulation;
 
 import campusflow.model.Link;
 import campusflow.model.Schedule;
+import campusflow.model.Elevator;
+import campusflow.simulation.elevator.ElevatorCarSnapshot;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -27,6 +29,7 @@ public class SimulationSnapshot {
     private final Map<String, Integer> buildingFlows;
     private final Map<Link, WalkMetrics> walkMetrics;
     private final String scenarioLabel;
+    private final Map<Elevator, ElevatorCarSnapshot> elevatorStates;
 
     public SimulationSnapshot(String day, int timeMinutes, Occupancy occupancy,
                               List<Link> bottlenecks, List<String> movementLogs,
@@ -41,6 +44,15 @@ public class SimulationSnapshot {
                               int inClassCount, int movingCount, int waitingCount,
                               Map<String, Integer> buildingFlows, Map<Link, WalkMetrics> walkMetrics,
                               String scenarioLabel) {
+        this(day, timeMinutes, occupancy, bottlenecks, movementLogs, inClassCount, movingCount, waitingCount,
+                buildingFlows, walkMetrics, scenarioLabel, Collections.<Elevator, ElevatorCarSnapshot>emptyMap());
+    }
+
+    public SimulationSnapshot(String day, int timeMinutes, Occupancy occupancy,
+                              List<Link> bottlenecks, List<String> movementLogs,
+                              int inClassCount, int movingCount, int waitingCount,
+                              Map<String, Integer> buildingFlows, Map<Link, WalkMetrics> walkMetrics,
+                              String scenarioLabel, Map<Elevator, ElevatorCarSnapshot> elevatorStates) {
         this.day = day;
         this.timeMinutes = timeMinutes;
         this.occupancy = occupancy;
@@ -53,11 +65,14 @@ public class SimulationSnapshot {
                 new LinkedHashMap<String, Integer>(buildingFlows));
         this.walkMetrics = Collections.unmodifiableMap(new LinkedHashMap<Link, WalkMetrics>(walkMetrics));
         this.scenarioLabel = scenarioLabel;
+        this.elevatorStates = Collections.unmodifiableMap(new LinkedHashMap<Elevator, ElevatorCarSnapshot>(elevatorStates));
     }
 
     public WalkMetrics getWalkMetrics(Link link) { return walkMetrics.get(link); }
     public Map<Link, WalkMetrics> getWalkMetrics() { return walkMetrics; }
     public String getScenarioLabel() { return scenarioLabel; }
+    /** 사건 운행 모드의 실제 차량 상태. 기존 평균 대기 모드는 빈 맵이다. */
+    public Map<Elevator, ElevatorCarSnapshot> getElevatorStates() { return elevatorStates; }
 
     public String getDay() {
         return day;

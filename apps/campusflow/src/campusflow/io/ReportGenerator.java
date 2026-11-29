@@ -92,7 +92,9 @@ public class ReportGenerator {
         cells[2] = type; cells[3] = name; cells[4] = String.valueOf(count);
         cells[5] = capacity > 0 ? String.valueOf(capacity) : "";
         cells[9] = snapshot.getScenarioLabel();
-        cells[19] = source + " · 평균 대기 모델; 실제 탑승 제한 미반영";
+        cells[19] = source + (snapshot.getElevatorStates().isEmpty()
+                ? " · 평균 대기 모델; 실제 탑승 제한 미반영"
+                : " · 가상 사건 운행; 호기별 유효 한도 적용; capacity는 등록 정원");
         for (int i = 0; i < cells.length; i++) {
             if (i > 0) writer.write(",");
             writer.write(escape(cells[i]));

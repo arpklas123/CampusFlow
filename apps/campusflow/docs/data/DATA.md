@@ -138,6 +138,8 @@ java -cp out campusflow.Verify [엘리베이터 설정 CSV]
 
 생략 시 각각 `data/generated`, `data/walk_scenario.csv`, `data/elevator_scenario.csv`, Export 출력 `build/simdata.json`을 사용한다. Export는 앱 CSV 폴더를 인자로 받지 않는다. 모든 상대 경로는 프로젝트 루트 기준이다.
 
+사건 운행은 첫 인자 `--elevator-events`로 선택하며 뒤에 운행·면적 시나리오 위치 인자를 추가합니다. [실행 인자와 상태/출력 계약](../models/ELEVATOR_APP_TIMELINE.md)을 따릅니다. 기본 인자 형식은 유지합니다.
+
 ## 결과 출력
 
 CSV는 `reports/result_{요일}_{HH-mm}.csv`이며 현재 헤더는 다음 **20열**이다.
@@ -150,6 +152,8 @@ day,time,targetType,target,count,capacity,ratio,level,bottleneck,scenario,width_
 - WALK 시나리오 행은 밀도·수요·공유 용량·대기·지연·상태·근거를 제공하며 기존 점유율 판정 열은 비운다.
 - QUEUE는 보행·승강기를 포함한 층별 이동 하위 대기다. 층 점유와 중복 합산하지 않는다.
 - ELEVATOR_SEGMENT_DEMAND는 층 쌍, ELEVATOR_DEMAND는 호기 합계, ELEVATOR_QUEUE는 호기 대기다. 실제 객실 점유율·병목 열은 비운다. 층 쌍과 호기 합계를 함께 더하면 중복이다.
+
+사건 운행 CSV도 같은20열/행 유형을 유지하며 ELEVATOR_DEMAND와 SEGMENT_DEMAND의 count는 실제 모델 탑승, capacity는 등록 정원입니다. source에 호기별 유효 한도 적용을 명시하고 유효 한도/면적 점유는 Export의 cars에 따로 제공합니다.
 
 Export JSON은 지도 배치·간선 인덱스·층과 이동 프레임·보행 분석·호기 사양과 수요·대기를 담는다. 단위·프레임 정의는 각 모델 문서를 따른다. 목업은 이 출력만 표시하며 수요·대기를 별도 계산하지 않는다.
 

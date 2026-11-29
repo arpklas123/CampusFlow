@@ -8,6 +8,10 @@ import campusflow.model.LinkType;
 import campusflow.model.Schedule;
 import campusflow.model.Student;
 import campusflow.model.WalkScenario;
+import campusflow.model.Elevator;
+import campusflow.model.ElevatorAreaProfile;
+import campusflow.model.ElevatorEventProfile;
+import campusflow.simulation.elevator.CampusElevatorSimulation;
 
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -73,12 +77,20 @@ public class SimulationEngine {
     private final int dayStartMinutes;
     private final int dayEndMinutes;
     private final QueuedSimulation queuedSimulation;
+    private final EventCampusSimulation eventSimulation;
 
     public SimulationEngine(Campus campus, List<Student> students) {
         this(campus, students, null);
     }
 
     public SimulationEngine(Campus campus, List<Student> students, WalkScenario scenario) {
+        this(campus, students, scenario, null, null);
+    }
+
+    /** 명시한 사건 운행/면적 입력을 기존 화면 조회 API에 연결한다. 기존 생성자는 평균 대기 모드다. */
+    public SimulationEngine(Campus campus, List<Student> students, WalkScenario scenario,
+            List<ElevatorEventProfile> profiles, Map<Elevator, ElevatorAreaProfile> areas) {
+        if ((profiles == null) != (areas == null)) throw new IllegalArgumentException("사건 운행과 면적 입력을 함께 지정하세요.");
         this.campus = campus;
         this.students = students;
         this.routeFinder = new RouteFinder(campus);
@@ -96,6 +108,12 @@ public class SimulationEngine {
             }
         }
         routesBySpeed = Collections.unmodifiableMap(routes);
+        eventSimulation = profiles == null ? null : new EventCampusSimulation(campus, students, scenario, profiles, areas);
+        if (eventSimulation != null) {
+            queuedSimulation = null;
+            dayStartMinutes = eventSimulation.start(); dayEndMinutes = eventSimulation.end();
+            return;
+        }
 
         int earliest = Integer.MAX_VALUE;
         int latest = Integer.MIN_VALUE;
@@ -149,6 +167,7 @@ public class SimulationEngine {
      * 그 시각의 캠퍼스 상태. 부작용이 없다.
      */
     public SimulationSnapshot snapshotAt(String day, int timeMinutes) {
+        if (eventSimulation != null) return eventSimulation.snapshot(day, timeMinutes);
         if (queuedSimulation != null) return queuedSimulation.snapshotAt(day, timeMinutes);
         Occupancy occupancy = new Occupancy();
         List<String> logs = new ArrayList<String>();
@@ -314,6 +333,12 @@ public class SimulationEngine {
 
     public Campus getCampus() {
         return campus;
+    }
+
+    public boolean usesElevatorEvents() { return eventSimulation != null; }
+    public CampusElevatorSimulation getElevatorTimeline(String day) {
+        if (eventSimulation == null) throw new IllegalStateException("사건 운행 모드가 아닙니다.");
+        return eventSimulation.timeline(day);
     }
 
     public List<Student> getStudents() {
