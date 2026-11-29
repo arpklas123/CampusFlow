@@ -56,8 +56,11 @@ public final class QueryFlow {
     public ChatAnswer answerFloorRange(QueryPrompt.Prepared prompt) throws InterruptedException {
         QueryQuestion question = prompt.question;
         if (!question.hasFloorRange()) throw new IllegalArgumentException("조회할 시간 구간이 필요합니다.");
-        ValidatedQuery start = validator.validate(question.floorRangeStart(), null);
-        int end = question.floorRangeEnd();
+        return executeRequest(QueryRequest.range(question.floorRangeStart(), question.floorRangeEnd()),
+                null, question, false);
+    }
+
+    private ChatAnswer rangeAnswer(ValidatedQuery start, int end) throws InterruptedException {
         QueryService.FloorRange range = service.floorRange(start, end);
         QueryResult peak = range.peak();
         QueryEvidenceRow row = peak.getFloorRows().get(0);
@@ -86,28 +89,65 @@ public final class QueryFlow {
         return new ChatAnswer(summary, evidence, peak.getQuery(), null, row);
     }
 
+    /** 건물과 시각만 입력한 집계 질문을 조회한다. */
+    public ChatAnswer answerShortSnapshot(QueryPrompt.Prepared prompt, QueryScreenContext screen) throws InterruptedException {
+        if (!prompt.hasShortSnapshot()) throw new IllegalArgumentException("장소와 시각을 입력해 주세요.");
+        QueryQuestion question = prompt.question;
+        List<QueryCondition> conditions = question.shortSnapshotConditions(service.getDayStartMinutes(), service.getDayEndMinutes());
+        return executeRequest(new QueryRequest(conditions, null), screen, question, false);
+    }
+
+    private ChatAnswer seriesAnswer(List<ValidatedQuery> queries, QueryQuestion question) throws InterruptedException {
+        boolean comparing = question.hasMultiTimeComparison();
+        boolean showDayPerRow = comparing || question.hasMultipleWeekdays();
+        StringBuilder summary = new StringBuilder();
+        QueryEvidenceRow previous = null;
+        for (int i = 0; i < queries.size(); i++) {
+            if (Thread.currentThread().isInterrupted()) throw new InterruptedException();
+            ValidatedQuery query = queries.get(i);
+            String time = Schedule.formatTime(query.getTimeMinutes());
+            String dayAndTime = query.getDay() + "요일 " + time;
+            QueryEvidenceRow row;
+            try {
+                row = service.query(query).getFloorRows().get(0);
+            } catch (IllegalArgumentException invalidTime) {
+                throw new IllegalArgumentException(dayAndTime + " · " + invalidTime.getMessage(), invalidTime);
+            }
+            if (summary.length() == 0) {
+                summary.append(query.getPlaceDisplayName()).append(' ').append(row.getDisplayName()).append(" · ");
+                if (comparing) summary.append("시뮬레이션 비교 (입력 순서)");
+                else if (showDayPerRow) summary.append("시뮬레이션 조회 (입력 순서)");
+                else summary.append(query.getDay()).append("요일 시뮬레이션");
+            }
+            summary.append('\n').append(showDayPerRow ? dayAndTime : time);
+            if (question.wasInterpretedAsAfternoon(i, query.getTimeMinutes())) summary.append(" (오후로 해석)");
+            summary.append(" · ").append(row.getCount()).append("명");
+            if (row.isRatioAvailable()) {
+                summary.append(String.format(Locale.ROOT, " · 점유율 %.1f%%", row.getRatio() * 100.0));
+            }
+            if (comparing && previous != null) {
+                QueryComparisonRow change = new QueryComparisonRow(previous, row);
+                summary.append(String.format(Locale.ROOT, " · 직전 표시 시점 대비 %+d명", change.getCountDifference()));
+                if (previous.isRatioAvailable() && row.isRatioAvailable()) {
+                    summary.append(String.format(Locale.ROOT, ", %+.1f%%p", change.getRatioDifference() * 100.0));
+                }
+            }
+            previous = row;
+        }
+        return new ChatAnswer(summary.toString(), "");
+    }
+
     /** 앱 채팅은 사용자 문장에서 확인한 조건도 모델 응답과 대조한다. */
     public ChatAnswer answerForChat(String conditionJson, QueryScreenContext screen, QueryPrompt.Prepared prompt) {
         String clarification = clarificationMessage(conditionJson);
         if (clarification != null) return new ChatAnswer(clarification, "");
         try {
             QueryQuestion question = prompt == null ? null : prompt.question;
-            QueryCondition condition = applyScreenSelection(
-                    parser.parse(conditionJson, question != null && question.usesScreenTime()), screen);
-            ValidatedQuery query = validator.validate(condition, screen);
-            if (question != null) question.verify(validator, query, screen);
-            if (query.getType() == QueryCondition.Type.COMPARE) {
-                QueryComparisonResult result = service.compare(query);
-                return new ChatAnswer(formatter.summarizeComparison(result),
-                        formatter.formatComparison(result), result.getFirst().getQuery(),
-                        result.getSecond().getQuery());
-            }
-            QueryResult result = service.query(query);
-            boolean emptyRank = isEmptyRank(result);
-            QueryEvidenceRow lead = emptyRank ? null : leadEvidence(result);
-            String summary = emptyRank ? emptyRankSummary(query) : formatSnapshotSummary(result, lead);
-            return new ChatAnswer(summary, formatter.format(result),
-                    result.getQuery(), null, lead);
+            QueryRequest request = parser.parseRequest(conditionJson, question != null && question.usesScreenTime());
+            return executeRequest(request, screen, question, true);
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            return new ChatAnswer("시간 구간 조회를 취소했습니다.", "");
         } catch (IllegalArgumentException invalidCondition) {
             String message = invalidCondition.getMessage();
             String question = clarificationMessage(message);
@@ -124,12 +164,87 @@ public final class QueryFlow {
         }
     }
 
+    ChatAnswer answerContext(QueryCondition condition, QueryScreenContext screen) {
+        return singleAnswer(validateCondition(condition, screen));
+    }
+
+    private ChatAnswer executeRequest(QueryRequest request, QueryScreenContext screen, QueryQuestion question,
+                                      boolean fromModel) throws InterruptedException {
+        List<ValidatedQuery> queries = new ArrayList<ValidatedQuery>();
+        for (QueryCondition condition : request.conditions()) {
+            queries.add(validateCondition(condition, screen));
+        }
+        ValidatedQuery first = queries.get(0);
+        if (fromModel) {
+            if (question == null) {
+                if (request.endMinute() != null) throw new IllegalArgumentException("질문에서 조회할 구간을 지정해 주세요.");
+            } else if (question.hasFloorRange() || request.endMinute() != null) {
+                question.verifyRange(validator, first, request.endMinute());
+            } else {
+                question.verify(validator, first, screen);
+            }
+        }
+        if (request.endMinute() != null) return rangeAnswer(first, request.endMinute());
+        if (queries.size() > 1) return seriesAnswer(queries, question);
+        return singleAnswer(first);
+    }
+
+    private ValidatedQuery validateCondition(QueryCondition condition, QueryScreenContext screen) {
+        return validator.validate(applyScreenSelection(condition, screen), screen);
+    }
+
+    private ChatAnswer singleAnswer(ValidatedQuery query) {
+        if (query.getType() == QueryCondition.Type.COMPARE) {
+            QueryComparisonResult result = service.compare(query);
+            return new ChatAnswer(formatter.summarizeComparison(result),
+                    formatter.formatComparison(result), result.getFirst().getQuery(),
+                    result.getSecond().getQuery(), null, formatter.comparisonValues(result));
+        }
+        return snapshotAnswer(query);
+    }
+
+    private ChatAnswer snapshotAnswer(ValidatedQuery query) {
+        QueryResult result = service.query(query);
+        boolean emptyRank = isEmptyRank(result);
+        QueryEvidenceRow lead = emptyRank ? null : leadEvidence(result);
+        String summary = emptyRank ? emptyRankSummary(query) : formatSnapshotSummary(result, lead);
+        return new ChatAnswer(summary, formatter.format(result), result.getQuery(), null, lead, "", snapshotSections(result));
+    }
+
     private boolean isEmptyRank(QueryResult result) {
         return result.getQuery().getType() == QueryCondition.Type.SNAPSHOT_RANK
                 && (!result.getFloorRows().isEmpty() || !result.getStairRows().isEmpty() || !result.getWalkRows().isEmpty())
                 && !QueryAnswerFormatter.hasPeople(result.getFloorRows())
                 && !QueryAnswerFormatter.hasPeople(result.getStairRows())
                 && !QueryAnswerFormatter.hasPeople(result.getWalkRows());
+    }
+
+    private List<SnapshotSection> snapshotSections(QueryResult result) {
+        List<SnapshotSection> sections = new ArrayList<SnapshotSection>();
+        for (QueryCondition.Target target : result.getQuery().getTargets()) {
+            List<QueryEvidenceRow> rows = switch (target) {
+                case FLOOR -> result.getFloorRows();
+                case STAIR -> result.getStairRows();
+                case WALK -> result.getWalkRows();
+            };
+            if (result.getQuery().getType() == QueryCondition.Type.SNAPSHOT_RANK) {
+                List<QueryEvidenceRow> visible = new ArrayList<QueryEvidenceRow>();
+                for (QueryEvidenceRow row : rows) {
+                    boolean active = row.getCount() > 0 || row.getQueuedTotal() > 0;
+                    if (active && (row.isWalk() || row.getRank() == 1 || row.getRank() == 0 && visible.isEmpty())) {
+                        visible.add(row);
+                    }
+                }
+                rows = visible;
+            }
+            sections.add(new SnapshotSection(target, rows));
+        }
+        return sections;
+    }
+
+    /** 단일 시점에서 요청한 대상과 답변 카드에 표시할 수치. */
+    public record SnapshotSection(QueryCondition.Target target, List<QueryEvidenceRow> rows) {
+        public SnapshotSection { rows = List.copyOf(rows); }
     }
 
     private String emptyRankSummary(ValidatedQuery query) {
@@ -198,11 +313,14 @@ public final class QueryFlow {
         String time = query.getDay() + "요일 " + Schedule.formatTime(query.getTimeMinutes());
         if (row == null) return query.getPlaceDisplayName() + "의 " + time + " 조회 결과가 없습니다.";
         if (query.getType() == QueryCondition.Type.BUILDING_COUNT) {
-            return time + " 기준 " + query.getPlaceDisplayName() + " 전체 재실 인원은 " + row.getCount() + "명입니다.";
+            String headcount = time + " 기준 " + query.getPlaceDisplayName() + " 전체 재실 인원은 " + row.getCount() + "명입니다.";
+            if (!row.isRatioAvailable()) return headcount + " 정원 정보가 없어 점유율은 계산할 수 없습니다.";
+            return headcount + String.format(Locale.ROOT, " 점유율은 %.1f%%입니다.", row.getRatio() * 100.0);
         }
         if (row.isWalk()) {
             return query.getPlaceDisplayName() + " " + row.getDisplayName() + "의 " + time
-                    + " 구간 이동 인원은 " + row.getCount() + "명입니다.";
+                    + " 구간 이동 인원은 " + row.getCount() + "명, 진입 대기는 " + row.getQueuedTotal()
+                    + "명(시작점 " + row.getQueuedFrom() + "명, 끝점 " + row.getQueuedTo() + "명)입니다.";
         }
         String summary = query.getPlaceDisplayName() + " " + row.getDisplayName() + "은 " + time
                 + "에 " + row.getCount() + "명입니다";
@@ -276,6 +394,8 @@ public final class QueryFlow {
         private final ValidatedQuery firstQuery;
         private final ValidatedQuery secondQuery;
         private final QueryEvidenceRow leadEvidence;
+        private final String comparisonValues;
+        private final List<SnapshotSection> snapshotSections;
 
         ChatAnswer(String summary, String evidence) {
             this(summary, evidence, null, null);
@@ -287,17 +407,37 @@ public final class QueryFlow {
 
         ChatAnswer(String summary, String evidence, ValidatedQuery firstQuery, ValidatedQuery secondQuery,
                    QueryEvidenceRow leadEvidence) {
+            this(summary, evidence, firstQuery, secondQuery, leadEvidence, "");
+        }
+
+        private ChatAnswer(String summary, String evidence, ValidatedQuery firstQuery, ValidatedQuery secondQuery,
+                           QueryEvidenceRow leadEvidence, String comparisonValues) {
+            this(summary, evidence, firstQuery, secondQuery, leadEvidence, comparisonValues,
+                    leadEvidence == null ? List.of() : List.of(new SnapshotSection(QueryCondition.Target.FLOOR, List.of(leadEvidence))));
+        }
+
+        private ChatAnswer(String summary, String evidence, ValidatedQuery firstQuery, ValidatedQuery secondQuery,
+                           QueryEvidenceRow leadEvidence, String comparisonValues, List<SnapshotSection> snapshotSections) {
             this.summary = summary;
             this.evidence = evidence;
             this.firstQuery = firstQuery;
             this.secondQuery = secondQuery;
             this.leadEvidence = leadEvidence;
+            this.comparisonValues = comparisonValues;
+            this.snapshotSections = List.copyOf(snapshotSections);
         }
 
         public String getSummary() { return summary; }
+
+        ChatAnswer withContext(String context) {
+            return new ChatAnswer(context + "\n" + summary, evidence, firstQuery, secondQuery, leadEvidence,
+                    comparisonValues, snapshotSections);
+        }
         public String getEvidence() { return evidence; }
         public ValidatedQuery getFirstQuery() { return firstQuery; }
         public ValidatedQuery getSecondQuery() { return secondQuery; }
         public QueryEvidenceRow getLeadEvidence() { return leadEvidence; }
+        public String getComparisonValues() { return comparisonValues; }
+        public List<SnapshotSection> getSnapshotSections() { return snapshotSections; }
     }
 }

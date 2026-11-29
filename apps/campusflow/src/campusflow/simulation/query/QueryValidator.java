@@ -57,8 +57,9 @@ public final class QueryValidator {
         } else building = resolveBuilding(condition.getPlaceText());
         Floor selectedFloor = null;
         Link selectedLink = null;
-        if (condition.getType() == QueryCondition.Type.BUILDING_COUNT
-                || condition.getType() == QueryCondition.Type.FLOOR_SNAPSHOT) {
+        boolean specificFloor = condition.getType() == QueryCondition.Type.FLOOR_SNAPSHOT
+                || (condition.getType() == QueryCondition.Type.COMPARE && condition.getFloorText() != null);
+        if (condition.getType() == QueryCondition.Type.BUILDING_COUNT || specificFloor) {
             if (!condition.getTargets().equals(java.util.Collections.singletonList(QueryCondition.Target.FLOOR))) {
                 throw new IllegalArgumentException("건물 전체와 단일 층 조회는 층 재실 결과만 지원합니다.");
             }
@@ -66,7 +67,7 @@ public final class QueryValidator {
                     && condition.getMetric() != QueryCondition.Metric.COUNT) {
                 throw new IllegalArgumentException("건물 전체 인원은 인원 기준으로 조회합니다.");
             }
-            if (condition.getType() == QueryCondition.Type.FLOOR_SNAPSHOT) {
+            if (specificFloor) {
                 selectedFloor = resolveFloor(building, condition.getFloorText());
             }
         }

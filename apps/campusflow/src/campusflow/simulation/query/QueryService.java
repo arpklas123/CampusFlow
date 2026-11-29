@@ -9,6 +9,7 @@ import campusflow.model.Link;
 import campusflow.model.LinkType;
 import campusflow.model.Schedule;
 import campusflow.simulation.CongestionAnalyzer;
+import campusflow.simulation.Occupancy;
 import campusflow.simulation.SimulationEngine;
 import campusflow.simulation.SimulationSnapshot;
 
@@ -61,7 +62,7 @@ public final class QueryService {
                 point.getWalkRows(), dataContext, point.getQueryId());
     }
 
-    /** 시작과 종료 시각을 포함해 매분 같은 층의 재실 인원을 집계한다. */
+    /** 시작과 종료 시각을 포함해 매분 같은 건물 또는 층의 재실 인원을 집계한다. */
     FloorRange floorRange(ValidatedQuery start, int end) throws InterruptedException {
         requireKnownDataOrigin();
         checkTimeRange(start.getTimeMinutes());
@@ -72,7 +73,9 @@ public final class QueryService {
         long total = 0;
         for (int minute = start.getTimeMinutes(); minute <= end; minute++) {
             if (Thread.currentThread().isInterrupted()) throw new InterruptedException();
-            int count = engine.snapshotAt(start.getDay(), minute).getOccupancy().getFloorCount(start.getSelectedFloor());
+            Occupancy occupancy = engine.snapshotAt(start.getDay(), minute).getOccupancy();
+            int count = start.getSelectedFloor() == null ? occupancy.getBuildingCount(start.getBuilding())
+                    : occupancy.getFloorCount(start.getSelectedFloor());
             minimum = Math.min(minimum, count);
             total += count;
             if (count > maximum) {
@@ -120,10 +123,14 @@ public final class QueryService {
             walks.addAll(walkRows(query, snapshot));
         }
         ValidatedQuery point = new ValidatedQuery(QueryCondition.Type.SNAPSHOT_RANK, day, minutes,
-                null, -1, query.getBuilding(), query.getTargets(), query.getMetric(), null, null,
+                null, -1, query.getBuilding(), query.getTargets(), query.getMetric(), query.getSelectedFloor(), null,
                 query.getPlaceDisplayName());
         return new QueryResult(point, snapshot, floors, stairs, walks, dataContext, queryId);
     }
+
+    int getDayStartMinutes() { return engine.getDayStartMinutes(); }
+
+    int getDayEndMinutes() { return engine.getDayEndMinutes(); }
 
     private void checkTimeRange(int minutes) {
         if (minutes < engine.getDayStartMinutes() || minutes > engine.getDayEndMinutes()) {

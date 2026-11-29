@@ -491,12 +491,6 @@ public class CampusMapPanel extends JPanel {
             int r = radiusOf(building);
             int count = occupancy.getBuildingCount(building);
             CongestionLevel level = analyzer.analyzeBuilding(building, occupancy);
-            if (building == selectedBuilding) {
-                g.setColor(Theme.ACCENT);
-                g.setStroke(new BasicStroke(2.5f));
-                g.drawOval(x - r - 5, y - r - 5, r * 2 + 10, r * 2 + 10);
-            }
-
             Integer inside = flows.get(building.getName() + "|" + building.getName());
             if (inside != null && inside > 0) {
                 int glow = r + 4 + Math.min(10, inside / 6);
@@ -510,7 +504,7 @@ public class CampusMapPanel extends JPanel {
             g.setColor(new Color(255, 255, 255, 140));
             g.setStroke(new BasicStroke(3f));
             g.drawOval(x - r + 4, y - r + 4, r * 2 - 8, r * 2 - 8);
-            g.setColor(Theme.PANEL);
+            g.setColor(building == selectedBuilding ? Theme.ACCENT : Theme.PANEL);
             g.setStroke(new BasicStroke(3f));
             g.drawOval(x - r, y - r, r * 2, r * 2);
 

@@ -14,6 +14,7 @@ import campusflow.simulation.query.QueryDataContext;
 import campusflow.simulation.query.QueryFlow;
 import campusflow.simulation.query.QueryPrompt;
 import campusflow.simulation.query.QueryScreenContext;
+import campusflow.simulation.query.QueryConversation;
 import campusflow.simulation.query.QueryService;
 import campusflow.simulation.query.QueryValidator;
 import campusflow.simulation.query.ValidatedQuery;
@@ -88,17 +89,14 @@ public class CampusFlowFrame extends JFrame {
     private final CardLayout stageLayout = new CardLayout();
     private final JPanel stage = new JPanel(stageLayout);
     private final ChatHistoryPanel chatHistory;
-    private final ChatHistoryPanel.QuestionField quickQuestion =
-            new ChatHistoryPanel.QuestionField("캠퍼스 혼잡도에 대해 질문하세요");
-    private final JButton askButton = new RoundedButton("질문 →", true);
-    private final JLabel chatContext = DashboardCard.label("", 12, Theme.MUTED);
-    private final JButton clearHistory = new RoundedButton("대화 기록 초기화", false);
+    private FloatingChatPane floatingChat;
     private final JLabel viewLegend =
             DashboardCard.label("여유 <50%   ·   보통 50~80% 미만   ·   혼잡 ≥80%", 11, Theme.MUTED);
     private final QueryPrompt queryPrompt;
     private final QueryFlow queryFlow;
     private SunmoonChat sunmoonChat;
-    private SwingWorker<QueryFlow.ChatAnswer, Void> chatWorker;
+    private SwingWorker<QueryConversation.Turn, Void> chatWorker;
+    private QueryConversation chatConversation = new QueryConversation();
 
     private final JLabel clockLabel = new JLabel();
     private final JLabel dayLabel = new JLabel();
@@ -119,7 +117,6 @@ public class CampusFlowFrame extends JFrame {
     private String currentDay;
     private int currentMinutes;
     private String mode = "map";
-    private String lastSimulationView = "map";
     private String detailOrigin = "floor";
     private int speedIndex = 5;
     private SimulationSnapshot snapshot;
@@ -154,7 +151,7 @@ public class CampusFlowFrame extends JFrame {
                             QueryDataContext dataContext) {
         super("CampusFlow — 시간표 기반 캠퍼스 혼잡도 시뮬레이션");
         this.engine = engine;
-        this.chatHistory = new ChatHistoryPanel(engine.getDayStartMinutes(), engine.getDayEndMinutes(), dataContext);
+        this.chatHistory = new ChatHistoryPanel(engine.getDayStartMinutes(), engine.getDayEndMinutes());
         this.queryPrompt = new QueryPrompt(engine.getCampus(), layout, engine.getStudents());
         this.queryFlow = new QueryFlow(new QueryValidator(engine.getCampus(), layout),
                 new QueryService(engine.getCampus(), engine, engine.getCongestionAnalyzer(),
@@ -290,7 +287,6 @@ public class CampusFlowFrame extends JFrame {
         floorScroll.getViewport().setBackground(Theme.GROUND);
         stage.add(mapPanel, "map");
         stage.add(floorScroll, "floor");
-        stage.add(chatHistory, "chat");
 
         DashboardCard mapCard = new DashboardCard(new BorderLayout(0, 10));
         JPanel tools = new JPanel(new BorderLayout(12, 0));
@@ -299,16 +295,13 @@ public class CampusFlowFrame extends JFrame {
         JPanel trailing = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 0));
         trailing.setOpaque(false);
         trailing.add(viewLegend);
-        chatContext.setBorder(BorderFactory.createEmptyBorder(0, 0, 0, 4));
-        trailing.add(chatContext);
-        trailing.add(clearHistory);
-        backButton.setVisible(false);
         trailing.add(backButton);
         tools.add(trailing, BorderLayout.EAST);
+        // 지도와 층 상세 사이를 오갈 때 도구줄 높이를 유지한다.
+        tools.setPreferredSize(tools.getPreferredSize());
+        backButton.setVisible(false);
         mapCard.add(tools, BorderLayout.NORTH);
         mapCard.add(stage, BorderLayout.CENTER);
-        updateViewTools();
-
         JScrollPane analysis = new JScrollPane(statsPanel);
         analysis.setBorder(BorderFactory.createEmptyBorder());
         analysis.setHorizontalScrollBarPolicy(JScrollPane.HORIZONTAL_SCROLLBAR_NEVER);
@@ -325,7 +318,11 @@ public class CampusFlowFrame extends JFrame {
         body.setOpaque(false);
         body.setBorder(BorderFactory.createEmptyBorder(18, 20, 18, 20));
         body.add(statsPanel.getSummaryPanel(), BorderLayout.NORTH);
-        body.add(main, BorderLayout.CENTER);
+        floatingChat = new FloatingChatPane(main, chatHistory, new Runnable() {
+            @Override
+            public void run() { chatConversation = new QueryConversation(); }
+        });
+        body.add(floatingChat, BorderLayout.CENTER);
         body.add(buildTimeBar(), BorderLayout.SOUTH);
         add(body, BorderLayout.CENTER);
     }
@@ -341,7 +338,6 @@ public class CampusFlowFrame extends JFrame {
         brand.add(DashboardCard.label("CampusFlow", 24, Theme.ACCENT_DEEP));
         brand.add(DashboardCard.label("캠퍼스 혼잡도 · 시간표 기반 시뮬레이션", 11, Theme.MUTED));
         bar.add(brand, BorderLayout.WEST);
-        bar.add(ChatHistoryPanel.quickAskBar(quickQuestion, askButton), BorderLayout.CENTER);
         JPanel actions = new JPanel(new FlowLayout(FlowLayout.RIGHT, 16, 0));
         actions.setOpaque(false);
         int elevatorCount = engine.getCampus().getElevators().size();
@@ -409,10 +405,6 @@ public class CampusFlowFrame extends JFrame {
         group.setOpaque(false);
         group.add(makeViewButton("map", "건물 뷰"));
         group.add(makeViewButton("floor", "층 뷰"));
-        ViewButton chat = makeViewButton("chat", "챗봇 기록");
-        chat.setIcon(new ChatHistoryPanel.ChatIcon(chat));
-        chat.setIconTextGap(6);
-        group.add(chat);
         return group;
     }
 
@@ -492,19 +484,6 @@ public class CampusFlowFrame extends JFrame {
     }
 
     private void wireActions() {
-        ActionListener ask = new ActionListener() {
-            @Override
-            public void actionPerformed(ActionEvent event) {
-                if (quickQuestion.getText().isBlank()) {
-                    setMode("chat");
-                    chatHistory.focusInput();
-                } else if (submitChatQuestion(quickQuestion.getText())) {
-                    quickQuestion.setText("");
-                }
-            }
-        };
-        quickQuestion.addActionListener(ask);
-        askButton.addActionListener(ask);
         chatHistory.setActions(new ChatHistoryPanel.Actions() {
             @Override
             public boolean ask(String question) { return submitChatQuestion(question); }
@@ -519,14 +498,6 @@ public class CampusFlowFrame extends JFrame {
 
             @Override
             public void navigate(ValidatedQuery query, boolean map) { navigateToQuery(query, map); }
-        });
-        clearHistory.addActionListener(new ActionListener() {
-            @Override
-            public void actionPerformed(ActionEvent event) {
-                chatHistory.clear();
-                updateViewTools();
-                chatHistory.focusInput();
-            }
         });
         currentTimeButton.addActionListener(new ActionListener() {
             @Override
@@ -576,13 +547,11 @@ public class CampusFlowFrame extends JFrame {
 
     private void setMode(String next) {
         mode = next;
-        if (!"chat".equals(next)) lastSimulationView = next;
         stageLayout.show(stage, mode);
         for (Map.Entry<String, ViewButton> entry : viewButtons.entrySet()) {
             entry.getValue().setActive(entry.getKey().equals(mode));
         }
         updateBackButton();
-        updateViewTools();
     }
 
     private void updateBackButton() {
@@ -590,31 +559,28 @@ public class CampusFlowFrame extends JFrame {
         backButton.setVisible("floor".equals(mode) && floorPanel.getFocused() != null);
     }
 
-    private void updateViewTools() {
-        boolean showingChat = "chat".equals(mode);
-        viewLegend.setVisible(!showingChat);
-        chatContext.setVisible(showingChat);
-        clearHistory.setVisible(showingChat);
-        clearHistory.setEnabled(chatWorker == null && chatHistory.getQuestionCount() > 0);
-        int count = chatHistory.getQuestionCount();
-        viewButtons.get("chat").setCount(count);
-        chatContext.setText("시뮬레이션 기준  " + chatTime(currentDay, currentMinutes));
+    private void updateChatContext() {
+        floatingChat.updateContext(chatTime(currentDay, currentMinutes) + " · 시뮬레이션 기준", chatWorker != null);
     }
 
     private boolean submitChatQuestion(String rawQuestion) {
         String question = rawQuestion.strip();
         if (chatWorker != null || question.isEmpty()) return false;
-        Building building = "floor".equals(lastSimulationView) ? floorPanel.getFocused() : mapPanel.getSelectedBuilding();
-        Link walk = "map".equals(lastSimulationView) ? mapPanel.getSelectedWalkLink() : null;
-        final QueryScreenContext screen = new QueryScreenContext(currentDay, currentMinutes, building, null, walk);
+        Building building = "floor".equals(mode) ? floorPanel.getFocused() : mapPanel.getSelectedBuilding();
+        Link walk = "map".equals(mode) ? mapPanel.getSelectedWalkLink() : null;
+        final QueryScreenContext screen = new QueryScreenContext(currentDay, currentMinutes,
+                walk == null ? building : null, null, walk);
+        final QueryConversation submittedConversation = chatConversation;
 
-        chatWorker = new SwingWorker<QueryFlow.ChatAnswer, Void>() {
+        chatWorker = new SwingWorker<QueryConversation.Turn, Void>() {
             @Override
-            protected QueryFlow.ChatAnswer doInBackground() throws IOException, InterruptedException {
-                QueryPrompt.Prepared prompt = queryPrompt.prepare(question);
-                if (prompt.hasFloorRange()) return queryFlow.answerFloorRange(prompt);
-                String condition = chatClient().complete(prompt.getText());
-                return queryFlow.answerForChat(condition, screen, prompt);
+            protected QueryConversation.Turn doInBackground() throws IOException, InterruptedException {
+                return submittedConversation.answer(question, screen, queryPrompt, queryFlow, new QueryConversation.Interpreter() {
+                    @Override
+                    public String interpret(String prompt) throws IOException, InterruptedException {
+                        return chatClient().complete(prompt);
+                    }
+                });
             }
 
             @Override
@@ -623,7 +589,9 @@ public class CampusFlowFrame extends JFrame {
                 chatWorker = null;
                 if (!isDisplayable()) return;
                 try {
-                    chatHistory.showAnswer(get());
+                    QueryConversation.Turn turn = get();
+                    chatConversation = turn.conversation();
+                    chatHistory.showAnswer(turn.answer());
                 } catch (CancellationException cancelled) {
                     chatHistory.showNotice("질문을 취소했습니다.");
                 } catch (InterruptedException interrupted) {
@@ -632,18 +600,14 @@ public class CampusFlowFrame extends JFrame {
                 } catch (ExecutionException failure) {
                     chatHistory.showNotice(chatError(failure.getCause()));
                 } finally {
-                    quickQuestion.setEnabled(true);
-                    askButton.setEnabled(true);
                     chatHistory.setPending(false);
-                    updateViewTools();
+                    updateChatContext();
                 }
             }
         };
         chatHistory.addQuestion(question, chatTime(screen.getDay(), screen.getTimeMinutes()));
         chatHistory.setPending(true);
-        quickQuestion.setEnabled(false);
-        askButton.setEnabled(false);
-        setMode("chat");
+        updateChatContext();
         chatWorker.execute();
         return true;
     }
@@ -681,10 +645,10 @@ public class CampusFlowFrame extends JFrame {
 
     private void navigateToQuery(ValidatedQuery query, boolean map) {
         setPlaying(false);
-        startupNoticeLabel.setVisible(false);
+        // 초기 안내를 지워도 지도와 플로팅 패널에 배정된 높이는 유지한다.
+        if (startupNoticeLabel.isVisible()) startupNoticeLabel.setText(" ");
         currentMinutes = query.getTimeMinutes();
-        if (!query.getDay().equals(currentDay)) setDay(query.getDay());
-        else refresh();
+        updateDay(query.getDay());
 
         Link link = query.getSelectedLink();
         if (link != null && link.getType() == LinkType.WALK) {
@@ -703,6 +667,10 @@ public class CampusFlowFrame extends JFrame {
 
     private void setDay(String day) {
         startupNoticeLabel.setVisible(false);
+        updateDay(day);
+    }
+
+    private void updateDay(String day) {
         currentDay = day;
         for (Map.Entry<String, ViewButton> entry : dayButtons.entrySet()) {
             entry.getValue().setActive(entry.getKey().equals(day));
@@ -751,7 +719,7 @@ public class CampusFlowFrame extends JFrame {
             entry.getValue().setActive(entry.getKey().intValue() * 60 == currentMinutes);
         }
         updateBackButton();
-        updateViewTools();
+        updateChatContext();
     }
 
     private void saveResult() {
@@ -771,8 +739,6 @@ public class CampusFlowFrame extends JFrame {
     private static class ViewButton extends JButton {
         private boolean selected;
         private final boolean outlined;
-        private int count;
-        private int badgeWidth;
 
         ViewButton(String text) {
             this(text, false);
@@ -797,17 +763,6 @@ public class CampusFlowFrame extends JFrame {
             repaint();
         }
 
-        void setCount(int value) {
-            if (count == value) return;
-            count = value;
-            badgeWidth = value > 0 ? Math.max(19, getFontMetrics(Theme.sans(Font.BOLD, 11))
-                    .stringWidth(Integer.toString(value)) + 9) : 0;
-            setBorder(BorderFactory.createEmptyBorder(6, 12, 6, badgeWidth == 0 ? 12 : badgeWidth + 18));
-            getAccessibleContext().setAccessibleName(value == 0 ? getText() : getText() + " · 질문 " + value + "개");
-            revalidate();
-            repaint();
-        }
-
         @Override
         protected void paintComponent(Graphics graphics) {
             Graphics2D g = (Graphics2D) graphics.create();
@@ -825,20 +780,6 @@ public class CampusFlowFrame extends JFrame {
             }
             g.dispose();
             super.paintComponent(graphics);
-            if (count > 0) {
-                Graphics2D badge = (Graphics2D) graphics.create();
-                badge.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-                badge.setFont(Theme.sans(Font.BOLD, 11));
-                String number = Integer.toString(count);
-                int x = getWidth() - 10 - badgeWidth;
-                int y = (getHeight() - 19) / 2;
-                badge.setColor(selected ? Theme.ACCENT_DEEP : Theme.ACCENT_WASH);
-                badge.fillRoundRect(x, y, badgeWidth, 19, 19, 19);
-                badge.setColor(selected ? Color.WHITE : Theme.ACCENT_DEEP);
-                badge.drawString(number, x + (badgeWidth - badge.getFontMetrics().stringWidth(number)) / 2,
-                        y + (19 - badge.getFontMetrics().getHeight()) / 2 + badge.getFontMetrics().getAscent());
-                badge.dispose();
-            }
         }
     }
 

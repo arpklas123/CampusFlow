@@ -103,6 +103,48 @@
 
 원화관 2대는 등록 2~7층과 앱 층 대응이 미확정이다. `이공학관-2` 1대의 건물 대응도 미확정이다. 도서관 3대·학생회관 1대는 앱의 단일 층 모델 때문에 비활성이다. 이 7대를 “학교에 엘리베이터가 없어서 제외”했다고 해석하면 안 된다. 조사 문서 중 “아직 반영하지 않았다”라는 과거 본문은 문서 머리의 후속 구현 기록과 시점이 다르다.
 
+### 승강기 시뮬레이션 참고 조사 (2026-11-25)
+
+적용 문서: [가상 시나리오 참고 조사](../../apps/campusflow/docs/research/ELEVATOR_SIMULATION_REFERENCES.md), [이동·승강기 연산 아키텍처](../../apps/campusflow/docs/research/elevator-architecture/index.html), #115 후속 설계 검토. 아래 자료는 **문헌/도구 참고**이며 현재 운영 코드·CSV에 새 배차 알고리즘이나 수치를 적용하지 않았다. 확인일은 모두 2026-11-25다. 공식 제품 문서는 해당 제품의 동작 설명이며 캠퍼스 실측 근거가 아니다.
+
+| ID | 자료명·저자/제공 기관·연도/기준일 | 원문 URL / 확인 범위 | 적용 범위와 한계 |
+| --- | --- | --- | --- |
+| ELEV-SIM-01 | David Swinarski, *Modelling elevator traffic with social distancing in a university classroom building*, BSER&T 42(1), 2021; 온라인 최초 2020-10-18 | [출판사 원문/서지](https://journals.sagepub.com/doi/10.1177/0143624420966257), [저자 공개 accepted manuscript](https://faculty.fordham.edu/dswinarski/publications/Swinarski_BSERT_2020_accepted_version.pdf). 본문 확인 | 시간표 기반 수요와 사건 운행·정원·계단 선택 가정의 분리. 특정 미국 대학/거리두기 조건의 연구이며 비율·시간 수치를 선문대 값으로 이전하지 않음 |
+| ELEV-SIM-02 | Peters Research, *Group collective*, 페이지 수정일 6월 30일(연도 미표시, 추정하지 않음) | [공식 도움말](https://elevate-desktop.freshdesk.com/support/solutions/articles/203000003155-group-collective). 본문 확인 | 일반 승강장 호출과 상태에 따른 재배정 개념. 제품의 80% 질량 bypass 설정을 우리 인원 정원/임계값으로 채택하지 않음 |
+| ELEV-SIM-03 | Peters Research, *Estimated time of arrival (ETA)*, 수정 2025-08-06 | [공식 도움말](https://elevate-desktop.freshdesk.com/support/solutions/articles/203000003156-estimated-time-of-arrival-eta-). 본문 확인 | 호출 응답 ETA와 운행 모드·부하 우회 비교. 실제 캠퍼스 제어기와 동일하다는 근거 없음 |
+| ELEV-SIM-04 | Peters Research, *Destination control (ACA)*, 수정 2025-08-06 | [공식 도움말](https://elevate-desktop.freshdesk.com/support/solutions/articles/203000003157-destination-control-aca-). 본문 확인 | 목적층 사전 입력과 일반 상·하행 호출의 정보 차이. 캠퍼스에 해당 장치가 있다고 추정하지 않음 |
+| ELEV-SIM-05 | Richard Peters, *Global Dispatcher Interface*, 제6회 Lift & Escalator Technologies 심포지엄, 2016 | [공개 논문 PDF](https://liftescalatorlibrary.org/paper_indexing/papers/00000106.pdf), [저자 기관의 발표 연도 확인](https://www.peters-research.com/dr-richard-peters). 본문·서지 확인 | Dispatcher/Controller 책임과 호출·정적/동적 상태 모델의 개념 참고. 제안 인터페이스이며 CampusFlow 통신 SDK/네트워크 의존성으로 도입하지 않음 |
+| ELEV-SIM-06 | Emre Oner Tartan·Cebrail Çiflikli, *ESRA (elevator simulation, research & analysis): an open-source software tool for elevator traffic simulation, research, and analysis*, Journal of Simulation 18(5), 2024, 온라인 2024-03-21; 공개 코드 onertartan/elevator-simulator | [출판사](https://www.tandfonline.com/doi/full/10.1080/17477778.2024.2330432), [저자 저장소 고정 커밋](https://github.com/onertartan/elevator-simulator/tree/f314823a352fb422b21ed11b238cfff82d0d6591/ESRA_v1). 논문은 검색에서 제공된 출판사 서지·초록만 확인(직접 열기 403), 코드는 NearestCarDispatcher.m·Car.m·Traffic.m·UseRecordedTraffic.m 확인. 커밋 시점 2026-10-06 | 교통 수요/배차/객실 상태 분리와 기록 수요 재사용 구조 참고. 논문 전문·전체 코드·실험 결과 검증은 아님. v1 코드 열람을 최신 v3 전체 검증으로 확대하지 않음. 코드 복사/의존성 도입 없음 |
+| ELEV-SIM-07 | CIBSE, *Guide D: Transportation systems in buildings*, 2025-09 | [공식 소개·목차](https://www.cibse.org/knowledge-research/knowledge-portal/guide-d-transportation-systems-in-buildings-2025/). 서지·공개 목차 확인, 전문 미열람 | 계산/시뮬레이션·교통 서술·적재·건물별 설계의 참고 체계. 상세 규칙/권장 수치를 읽었다고 주장하지 않음 |
+| ELEV-SIM-08 | ISO, *ISO 8100-32:2020*, 2020-06; 공식 페이지에 2025 재확인 표기 | [공식 범위·서지](https://www.iso.org/standard/73084.html). 공개 초록/범위 확인, 표준 전문 미열람 | 사무실·호텔·주거 계획에서 계산/시뮬레이션 방법을 구분하는 범위 참고. 배차기/시뮬레이터 모델 설계, 설치 후 성능 검증은 범위 밖이며 대학의 변동 수요에 곧바로 적합 판정하지 않음 |
+| ELEV-SIM-09 | Peters Research, *Random number seed for passenger generator*, 수정 2025-04-02 | [공식 도움말](https://elevate-desktop.freshdesk.com/support/solutions/articles/203000003164-random-number-seed-for-passenger-generator). 본문 확인 | 승객 도착 시각의 확률 생성과 seed 의미. 호기 선택 비율을 난수로 강제해야 한다는 근거가 아님 |
+| ELEV-SIM-10 | Peters Research, *Sample size and running multiple simulations*, 수정 2025-08-06 | [공식 도움말](https://elevate-desktop.freshdesk.com/support/solutions/articles/203000041528-sample-size-and-running-multiple-simulations). 본문 확인 | 반복 실험·미완료 승객 처리와 통계 비교 개념. 제품의 실행 횟수·표준 템플릿을 CampusFlow 필수값으로 채택하지 않음 |
+| ELEV-SIM-11 | Peters Research, *I have run the same simulation for 5 minutes, 15 minutes, and an hour. Why do I get different results?*, 수정 2025-08-06 | [공식 도움말](https://elevate-desktop.freshdesk.com/support/solutions/articles/203000003300-i-have-run-the-same-simulation-for-5-minutes-15-minutes-and-an-hour-why-do-i-get-different-results). 본문 확인 | 초기 빈 차/홈층과 실행 기간이 결과에 미치는 영향. ISO 시간 권고는 제품 설명으로만 읽었으며 표준 전문 직접 확인과 구분. 수업 사이 실제 피크 구간을 일률 제거하지 않음 |
+
+**프로젝트 제안과 문헌 근거의 경계:** 시간표 기반 결정론적 요청 목록·명시적 배차 시나리오·민감도 비교를 권한다는 결론은 위 자료와 현재 저장소 특성에서 도출한 설계 제안이다. 현장 호기 그룹, 초기 위치, 실제 운행 정책, 문/승하차 시간, 계단/승강기 선택 비율은 이번 조사로 확정되지 않았다. 기존 30초·8초·4m 가정을 문헌 검증값으로 바꾸지 않는다. 상용 프로그램과 표준 구매·설치, 새 외부 의존성 추가는 하지 않았다.
+
+### 계단/엘리베이터 선택 참고 조사 (2026-11-25)
+
+적용 문서: [가상 시나리오 조사 8절](../../apps/campusflow/docs/research/ELEVATOR_SIMULATION_REFERENCES.md#8-계단엘리베이터-선택-연구-추가-조사). 아래는 **문헌 참고**이며 운영 입력·코드에 선택률/회귀계수를 반영하지 않았다. 모두 2026-11-25 확인했다. 기존 ELEV-SIM-01의 계단 선택 논의도 함께 참고하되 출처 레코드는 복제하지 않는다.
+
+| ID | 자료명·저자/기관·연도 | 원문 URL / 확인 상태 | 적용 범위와 한계 |
+| --- | --- | --- | --- |
+| ELEV-CHOICE-01 | Nandor Hajdu·Balazs Aczel·Barnabas Szaszi, *Extending the Choice Architecture Toolbox: The Choice Context Exploration*, Sage Open, 2023-12-23 | [출판사 공개 원문](https://journals.sagepub.com/doi/10.1177/21582440231216831). 서지、방법·결과·논의 본문 확인(일부 재접속 timeout) | 대학생의 계단/엘리베이터 자기보고 선택과 혼합효과 로지스틱 모형을 참고. 목적층·동행·짐 등 요인 및 개인/건물 차이의 개념 근거. 인과적 보편 법칙/선문대 선택률이 아니며 주관식 평점을 물리 시간 단위로 변환하지 않음. 제약으로 선택지가 제한된 응답자는 해당 분석에서 제외됨. 계수·정확도 직접 채택 없음 |
+| ELEV-CHOICE-02 | Ellinor K. Olander·Frank F. Eves, *Elevator availability and its impact on stair use in a workplace*, Journal of Environmental Psychology 31(2), 200–206, 2011; DOI 10.1016/j.jenvp.2011.03.001 | [대학 저장소 서지](https://openaccess.city.ac.uk/id/eprint/3359/), [공개 manuscript PDF](https://openaccess.city.ac.uk/id/eprint/3359/1/Olander%20%26%20Eves%2C%202011%2C%20Elevator%20availability%20and%20its%20impact%20on%20stair%20use%20in%20a%20workplace.pdf). PDF의 서지·초록·도입부와 제공된 검색 본문 확인. 후속 접근은 접근제한으로 전수 정독 미완료 | 가용 호기 수·건물 점유·보행량·시간대와 일상 선택의 맥락을 구분. 직장 관측 결과이며 캠퍼스의 방향별/목적층별 계수나 보편 대기시간 임계값의 근거로 사용하지 않음 |
+| ELEV-CHOICE-03 | Chung Gun Lee·Jiyeon Chu·Ruoqi Mao·Hansol Kim·Eun-Young Lee·Seiyeong Park·Taeeung Kim, *Applying a deterrence nudge strategy for promoting stair usage in a university setting*, BMC Public Health 24:2195, 2024-08-13 | [출판사 공개 원문](https://link.springer.com/article/10.1186/s12889-024-19592-6), [PMC](https://pmc.ncbi.nlm.nih.gov/articles/PMC11321217/). 서지・방법・한계 본문 확인(PMC 후속 접근에 CAPTCHA 표기, 출판사 본문으로 확인) | 서울 대학 건물의 안내문 개입 전후 상행 관측. 짧은 관찰기간·1층 관측으로 실제 이동 층수 미확인, 복합 메시지/무대조 한계. 게시문 속 시간 수치나 개입 계수를 우리 시간 모델·층별 기본 선택률로 채택하지 않음 |
+
+**설계 해석:** 층수/방향·시간/대기·개인 상황을 구분하는 선택 정책은 문헌을 참고할 수 있다. 난수 없이 일반화 비용을 비교하는 방식은 위 논문의 검증된 회귀식을 그대로 옮긴 것이 아니라 사용자 요구와 현 코드에 맞춘 프로젝트 제안이다. 계수·층별 비율·피로/짐/동행 분포는 미확정이다. 비상 피난 및 계단/에스컬레이터 연구는 평상시 계단/엘리베이터의 수치 근거로 채택하지 않았다.
+
+2026-11-25 1차 코드 적용 범위: ELEV-SIM-04~05의 일반 호출/목적층 정보 구분 개념을 `apps/campusflow/src/campusflow/simulation/elevator/ElevatorRequest.java`, `ElevatorHallCall.java`, `ElevatorDemand.java`의 입력 계약에 참고했다. [구현 계약](../../apps/campusflow/docs/models/ELEVATOR_OPERATION_PLAN.md)에 경계를 기록했다. 새 타입은 기존 앱 경로에 연결하지 않았으며 배차·운행·정원 제한·선택 계수는 미구현이다. 요청 순서 정렬과 등록 객체 검증은 프로젝트 재현성 규칙이다. 문헌의 수치·코드를 복사하지 않았다.
+
+2026-11-25 2단계 코어 적용 추가: ELEV-SIM-01의 사건 기반 운행/방향 대기열/정원 제한, ELEV-SIM-05의 일반 호출과 목적층 정보 경계, ELEV-SIM-06의 수요/차량 상태 분리 개념을 `apps/campusflow/src/campusflow/simulation/elevator/SingleCarSimulation.java`와 실행 설정·완료 구간·스냅샷 타입에 참고했다. [단일 호기 모델](../../apps/campusflow/docs/models/SINGLE_CAR_ELEVATOR_MODEL.md)에 방향 유지·동률·닫힘 이후 도착·초기/유휴·시간 단순화와 미탑승 집계 규칙을 명시했다. 이 세부 규칙은 프로젝트의 가상 시나리오 선택이며 현장 제어기나 문헌 구현을 그대로 복제한 것이 아니다. 예시의 3층·정원 2명·각 서비스 1초는 합성 검사용 값이며 등록 사양이나 운영 기본값이 아니다. 새 코어는 별도 명시적 API이며 기존 평균 대기 앱·보행/시간표·GUI·다호기·수단 선택에는 미연결이다. 외부 라이브러리 도입·수치/코드 복사는 하지 않았다.
+
+2026-11-25 2b 어댑터 적용 추가: ELEV-SIM-01의 시간표 수요와 사건 운행 연결 개념을 `apps/campusflow/src/campusflow/simulation/elevator/CampusJourneyPlan.java`, `CampusElevatorSimulation.java`에 참고했다. [캠퍼스 시간축](../../apps/campusflow/docs/models/CAMPUS_ELEVATOR_TIMELINE.md)에 실제 도착/수업 종료에 따른 후속 출발, 호출 공개 시점과 차량 유지, 0초 연쇄, 공강 체류 단순화의 프로젝트 정책을 명시했다. 같은 사건 큐를 재사용하며 문헌 수치·코드를 복사하지 않았다. 접근 2m·복도 3m·서비스 1초/11초 등 예시/검사는 합성 자료로 현장 보정값이 아니다. 이전 기록의 보행/시간표 미연결은 2a 당시 상태이며, 현재 별도 API로 자유 보행/시간표를 연결했다. 보행 병목·전 캠퍼스 자동 적용·다호기·선택 정책·Main/GUI는 미통합이다. 새 외부 자료의 추가 조사는 하지 않았다.
+
+2026-11-25 3a 적용 추가: 기존 ELEV-SIM-05~06의 수요/배차/차량 분리와 현재 상태 기반 후보 비교 개념을 `apps/campusflow/src/campusflow/simulation/elevator/ElevatorGroup.java`, `GroupElevatorSimulation.java`에 참고했다. [그룹 배차 기준](../../apps/campusflow/docs/models/ELEVATOR_GROUP_DISPATCH.md)의 미완료 요청/정원 → 직접 주행 시간 → ID 평가는 문헌 평가식 복제나 검증된 ETA가 아닌 **프로젝트 가상 정책**이다. 승객별 배정/미완료 수 관측·동일 정차층·배정 고정·호출 정각 완료 전 상태 사용을 임시 모델 가정으로 구분한다. 현장 그룹 대응이나 선택 비율의 근거가 아니다. 정책은 난수/목표 이용 비율/미탑승 목적층을 사용하지 않는다. 예시 정원 1명·서비스 각 1초는 합성 검사 수치다. 기존 캠퍼스 어댑터는 단일 호기이며, 그룹의 버튼 통합/재배정·캠퍼스 다호기·수단 선택·Main/GUI는 미연결이다. 외부 코드/수치를 복사하거나 새 자료를 추가 조사하지 않았다.
+
+2026-11-25 3b 연결 추가: 기존 ELEV-SIM-01의 시간표 수요/운행 사건 연결과 ELEV-SIM-05~06의 수요/배차/차량 경계 개념을 `SingleCarSimulation.Timeline`, `GroupElevatorSimulation.Session`, `CampusElevatorSimulation` 그룹 생성자에 적용했다. [캠퍼스 시간축](../../apps/campusflow/docs/models/CAMPUS_ELEVATOR_TIMELINE.md)에 원인 하차 뒤 후속 호출, 같은 시각의 미처리 차량 완료를 미리 읽지 않는 순서, 계획/실제 배정 간선의 구분을 명시했다. 3a의 평가식과 승객별 식별/미완료 수 관측 가정을 유지하며 논문 평가식·현장 제어기로 확대하지 않는다. 한 명시적 그룹만 연결하며 복수 그룹·버튼 통합/재배정·수단 선택·Main/GUI는 후속이다. 예시 18/18/40초 도착 등은 합성 입력의 회귀 결과이고 현장 검증값이 아니다. 외부 자료의 추가 조사·수치/코드 복사·의존성 도입은 하지 않았다.
+
 ## 6 코드에 들어간 수치와 근거가 부족한 가정
 
 | 항목 | 현재 설정·정책 | 근거 상태 |

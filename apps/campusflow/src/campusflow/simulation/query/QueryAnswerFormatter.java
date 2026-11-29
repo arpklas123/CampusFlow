@@ -50,16 +50,18 @@ public final class QueryAnswerFormatter {
 
         int compared = increased + decreased + unchanged;
         boolean walkChanged = hasWalkChange(result.getWalkRows());
+        String place = first.getSelectedFloor() == null ? first.getPlaceDisplayName()
+                : first.getPlaceDisplayName() + " " + first.getSelectedFloor().getDisplayLabel();
         if (compared == 0 && unavailable > 0 && !walkChanged) {
-            return first.getPlaceDisplayName() + "은 정원 정보가 없어 " + firstTime + "과 "
+            return place + "은 정원 정보가 없어 " + firstTime + "과 "
                     + secondTime + "의 점유율을 비교할 수 없습니다.";
         }
         if ((compared == 0 || (increased == 0 && decreased == 0)) && !walkChanged) {
             if (unavailable > 0) {
-                return first.getPlaceDisplayName() + "은 확인 가능한 대상에서 변화가 없었습니다. "
+                return place + "은 확인 가능한 대상에서 변화가 없었습니다. "
                         + "정원 미정 대상 " + unavailable + "곳은 점유율을 비교할 수 없습니다.";
             }
-            return first.getPlaceDisplayName() + "은 " + firstTime + "과 " + secondTime
+            return place + "은 " + firstTime + "과 " + secondTime
                     + " 사이에 비교 기준상 변화가 없었습니다.";
         }
         if (hasWalk && hasNonWalk) {
@@ -201,16 +203,28 @@ public final class QueryAnswerFormatter {
             text.append("비교 시점 시나리오: ").append(scenario(secondScenario)).append('\n');
         }
         text.append("비교 기준: ").append(metric(first.getMetric())).append('\n');
+        appendComparisonValues(text, result, true);
+        return text.toString();
+    }
+
+    /** 채팅 답변에 표시할 시점별 수치와 증감을 구성한다. */
+    String comparisonValues(QueryComparisonResult result) {
+        StringBuilder text = new StringBuilder();
+        appendComparisonValues(text, result, false);
+        return text.toString().stripTrailing();
+    }
+
+    private void appendComparisonValues(StringBuilder text, QueryComparisonResult result, boolean includeId) {
+        ValidatedQuery first = result.getFirst().getQuery();
         if (first.getTargets().contains(QueryCondition.Target.FLOOR)) {
-            appendChanges(text, "층", first.getPlaceDisplayName(), result.getFloorRows(), first.getMetric());
+            appendChanges(text, "층", first.getPlaceDisplayName(), result.getFloorRows(), first.getMetric(), includeId);
         }
         if (first.getTargets().contains(QueryCondition.Target.STAIR)) {
-            appendChanges(text, "계단", "", result.getStairRows(), first.getMetric());
+            appendChanges(text, "계단", "", result.getStairRows(), first.getMetric(), includeId);
         }
         if (first.getTargets().contains(QueryCondition.Target.WALK)) {
-            appendWalkChanges(text, result.getWalkRows());
+            appendWalkChanges(text, result.getWalkRows(), includeId);
         }
-        return text.toString();
     }
 
     /** 용량이 없으면 점유율·혼잡 단계 대신 미정으로 표시한다. */
@@ -264,7 +278,7 @@ public final class QueryAnswerFormatter {
 
     /** 두 시점의 인원 차이와 산정 가능한 점유율 차이를 출력한다. */
     private void appendChanges(StringBuilder text, String title, String buildingName,
-                               java.util.List<QueryComparisonRow> rows, QueryCondition.Metric metric) {
+                               java.util.List<QueryComparisonRow> rows, QueryCondition.Metric metric, boolean includeId) {
         if (rows.isEmpty()) {
             appendNoTarget(text, title);
             return;
@@ -285,15 +299,13 @@ public final class QueryAnswerFormatter {
             QueryEvidenceRow second = row.getSecond();
             if (metric == QueryCondition.Metric.OCCUPANCY_RATIO
                     && (!first.isRatioAvailable() || !second.isRatioAvailable())) {
-                text.append(prefix(buildingName)).append(first.getDisplayName())
-                        .append(" [ID: ").append(first.getTargetId())
-                        .append("] — 두 시점 중 정원 정보가 없어 점유율 비교 불가\n");
+                appendComparisonTarget(text, prefix(buildingName), first, includeId);
+                text.append(" — 두 시점 중 정원 정보가 없어 점유율 비교 불가\n");
                 continue;
             }
             if (!hasChange(row, metric)) continue;
-            text.append(prefix(buildingName)).append(first.getDisplayName())
-                    .append(" [ID: ").append(first.getTargetId()).append("] — ")
-                    .append(first.getCount()).append("명 → ").append(second.getCount()).append("명 (")
+            appendComparisonTarget(text, prefix(buildingName), first, includeId);
+            text.append(" — ").append(first.getCount()).append("명 → ").append(second.getCount()).append("명 (")
                     .append(signed(row.getCountDifference())).append("명)");
             if (first.isRatioAvailable() && second.isRatioAvailable()) {
                 text.append(", ").append(comparisonPercent(first.getRatio())).append(" → ")
@@ -304,6 +316,11 @@ public final class QueryAnswerFormatter {
             }
             text.append('\n');
         }
+    }
+
+    private void appendComparisonTarget(StringBuilder text, String prefix, QueryEvidenceRow row, boolean includeId) {
+        text.append(prefix).append(row.getDisplayName());
+        if (includeId) text.append(" [ID: ").append(row.getTargetId()).append(']');
     }
 
     private String percent(double ratio) {
@@ -358,7 +375,7 @@ public final class QueryAnswerFormatter {
     }
 
     /** 두 시점의 보행로 이동·대기 증감을 각각 계산된 근거로 표시한다. */
-    private void appendWalkChanges(StringBuilder text, java.util.List<QueryComparisonRow> rows) {
+    private void appendWalkChanges(StringBuilder text, java.util.List<QueryComparisonRow> rows, boolean includeId) {
         if (rows.isEmpty()) {
             appendNoTarget(text, "보행로");
             return;
@@ -376,8 +393,8 @@ public final class QueryAnswerFormatter {
             if (!hasWalkChange(row)) continue;
             QueryEvidenceRow first = row.getFirst();
             QueryEvidenceRow second = row.getSecond();
-            text.append(first.getDisplayName()).append(" [ID: ").append(first.getTargetId())
-                    .append("] — 구간 이동 ").append(first.getCount()).append("명 → ")
+            appendComparisonTarget(text, "", first, includeId);
+            text.append(" — 구간 이동 ").append(first.getCount()).append("명 → ")
                     .append(second.getCount()).append("명 (").append(signed(row.getCountDifference()))
                     .append("명), 진입 대기 ").append(first.getQueuedTotal()).append("명 → ")
                     .append(second.getQueuedTotal()).append("명 (")

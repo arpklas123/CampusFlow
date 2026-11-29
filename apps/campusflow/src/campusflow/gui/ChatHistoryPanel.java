@@ -4,8 +4,8 @@ import campusflow.model.CongestionLevel;
 import campusflow.model.LinkType;
 import campusflow.model.Schedule;
 import campusflow.simulation.query.QueryEvidenceRow;
-import campusflow.simulation.query.QueryDataContext;
 import campusflow.simulation.query.QueryFlow.ChatAnswer;
+import campusflow.simulation.query.QueryFlow.SnapshotSection;
 import campusflow.simulation.query.ValidatedQuery;
 
 import javax.swing.BorderFactory;
@@ -17,6 +17,7 @@ import javax.swing.JEditorPane;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
 import javax.swing.JProgressBar;
+import javax.swing.JScrollBar;
 import javax.swing.JScrollPane;
 import javax.swing.Scrollable;
 import javax.swing.JTextArea;
@@ -24,10 +25,9 @@ import javax.swing.JTextField;
 import javax.swing.JTextPane;
 import javax.swing.SwingConstants;
 import javax.swing.SwingUtilities;
-import javax.swing.event.DocumentEvent;
-import javax.swing.event.DocumentListener;
 import javax.swing.plaf.basic.BasicButtonUI;
 import javax.swing.plaf.basic.BasicProgressBarUI;
+import javax.swing.plaf.basic.BasicScrollBarUI;
 import javax.swing.text.JTextComponent;
 import javax.swing.text.SimpleAttributeSet;
 import javax.swing.text.StyleConstants;
@@ -39,34 +39,30 @@ import java.awt.FlowLayout;
 import java.awt.Font;
 import java.awt.Graphics;
 import java.awt.Graphics2D;
-import java.awt.GridLayout;
 import java.awt.Polygon;
 import java.awt.Rectangle;
 import java.awt.RenderingHints;
 import java.awt.event.ActionEvent;
 import java.awt.event.ActionListener;
-import java.awt.event.ComponentAdapter;
-import java.awt.event.ComponentEvent;
 import java.util.Locale;
+import java.util.List;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /** 시뮬레이션 대시보드의 질의응답 기록과 입력 영역. */
 final class ChatHistoryPanel extends JPanel {
     private static final Color HISTORY = new Color(247, 249, 251);
-    private static final int CONVERSATION_WIDTH = 1060;
-    private static final int CONVERSATION_GUTTER = 20;
+    private static final int CONVERSATION_GUTTER = 12;
     private static final Color STATUS_INK = new Color(0, 108, 75);
     private final Transcript transcript = new Transcript();
     private final JScrollPane history = new JScrollPane(transcript);
-    private final QuestionField input = new QuestionField("추가 질문을 입력하세요 (예: 공학관에서 가장 혼잡한 층은 어디야?)");
+    private final QuestionField input = new QuestionField("혼잡도나 인원을 물어보세요");
     private final JButton send = button("전송 →", true);
     private final JButton cancel = button("취소", false);
-    private final JPanel suggestions = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
+    private final JPanel suggestions = new JPanel(new FlowLayout(FlowLayout.LEFT, 5, 7));
     private final JLabel status = DashboardCard.label("질문을 해석하는 중…", 12, Theme.ACCENT_DEEP);
     private final int timelineStart;
     private final int timelineEnd;
-    private final String sourceDescription;
     private Actions actions;
     private int questionCount;
 
@@ -77,32 +73,27 @@ final class ChatHistoryPanel extends JPanel {
         void navigate(ValidatedQuery query, boolean map);
     }
 
-    ChatHistoryPanel(int timelineStart, int timelineEnd, QueryDataContext dataContext) {
+    ChatHistoryPanel(int timelineStart, int timelineEnd) {
         super(new BorderLayout());
         this.timelineStart = timelineStart;
         this.timelineEnd = timelineEnd;
-        this.sourceDescription = dataContext.getKind() == QueryDataContext.Kind.MYSQL_SNAPSHOT
-                ? "MySQL 기본 입력 · 지도·시나리오 CSV 기반 시뮬레이션 예측"
-                : "로컬 CSV 기반 시뮬레이션 예측 · DB 적재본 미확인";
         setBackground(Theme.PANEL);
-        setBorder(BorderFactory.createLineBorder(Theme.RULE_SOFT));
         history.setBorder(BorderFactory.createEmptyBorder());
         history.getViewport().setBackground(HISTORY);
-        history.getViewport().addComponentListener(new ComponentAdapter() {
-            @Override
-            public void componentResized(ComponentEvent event) {
-                transcript.setViewportWidth(history.getViewport().getWidth());
-            }
-        });
         history.setHorizontalScrollBarPolicy(JScrollPane.HORIZONTAL_SCROLLBAR_NEVER);
-        history.getVerticalScrollBar().setUnitIncrement(20);
+        JScrollBar scroll = history.getVerticalScrollBar();
+        scroll.setUnitIncrement(20);
+        scroll.setPreferredSize(new Dimension(9, 0));
+        scroll.setUI(new HistoryScrollBar());
         add(history, BorderLayout.CENTER);
 
-        suggestions.setOpaque(false);
-        suggestions.add(DashboardCard.label("추천 질문", 12, Theme.MUTED));
+        suggestions.setBackground(Theme.PANEL);
+        suggestions.setBorder(BorderFactory.createMatteBorder(0, 0, 1, 0, Theme.RULE_SOFT));
+        addSuggestion("본관 3층 인원", "본관 3층 지금 몇 명 있어?");
         addSuggestion("가장 혼잡한 층", "공학관에서 가장 혼잡한 층은 어디야?");
         addSuggestion("두 시점 비교", "월요일 11:00과 13:00 공학관 층별 점유율 비교해줘");
         addSuggestion("현재 선택 요약", "현재 선택 결과 요약해줘");
+        add(suggestions, BorderLayout.NORTH);
 
         JPanel composer = new JPanel(new BorderLayout(8, 8));
         composer.setBackground(Theme.PANEL);
@@ -121,11 +112,7 @@ final class ChatHistoryPanel extends JPanel {
         controls.add(cancel);
         controls.add(send);
         draft.add(controls, BorderLayout.EAST);
-        JPanel aboveDraft = new JPanel(new BorderLayout());
-        aboveDraft.setOpaque(false);
-        aboveDraft.add(suggestions, BorderLayout.WEST);
-        aboveDraft.add(status, BorderLayout.EAST);
-        composer.add(aboveDraft, BorderLayout.NORTH);
+        composer.add(status, BorderLayout.NORTH);
         composer.add(draft, BorderLayout.CENTER);
         add(composer, BorderLayout.SOUTH);
 
@@ -153,123 +140,79 @@ final class ChatHistoryPanel extends JPanel {
     int getQuestionCount() { return questionCount; }
 
     void setPending(boolean pending) {
+        boolean restoreInputFocus = cancel.isFocusOwner();
         input.setEditable(!pending);
         send.setEnabled(!pending);
         cancel.setVisible(pending);
         status.setVisible(pending);
         for (Component suggestion : suggestions.getComponents()) suggestion.setEnabled(!pending);
-        if (!pending && isShowing()) focusInput();
+        if (!pending && restoreInputFocus) focusInput();
     }
 
     void clear() {
         transcript.removeAll();
         questionCount = 0;
-        JPanel welcome = new JPanel(new FlowLayout(FlowLayout.CENTER, 0, 8));
-        welcome.setOpaque(false);
-        welcome.add(chip("시뮬레이션 결과 질의응답"));
-        append(welcome);
-        JPanel help = new JPanel(new FlowLayout(FlowLayout.CENTER, 0, 0));
-        help.setOpaque(false);
-        help.add(DashboardCard.label("혼잡도나 이동 인원을 조회하고 두 시점의 결과를 비교할 수 있습니다.",
-                13, Theme.MUTED));
-        append(help);
+        input.setText("");
+        showNotice("건물이나 층의 인원·혼잡도를 물어보세요. 위에서 추천 질문을 고를 수도 있어요.");
     }
 
     void addQuestion(String question, String simulationTime) {
-        if (questionCount == 0) {
-            transcript.removeAll();
-            JPanel date = new JPanel(new FlowLayout(FlowLayout.CENTER, 0, 2));
-            date.setOpaque(false);
-            date.add(pill(simulationTime + " 시뮬레이션 기준 질의응답", Theme.RULE_SOFT, Theme.MUTED));
-            append(date);
-        }
+        if (questionCount == 0) transcript.removeAll();
         questionCount++;
         JPanel row = new JPanel(new BorderLayout(0, 6));
         row.setOpaque(false);
         JPanel meta = new JPanel(new FlowLayout(FlowLayout.RIGHT, 0, 0));
         meta.setOpaque(false);
-        meta.setBorder(BorderFactory.createEmptyBorder(0, 0, 0, 48));
-        meta.add(pill("질문 시 화면 기준  " + simulationTime, Theme.ACCENT_WASH, Theme.ACCENT_DEEP));
-        row.add(meta, BorderLayout.NORTH);
-        JPanel bubble = new Surface(Theme.ACCENT_DEEP, Theme.ACCENT_DEEP, 26, new BorderLayout());
-        bubble.setBorder(BorderFactory.createEmptyBorder(12, 18, 12, 18));
-        bubble.add(new MessageText(question, Color.WHITE, 16, 520));
+        meta.add(DashboardCard.label(simulationTime + " · 질문 시 화면 기준", 11, Theme.MUTED));
+        row.add(meta, BorderLayout.SOUTH);
+        JPanel bubble = new Surface(Theme.ACCENT, Theme.ACCENT, 26, new BorderLayout());
+        bubble.setBorder(BorderFactory.createEmptyBorder(9, 13, 9, 13));
+        bubble.add(new MessageText(question, Color.WHITE, 14, 290));
         JPanel right = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 0));
         right.setOpaque(false);
         right.add(bubble);
-        right.add(avatar("ME", Theme.RULE, Theme.INK));
         row.add(right, BorderLayout.CENTER);
         append(row);
         scrollToLatest();
     }
 
     void showAnswer(ChatAnswer answer) {
-        boolean hasEvidence = !answer.getEvidence().isEmpty();
-        String place = answer.getFirstQuery() == null ? "" : answer.getFirstQuery().getPlaceDisplayName();
-        JPanel card = answerCard(answer.getSummary(), place, hasEvidence);
-        if (hasEvidence) {
-            JPanel evidence = new Surface(Theme.SUNKEN, Theme.RULE_SOFT, 16, new BorderLayout(0, 10));
-            evidence.setBorder(BorderFactory.createEmptyBorder(13, 15, 13, 15));
-            JPanel heading = new JPanel(new BorderLayout(8, 0));
-            heading.setOpaque(false);
-            JLabel context = DashboardCard.label("●  " + queryHeading(answer), 14, Theme.INK);
-            context.setFont(Theme.sans(Font.BOLD, 14));
-            heading.add(context, BorderLayout.CENTER);
-            JButton toggle = button("조회 근거 펼치기", false);
-            heading.add(toggle, BorderLayout.EAST);
-            evidence.add(heading, BorderLayout.NORTH);
-            if (answer.getLeadEvidence() != null) {
-                evidence.add(evidenceMetrics(answer.getLeadEvidence()), BorderLayout.CENTER);
+        ValidatedQuery first = answer.getFirstQuery();
+        JPanel card = answerCard(answer.getSummary(), first == null ? "" : first.getPlaceDisplayName());
+        if (first != null) {
+            JPanel result = new Surface(Theme.SUNKEN, Theme.RULE_SOFT, 16, new BorderLayout(0, 10));
+            result.setBorder(BorderFactory.createEmptyBorder(9, 10, 9, 10));
+            MessageText context = new MessageText(queryHeading(answer), Theme.INK, 12, 290);
+            context.setFont(Theme.sans(Font.BOLD, 12));
+            result.add(context, BorderLayout.NORTH);
+            if (!answer.getSnapshotSections().isEmpty()) {
+                result.add(snapshotMetrics(answer.getSnapshotSections()), BorderLayout.CENTER);
+            } else if (!answer.getComparisonValues().isEmpty()) {
+                result.add(new MessageText(answer.getComparisonValues(), Theme.INK, 12, 290), BorderLayout.CENTER);
             }
-            JPanel destinations = new JPanel(new FlowLayout(FlowLayout.LEFT, 7, 0));
+            ValidatedQuery second = answer.getSecondQuery();
+            JPanel destinations = new JPanel();
+            destinations.setLayout(new BoxLayout(destinations, BoxLayout.Y_AXIS));
             destinations.setOpaque(false);
-            addDestination(destinations, answer.getFirstQuery(), answer.getSecondQuery() != null);
-            addDestination(destinations, answer.getSecondQuery(), true);
-            if (destinations.getComponentCount() > 0) evidence.add(destinations, BorderLayout.SOUTH);
-
-            JPanel detail = new Surface(Theme.PANEL, Theme.RULE, 14, new BorderLayout(0, 7));
-            detail.setBorder(BorderFactory.createEmptyBorder(11, 13, 12, 13));
-            detail.add(DashboardCard.label("시뮬레이션 근거 및 출처", 12, Theme.MUTED), BorderLayout.NORTH);
-            detail.add(new MessageText(answer.getEvidence(), Theme.INK, 12, 600), BorderLayout.CENTER);
-            detail.setVisible(false);
-            JPanel result = new JPanel(new BorderLayout(0, 9));
-            result.setOpaque(false);
-            result.add(evidence, BorderLayout.NORTH);
-            result.add(detail, BorderLayout.CENTER);
-            JLabel sourceLabel = DashboardCard.label(sourceDescription,
-                    12, Theme.ACCENT_DEEP);
-            JPanel source = new Surface(Theme.ACCENT_WASH, Theme.RULE, 12, new BorderLayout());
-            source.setBorder(BorderFactory.createEmptyBorder(8, 12, 8, 12));
-            source.add(sourceLabel);
-            result.add(source, BorderLayout.SOUTH);
-            toggle.addActionListener(new ActionListener() {
-                @Override
-                public void actionPerformed(ActionEvent event) {
-                    detail.setVisible(!detail.isVisible());
-                    toggle.setText(detail.isVisible() ? "조회 근거 접기" : "조회 근거 펼치기");
-                    transcript.invalidate();
-                    transcript.revalidate();
-                    transcript.repaint();
-                }
-            });
+            addDestination(destinations, first, second != null);
+            addDestination(destinations, second, true);
+            if (destinations.getComponentCount() > 0) result.add(destinations, BorderLayout.SOUTH);
             card.add(result, BorderLayout.SOUTH);
         }
-        scrollToLatest();
+        scrollToAnswer(card);
     }
 
     void showNotice(String notice) {
-        answerCard(notice, "", false);
-        scrollToLatest();
+        scrollToAnswer(answerCard(notice, ""));
     }
 
-    private JPanel answerCard(String message, String place, boolean hasEvidence) {
-        JPanel row = new JPanel(new BorderLayout(10, 0));
+    private JPanel answerCard(String message, String place) {
+        JPanel row = new JPanel(new BorderLayout(8, 0));
         row.setOpaque(false);
-        row.setBorder(BorderFactory.createEmptyBorder(0, 0, 0, 46));
         JPanel avatar = new JPanel(new FlowLayout(FlowLayout.LEFT, 0, 0));
         avatar.setOpaque(false);
         JPanel assistantAvatar = new Surface(Theme.ACCENT_DEEP, Theme.ACCENT_DEEP, 12, new BorderLayout());
-        assistantAvatar.setPreferredSize(new Dimension(39, 39));
+        assistantAvatar.setPreferredSize(new Dimension(30, 30));
         JLabel mark = new JLabel(new AssistantIcon());
         mark.setHorizontalAlignment(SwingConstants.CENTER);
         assistantAvatar.add(mark);
@@ -278,17 +221,8 @@ final class ChatHistoryPanel extends JPanel {
 
         JPanel content = new JPanel(new BorderLayout(0, 5));
         content.setOpaque(false);
-        JPanel title = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 0));
-        title.setOpaque(false);
-        JLabel assistant = DashboardCard.label("CampusFlow 어시스턴트", 14, Theme.INK);
-        assistant.setFont(Theme.sans(Font.BOLD, 14));
-        title.add(assistant);
-        if (hasEvidence) {
-            title.add(pill("● 분석 완료", Theme.LOW_WASH, STATUS_INK));
-        }
-        content.add(title, BorderLayout.NORTH);
         JPanel card = new Surface(Theme.PANEL, Theme.RULE, 20, new BorderLayout(0, 13));
-        card.setBorder(BorderFactory.createEmptyBorder(17, 21, 17, 21));
+        card.setBorder(BorderFactory.createEmptyBorder(12, 12, 12, 12));
         card.add(new SummaryText(message, place), BorderLayout.CENTER);
         content.add(card, BorderLayout.CENTER);
         row.add(content, BorderLayout.CENTER);
@@ -301,47 +235,70 @@ final class ChatHistoryPanel extends JPanel {
         if (first == null) return "시뮬레이션 조회 근거";
         ValidatedQuery second = answer.getSecondQuery();
         if (second == null) return first.getPlaceDisplayName() + "  ·  " + queryTime(first);
-        return first.getPlaceDisplayName() + "  ·  " + queryTime(first) + " / " + queryTime(second);
+        return first.getPlaceDisplayName() + "\n" + queryTime(first) + " / " + queryTime(second);
+    }
+
+    private static JPanel snapshotMetrics(List<SnapshotSection> sections) {
+        JPanel list = new JPanel();
+        list.setLayout(new BoxLayout(list, BoxLayout.Y_AXIS));
+        list.setOpaque(false);
+        for (SnapshotSection section : sections) {
+            String label = switch (section.target()) {
+                case FLOOR -> "층";
+                case STAIR -> "계단";
+                case WALK -> "보행로";
+            };
+            if (sections.size() > 1 || section.rows().isEmpty()) {
+                list.add(DashboardCard.label(label, 12, Theme.MUTED));
+            }
+            if (section.rows().isEmpty()) {
+                list.add(new MessageText("표시할 집계가 없습니다.", Theme.MUTED, 12, 190));
+            }
+            for (QueryEvidenceRow row : section.rows()) {
+                list.add(evidenceMetrics(row));
+                list.add(Box.createVerticalStrut(4));
+            }
+        }
+        return list;
     }
 
     private static JPanel evidenceMetrics(QueryEvidenceRow row) {
-        JPanel metrics = new JPanel(new GridLayout(1, 0, 11, 0));
-        metrics.setOpaque(false);
+        JPanel metrics = new Surface(Theme.PANEL, Theme.RULE_SOFT, 12, new BorderLayout(0, 6));
+        metrics.setBorder(BorderFactory.createEmptyBorder(9, 10, 9, 10));
+        if (row.isWalk()) {
+            metrics.add(new MessageText(row.getDisplayName(), Theme.INK, 12, 190), BorderLayout.NORTH);
+            String walk = String.format(Locale.KOREA, "이동 %,d명 · 진입 대기 %,d명\n시작점 %,d명 · 끝점 %,d명",
+                    row.getCount(), row.getQueuedTotal(), row.getQueuedFrom(), row.getQueuedTo());
+            metrics.add(new MessageText(walk, Theme.INK, 12, 250), BorderLayout.CENTER);
+            return metrics;
+        }
         String count = String.format(Locale.KOREA, "%,d명", row.getCount());
         if (row.isRatioAvailable()) {
             count += String.format(Locale.KOREA, " / %,d명", row.getCapacity());
         }
-        metrics.add(metric(row.isWalk() ? row.getDisplayName() : row.getDisplayName() + " · 집계 인원",
-                count, Theme.INK));
-        if (!row.isWalk()) {
-            String ratio = row.isRatioAvailable() ? String.format(Locale.ROOT, "%.1f%%", row.getRatio() * 100.0)
-                    : "미정";
-            Color color = row.isRatioAvailable() ? Theme.of(row.getLevel()) : Theme.MUTED;
-            String label = row.getLevel() == null ? "점유율" : "점유율 · " + row.getLevel().getDescription();
-            JPanel occupancy = metric(label, ratio, row.getLevel() == CongestionLevel.LOW ? STATUS_INK : Theme.INK);
-            if (row.isRatioAvailable()) {
-                JProgressBar fill = new JProgressBar(0, 100);
-                fill.setUI(new BasicProgressBarUI());
-                fill.setBorderPainted(false);
-                fill.setBackground(Theme.RULE_SOFT);
-                fill.setForeground(color);
-                fill.setValue((int) Math.round(row.getRatio() * 100));
-                fill.setPreferredSize(new Dimension(0, 4));
-                fill.getAccessibleContext().setAccessibleName("점유율 " + ratio);
-                occupancy.add(fill, BorderLayout.SOUTH);
-            }
-            metrics.add(occupancy);
+        JPanel values = new JPanel(new BorderLayout());
+        values.setOpaque(false);
+        values.add(new MessageText(row.getDisplayName() + " · " + count, Theme.INK, 12, 190), BorderLayout.CENTER);
+        metrics.add(values, BorderLayout.NORTH);
+        String ratio = row.isRatioAvailable() ? String.format(Locale.ROOT, "%.1f%%", row.getRatio() * 100.0)
+                : "미정";
+        Color color = row.isRatioAvailable() ? Theme.of(row.getLevel()) : Theme.MUTED;
+        String label = row.getLevel() == null ? "점유율" : row.getLevel().getDescription();
+        values.add(pill(label + " " + ratio, row.isRatioAvailable() && row.getLevel() == CongestionLevel.HIGH
+                ? Theme.HIGH_WASH : Theme.RULE_SOFT, row.getLevel() == CongestionLevel.LOW ? STATUS_INK : Theme.INK),
+                BorderLayout.EAST);
+        if (row.isRatioAvailable()) {
+            JProgressBar fill = new JProgressBar(0, 100);
+            fill.setUI(new BasicProgressBarUI());
+            fill.setBorderPainted(false);
+            fill.setBackground(Theme.RULE_SOFT);
+            fill.setForeground(color);
+            fill.setValue((int) Math.round(row.getRatio() * 100));
+            fill.setPreferredSize(new Dimension(0, 6));
+            fill.getAccessibleContext().setAccessibleName("점유율 " + ratio);
+            metrics.add(fill, BorderLayout.SOUTH);
         }
         return metrics;
-    }
-
-    private static JPanel metric(String label, String value, Color color) {
-        JPanel card = new Surface(Theme.PANEL, Theme.RULE_SOFT, 12, new BorderLayout(0, 4));
-        card.setBorder(BorderFactory.createEmptyBorder(10, 13, 10, 13));
-        card.add(DashboardCard.label(label, 12, Theme.MUTED), BorderLayout.NORTH);
-        JLabel measure = DashboardCard.label(value, 21, color);
-        card.add(measure, BorderLayout.CENTER);
-        return card;
     }
 
     private static String queryTime(ValidatedQuery query) {
@@ -371,6 +328,9 @@ final class ChatHistoryPanel extends JPanel {
             @Override
             public void actionPerformed(ActionEvent event) { actions.navigate(query, map); }
         });
+        if (destinations.getComponentCount() > 0) destinations.add(Box.createVerticalStrut(4));
+        show.setAlignmentX(Component.LEFT_ALIGNMENT);
+        show.setMaximumSize(new Dimension(Integer.MAX_VALUE, show.getPreferredSize().height));
         destinations.add(show);
     }
 
@@ -378,7 +338,7 @@ final class ChatHistoryPanel extends JPanel {
         JButton suggestion = new ChatButton(label, false, true);
         suggestion.setFont(Theme.sans(Font.PLAIN, 12));
         suggestion.setForeground(Theme.INK);
-        suggestion.setBorder(BorderFactory.createEmptyBorder(7, 12, 7, 12));
+        suggestion.setBorder(BorderFactory.createEmptyBorder(6, 8, 6, 8));
         suggestion.addActionListener(new ActionListener() {
             @Override
             public void actionPerformed(ActionEvent event) {
@@ -404,6 +364,18 @@ final class ChatHistoryPanel extends JPanel {
         });
     }
 
+    private void scrollToAnswer(final JPanel card) {
+        SwingUtilities.invokeLater(new Runnable() {
+            @Override
+            public void run() {
+                if (!SwingUtilities.isDescendingFrom(card, transcript)) return;
+                Rectangle area = SwingUtilities.convertRectangle(card, new Rectangle(0, 0, card.getWidth(),
+                        Math.min(card.getHeight(), history.getViewport().getExtentSize().height)), transcript);
+                transcript.scrollRectToVisible(area);
+            }
+        });
+    }
+
     private static JButton button(String text, boolean primary) {
         JButton button = new ChatButton(text, primary, false);
         button.setFont(Theme.sans(Font.BOLD, 12));
@@ -412,73 +384,26 @@ final class ChatHistoryPanel extends JPanel {
         return button;
     }
 
-    static JPanel quickAskBar(QuestionField input, JButton submit) {
-        JPanel bar = new Surface(Theme.SUNKEN, new Color(179, 204, 246), 15, new BorderLayout(8, 0));
-        bar.setBorder(BorderFactory.createEmptyBorder(4, 12, 4, 4));
-        JLabel icon = new JLabel();
-        icon.setForeground(Theme.ACCENT_DEEP);
-        icon.setIcon(new ChatIcon(icon));
-        bar.add(icon, BorderLayout.WEST);
-        input.setOpaque(false);
-        input.setBorder(BorderFactory.createEmptyBorder(4, 1, 4, 3));
-        bar.add(input, BorderLayout.CENTER);
-
-        JButton clear = button("×", false);
-        clear.getAccessibleContext().setAccessibleName("질문 입력 지우기");
-        clear.setToolTipText("질문 입력 지우기");
-        clear.setVisible(!input.getText().isEmpty());
-        clear.addActionListener(new ActionListener() {
-            @Override
-            public void actionPerformed(ActionEvent event) {
-                input.setText("");
-                input.requestFocusInWindow();
-            }
-        });
-        input.getDocument().addDocumentListener(new DocumentListener() {
-            @Override
-            public void insertUpdate(DocumentEvent event) { updateClear(); }
-
-            @Override
-            public void removeUpdate(DocumentEvent event) { updateClear(); }
-
-            @Override
-            public void changedUpdate(DocumentEvent event) { updateClear(); }
-
-            private void updateClear() { clear.setVisible(input.getDocument().getLength() > 0); }
-        });
-        JPanel actions = new JPanel(new BorderLayout(5, 0));
-        actions.setOpaque(false);
-        actions.add(clear, BorderLayout.WEST);
-        actions.add(submit, BorderLayout.EAST);
-        bar.add(actions, BorderLayout.EAST);
-        return bar;
-    }
-
-    private static JPanel avatar(String text, Color fill, Color color) {
-        JPanel tile = new Surface(fill, fill, 34, new BorderLayout());
-        JLabel initials = DashboardCard.label(text, 12, color);
-        initials.setFont(Theme.sans(Font.BOLD, 12));
-        initials.setHorizontalAlignment(SwingConstants.CENTER);
-        tile.setPreferredSize(new Dimension(34, 34));
-        tile.add(initials);
-        return tile;
-    }
-
     static final class ChatIcon implements Icon {
         private final Component owner;
+        private final int size;
 
-        ChatIcon(Component owner) { this.owner = owner; }
+        ChatIcon(Component owner, int size) {
+            this.owner = owner;
+            this.size = size;
+        }
 
         @Override
-        public int getIconWidth() { return 16; }
+        public int getIconWidth() { return size; }
 
         @Override
-        public int getIconHeight() { return 16; }
+        public int getIconHeight() { return size; }
 
         @Override
         public void paintIcon(Component component, Graphics graphics, int x, int y) {
             Graphics2D copy = (Graphics2D) graphics.create();
             copy.translate(x, y);
+            copy.scale(size / 16.0, size / 16.0);
             copy.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
             copy.setColor(owner.getForeground());
             copy.drawRoundRect(1, 2, 13, 9, 5, 5);
@@ -491,7 +416,7 @@ final class ChatHistoryPanel extends JPanel {
         }
     }
 
-    private static final class AssistantIcon implements Icon {
+    static final class AssistantIcon implements Icon {
         @Override
         public int getIconWidth() { return 18; }
 
@@ -517,16 +442,8 @@ final class ChatHistoryPanel extends JPanel {
         return pill;
     }
 
-    private static JLabel chip(String text) {
-        JLabel chip = DashboardCard.label(text, 11, Theme.ACCENT_DEEP);
-        chip.setOpaque(true);
-        chip.setBackground(Theme.ACCENT_WASH);
-        chip.setBorder(BorderFactory.createEmptyBorder(4, 8, 4, 8));
-        return chip;
-    }
-
     /** 입력값과 분리된 안내문으로 빈 입력과 실제 질문을 구분한다. */
-    static final class QuestionField extends JTextField {
+    private static final class QuestionField extends JTextField {
         private final String hint;
 
         QuestionField(String hint) {
@@ -579,7 +496,7 @@ final class ChatHistoryPanel extends JPanel {
             setEditable(false);
             setOpaque(false);
             setForeground(Theme.INK);
-            setFont(Theme.sans(Font.PLAIN, 17));
+            setFont(Theme.sans(Font.PLAIN, 14));
             setBorder(BorderFactory.createEmptyBorder());
             putClientProperty(JEditorPane.HONOR_DISPLAY_PROPERTIES, Boolean.TRUE);
             setText(message);
@@ -599,7 +516,7 @@ final class ChatHistoryPanel extends JPanel {
         }
 
         @Override
-        public Dimension getPreferredSize() { return wrappedSize(this, 700); }
+        public Dimension getPreferredSize() { return wrappedSize(this, 308); }
     }
 
     private static Dimension wrappedSize(JTextComponent text, int preferredWidth) {
@@ -675,20 +592,42 @@ final class ChatHistoryPanel extends JPanel {
         }
     }
 
-    private static final class Transcript extends JPanel implements Scrollable {
-        private int gutter;
+    private static final class HistoryScrollBar extends BasicScrollBarUI {
+        @Override
+        protected JButton createDecreaseButton(int orientation) { return hiddenArrow(); }
 
+        @Override
+        protected JButton createIncreaseButton(int orientation) { return hiddenArrow(); }
+
+        private JButton hiddenArrow() {
+            JButton button = new JButton();
+            button.setPreferredSize(new Dimension(0, 0));
+            button.setFocusable(false);
+            return button;
+        }
+
+        @Override
+        protected void paintTrack(Graphics graphics, javax.swing.JComponent component, Rectangle bounds) {
+            graphics.setColor(HISTORY);
+            graphics.fillRect(bounds.x, bounds.y, bounds.width, bounds.height);
+        }
+
+        @Override
+        protected void paintThumb(Graphics graphics, javax.swing.JComponent component, Rectangle bounds) {
+            if (bounds.isEmpty() || !scrollbar.isEnabled()) return;
+            Graphics2D copy = (Graphics2D) graphics.create();
+            copy.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+            copy.setColor(isThumbRollover() ? Theme.FAINT : Theme.RULE);
+            copy.fillRoundRect(bounds.x + 1, bounds.y + 2, bounds.width - 3, Math.max(1, bounds.height - 4), 7, 7);
+            copy.dispose();
+        }
+    }
+
+    private static final class Transcript extends JPanel implements Scrollable {
         Transcript() {
             setLayout(new BoxLayout(this, BoxLayout.Y_AXIS));
             setBackground(HISTORY);
-            setViewportWidth(0);
-        }
-
-        void setViewportWidth(int width) {
-            int inset = Math.max(CONVERSATION_GUTTER, (width - CONVERSATION_WIDTH) / 2);
-            if (inset == gutter) return;
-            gutter = inset;
-            setBorder(BorderFactory.createEmptyBorder(12, gutter, 5, gutter));
+            setBorder(BorderFactory.createEmptyBorder(13, CONVERSATION_GUTTER, 5, CONVERSATION_GUTTER));
         }
 
         @Override

@@ -40,6 +40,10 @@ public class TestRunner {
         suites.add(new WalkNetworkTest());
         suites.add(new WalkQueueTest());
         suites.add(new ElevatorTest());
+        suites.add(new SingleCarElevatorTest());
+        suites.add(new CampusElevatorTimelineTest());
+        suites.add(new ElevatorGroupTest());
+        suites.add(new CampusGroupElevatorTest());
         suites.add(new DormDisplayNameTest());
         suites.add(new SunmoonChatTest());
         suites.add(new QueryTest());
