@@ -13,21 +13,37 @@ import java.util.List;
 public final class SegmentedJourneyPlan {
     public static final class Leg {
         private final Floor destination;
-        private final ModeChoicePlanner planner;
+        private final List<ModeChoicePlanner> planners;
+        private final boolean allowStairs;
         private final List<Link> walk;
-        private Leg(Floor destination, ModeChoicePlanner planner, List<Link> walk) {
-            if (destination == null || (planner == null && walk == null)) {
+        private Leg(Floor destination, List<ModeChoicePlanner> planners, List<Link> walk, boolean allowStairs) {
+            if (destination == null || (planners == null && walk == null)) {
                 throw new IllegalArgumentException("구간 목적층과 선택기 또는 보행 경로가 필요합니다.");
             }
-            this.destination = destination; this.planner = planner;
+            if (planners != null) {
+                if (planners.isEmpty()) throw new IllegalArgumentException("선택기 목록은 비어 있을 수 없습니다.");
+                for (ModeChoicePlanner planner : planners) if (planner == null) throw new IllegalArgumentException("빈 선택기는 허용하지 않습니다.");
+            }
+            this.destination = destination;
+            this.planners = planners == null ? null : Collections.unmodifiableList(new ArrayList<ModeChoicePlanner>(planners));
+            this.allowStairs = allowStairs;
             this.walk = walk == null ? null : Collections.unmodifiableList(new ArrayList<Link>(walk));
         }
         public static Leg choice(Floor destination, ModeChoicePlanner planner) {
             if (planner == null) throw new IllegalArgumentException("구간 선택기가 필요합니다.");
-            return new Leg(destination, planner, null);
+            return new Leg(destination, Collections.singletonList(planner), null, false);
         }
         /** 보행 경로의 출입층·실외 경계는 호출자가 명시한다. */
-        public static Leg walk(Floor destination, List<Link> route) { return new Leg(destination, null, route); }
+        public static Leg walk(Floor destination, List<Link> route) { return new Leg(destination, null, route, false); }
+        /** 여러 명시적 그룹을 비교한다. 동률은 보행/계단, 그룹 ID 순이다. */
+        public static Leg choices(Floor destination, List<ModeChoicePlanner> planners) {
+            if (planners == null) throw new IllegalArgumentException("선택기 목록이 필요합니다.");
+            return new Leg(destination, planners, null, false);
+        }
+        /** 활성 그룹이 없는 건물의 명시적 보행·계단 경로. */
+        public static Leg pedestrian(Floor destination, List<Link> route) {
+            return new Leg(destination, null, route, true);
+        }
     }
     public static final class Visit {
         private final double departure;
@@ -45,11 +61,14 @@ public final class SegmentedJourneyPlan {
         private final Floor origin, destination;
         private final String groupId;
         private final ModeChoicePlanner.Decision decision;
+        private final List<ModeChoicePlanner.Decision> comparisons;
         private final List<Link> route;
-        private LegResult(Floor origin, Leg leg, ModeChoicePlanner.Decision decision, List<Link> route) {
+        private LegResult(Floor origin, Leg leg, ModeChoicePlanner selectedPlanner, ModeChoicePlanner.Decision decision,
+                List<ModeChoicePlanner.Decision> comparisons, List<Link> route) {
             this.origin = origin; destination = leg.destination;
-            groupId = leg.planner == null ? null : leg.planner.getGroup().getId();
+            groupId = selectedPlanner == null ? null : selectedPlanner.getGroup().getId();
             this.decision = decision;
+            this.comparisons = Collections.unmodifiableList(new ArrayList<ModeChoicePlanner.Decision>(comparisons));
             this.route = Collections.unmodifiableList(new ArrayList<Link>(route));
         }
         public Floor getOrigin() { return origin; }
@@ -58,6 +77,7 @@ public final class SegmentedJourneyPlan {
         public String getGroupId() { return groupId; }
         public ModeChoicePlanner.Decision getDecision() { return decision; }
         public List<Link> getRoute() { return route; }
+        public List<ModeChoicePlanner.Decision> getComparisons() { return comparisons; }
     }
 
     private final CampusJourneyPlan plan;
@@ -90,21 +110,44 @@ public final class SegmentedJourneyPlan {
                 }
                 ModeChoicePlanner.Decision decision = null;
                 List<Link> selected = leg.walk;
-                if (leg.planner != null) {
-                    ElevatorGroup group = leg.planner.getGroup();
-                    if (network.getGroups().get(group.getId()) != group) {
-                        throw new IllegalArgumentException("선택기는 네트워크에 등록한 그룹 객체를 사용해야 합니다.");
+                ModeChoicePlanner winner = null;
+                List<ModeChoicePlanner.Decision> comparisons = new ArrayList<ModeChoicePlanner.Decision>();
+                if (leg.planners != null) {
+                    List<ModeChoicePlanner> ordered = new ArrayList<ModeChoicePlanner>(leg.planners);
+                    Collections.sort(ordered, new java.util.Comparator<ModeChoicePlanner>() {
+                        public int compare(ModeChoicePlanner a, ModeChoicePlanner b) {
+                            return a.getGroup().getId().compareTo(b.getGroup().getId());
+                        }
+                    });
+                    java.util.Set<String> ids = new java.util.HashSet<String>();
+                    ModeChoiceSettings baseline = ordered.get(0).getSettings();
+                    for (ModeChoicePlanner planner : ordered) {
+                        if (planner.getSettings().getUpWeight() != baseline.getUpWeight()
+                                || planner.getSettings().getDownWeight() != baseline.getDownWeight()) {
+                            throw new IllegalArgumentException("그룹 후보는 같은 계단 비용 기준으로 비교해야 합니다.");
+                        }
+                        ElevatorGroup group = planner.getGroup();
+                        if (network.getGroups().get(group.getId()) != group || !ids.add(group.getId())) {
+                            throw new IllegalArgumentException("선택기는 중복 없는 등록 그룹 객체를 사용해야 합니다.");
+                        }
+                        ModeChoicePlanner.Decision candidate = planner.choose(from, leg.destination, student.getWalkingSpeed());
+                        comparisons.add(candidate);
+                        if (candidate.isReachable() && (decision == null
+                                || candidate.getSelected().getCost() < decision.getSelected().getCost()
+                                || (candidate.getSelected().getCost() == decision.getSelected().getCost()
+                                && candidate.getSelected().getMode().compareTo(decision.getSelected().getMode()) < 0))) {
+                            decision = candidate; winner = planner;
+                        }
                     }
-                    decision = leg.planner.choose(from, leg.destination, student.getWalkingSpeed());
-                    if (!decision.isReachable()) throw new IllegalArgumentException("학생 " + student.getStudentId()
+                    if (decision == null) throw new IllegalArgumentException("학생 " + student.getStudentId()
                             + "의 " + (i + 1) + "번째 수업 구간에 이용 가능한 경로가 없습니다.");
                     selected = decision.getSelected().getRoute();
                 } else {
                     Floor at = from;
                     for (Link link : selected) {
-                        if (link == null || link.getType() != LinkType.WALK
+                        if (link == null || (link.getType() != LinkType.WALK && !(leg.allowStairs && link.getType() == LinkType.STAIR))
                                 || !network.getCampus().getLinks().contains(link) || link.getOther(at) == null) {
-                            throw new IllegalArgumentException("보행 구간은 연결된 등록 WALK 간선만 사용할 수 있습니다.");
+                            throw new IllegalArgumentException("보행 구간은 허용된 종류의 연결된 등록 간선만 사용할 수 있습니다.");
                         }
                         double seconds = link.getTravelMinutes(student.getWalkingSpeed()) * 60;
                         if (!Double.isFinite(seconds) || seconds < 0 || (link.getDistance() > 0 && seconds == 0)
@@ -115,7 +158,7 @@ public final class SegmentedJourneyPlan {
                     }
                     if (at != leg.destination) throw new IllegalArgumentException("보행 구간이 지정 목적층에 도착하지 않습니다.");
                 }
-                legs.add(new LegResult(from, leg, decision, selected));
+                legs.add(new LegResult(from, leg, winner, decision, comparisons, selected));
                 route.addAll(selected); from = leg.destination;
             }
             if (from != schedules.get(i).getFloor()) throw new IllegalArgumentException("마지막 구간은 수업층에 도착해야 합니다.");

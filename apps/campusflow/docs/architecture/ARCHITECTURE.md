@@ -1,5 +1,7 @@
 # CampusFlow 현재 아키텍처
 
+2026-11-29 [자동 계획 API](../models/CAMPUS_JOURNEY_PLANNER.md): CampusJourneyPlanner가 등록 그룹/선택 설정과 시간표/그래프에서 구간을 생성한다. PedestrianPathFinder가 보행 및 미활성 건물의 계단 경로를 계산하고 SegmentedJourneyPlan이 그룹 비교/선택 기록과 기존 실행 계획을 만든다. 현재 러너는 25묶음이며 이전 단계의 현재 수치는 당시 기준이다.
+
 ## 복수 그룹·구간 계획 API (2026-11-29)
 
 `ElevatorNetwork`는 같은 시작 시각의 명시적 그룹과 호기 단일 소유를 등록한다. `SegmentedJourneyPlan`은 각 선택 구간과 명시적 WALK 경로를 기존 `CampusJourneyPlan`으로 조립한다. `CampusElevatorSimulation` 네트워크 생성자는 모든 그룹 세션에 공통 Timeline을 주어 실제 하차 → 보행 → 다른 그룹 호출을 같은 큐에서 처리한 뒤 그룹별 불변 결과로 동결한다. 기존 단일/한 그룹 API는 유지한다. 출입층/그룹 자동 추론·실외 경로 생성·Main/GUI·보행 병목은 후속이다. [복수 그룹 모델](../models/MULTI_GROUP_ELEVATOR_MODEL.md)을 따르며 현재 러너는 24묶음이다. 아래 이전 단계의 제약은 당시 API 범위다.

@@ -1,0 +1,89 @@
+package campusflow.test;
+
+import campusflow.io.DataLoader;
+import campusflow.io.ElevatorLoader;
+import campusflow.model.*;
+import campusflow.simulation.elevator.*;
+import java.io.File;
+import java.io.PrintStream;
+import java.util.*;
+
+/** 실제 CSV 객체 연결 검사. 그룹·시간·선호는 검증용 합성값이며 운영 설정을 변경하지 않는다. */
+public final class CampusJourneyPlannerDataCheck {
+    public static void main(String[] args) throws Exception {
+        PrintStream out = new PrintStream(System.out, true, "UTF-8");
+        DataLoader.CampusData data = new DataLoader().load(new File(DataLoader.DEFAULT_DIRECTORY));
+        Campus campus = data.getCampus();
+        new ElevatorLoader().load(new File(ElevatorLoader.DEFAULT_FILE), campus);
+        Map<String, List<Elevator>> buckets = new TreeMap<String, List<Elevator>>();
+        for (Elevator car : campus.getElevators()) {
+            List<String> stops = new ArrayList<String>();
+            for (Floor floor : car.getStops()) stops.add(floor.getId());
+            Collections.sort(stops);
+            String key = car.getBuilding().getId() + ":" + stops;
+            if (!buckets.containsKey(key)) buckets.put(key, new ArrayList<Elevator>());
+            buckets.get(key).add(car);
+        }
+        List<ElevatorGroup> groups = new ArrayList<ElevatorGroup>();
+        List<ModeChoicePlanner> choices = new ArrayList<ModeChoicePlanner>();
+        for (List<Elevator> cars : buckets.values()) {
+            List<ElevatorGroup.Member> members = new ArrayList<ElevatorGroup.Member>();
+            for (Elevator car : cars) {
+                Floor initial = campus.getFloor(car.getBuilding().getName() + "-1F");
+                if (!car.getStops().contains(initial)) throw new IllegalStateException("검증 초기층 없음");
+                members.add(new ElevatorGroup.Member(car, new ElevatorRunSettings(initial, 0, 1, 1, 1, 1,
+                        "검증 전용 합성 서비스: 각 1초")));
+            }
+            ElevatorGroup group = new ElevatorGroup(campus, "검증-" + groups.size(), members,
+                    "동일 stop 집합의 소프트웨어 호환성 검사. 실제 제어 그룹 미확인");
+            groups.add(group);
+            choices.add(new ModeChoicePlanner(group, new ModeChoiceSettings(1, 1, 30, members.get(0),
+                    "검증 전용 비용: 상하행1/예상대기30. 운영 기본값 아님")));
+        }
+        ElevatorNetwork network = new ElevatorNetwork(campus, groups, "검증 전용 가상 그룹망");
+        CampusJourneyPlanner planner = new CampusJourneyPlanner(network, choices, Collections.<Building, Floor>emptyMap(),
+                "CSV 그래프/시간표 자동 연결 검사");
+        int total = 0, rides = 0, samples = 0;
+        out.println("학생 " + data.getStudents().size() + "명 · 활성 호기 " + campus.getElevators().size() + "대 · 가상 그룹 " + groups.size() + "개");
+        for (String day : Days.all()) {
+            long started = System.currentTimeMillis();
+            List<CampusJourneyPlan> plans = new ArrayList<CampusJourneyPlan>();
+            for (SegmentedJourneyPlan result : planner.createPlans(data.getStudents(), day, 600)) plans.add(result.getPlan());
+            CampusElevatorSimulation sim = new CampusElevatorSimulation(network, day, plans);
+            int completed = 0, expected = 0;
+            for (CampusJourneyPlan plan : plans) expected += plan.getVisits().size();
+            for (List<CampusElevatorSimulation.Journey> journeys : sim.getJourneys().values()) {
+                completed += journeys.size();
+                for (CampusElevatorSimulation.Journey journey : journeys) {
+                    for (CampusElevatorSimulation.Step step : journey.getSteps()) if (step.getRide() != null) rides++;
+                }
+            }
+            if (completed != expected) throw new AssertionError("수업 이동 누락");
+            for (double time = 0; time <= 86400; time += 300) {
+                List<CampusElevatorSimulation.TravelerSnapshot> snapshots = sim.snapshotAtSeconds(time);
+                if (snapshots.size() != plans.size()) throw new AssertionError("학생 수 불일치");
+                Map<Elevator, int[]> counts = new HashMap<Elevator, int[]>();
+                for (CampusElevatorSimulation.TravelerSnapshot student : snapshots) {
+                    if (!(student.getLink() instanceof ElevatorLink)) continue;
+                    Elevator car = ((ElevatorLink) student.getLink()).getElevator();
+                    if (!counts.containsKey(car)) counts.put(car, new int[2]);
+                    if (student.getMovement() == CampusElevatorSimulation.Movement.ELEVATOR_QUEUE) counts.get(car)[0]++;
+                    if (student.getMovement() == CampusElevatorSimulation.Movement.ELEVATOR_RIDING) counts.get(car)[1]++;
+                }
+                for (GroupElevatorSimulation group : sim.getGroupSimulations().values()) {
+                    for (SingleCarSimulation car : group.getCars().values()) {
+                        int[] count = counts.get(car.getElevator());
+                        if (count == null) count = new int[2];
+                        ElevatorCarSnapshot snapshot = car.snapshotAtSeconds(time);
+                        if (count[0] != snapshot.getQueuedCount() || count[1] != snapshot.getOnboardCount()
+                                || count[1] > car.getElevator().getCapacity()) throw new AssertionError("차량 큐/객실/정원 불일치");
+                    }
+                }
+                samples++;
+            }
+            total += completed;
+            out.println(day + " · 수업 이동 " + completed + "/" + expected + " · " + (System.currentTimeMillis() - started) + "ms");
+        }
+        out.println("전체 완료 " + total + " · 승차 " + rides + " · 검사 시점 " + samples + " · 인원 보존 통과");
+    }
+}

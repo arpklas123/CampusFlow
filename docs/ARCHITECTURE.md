@@ -1,5 +1,7 @@
 # 모노레포 아키텍처
 
+2026-11-29 [학교 이동 계획 자동 생성](../apps/campusflow/docs/models/CAMPUS_JOURNEY_PLANNER.md)은 별도 시나리오 CSV 없이 등록 그룹/명시적 설정과 기존 시간표/그래프를 연결한다. 그룹 간 비교·미활성 건물 계단·출입층 판단·WALK 경로 생성은 Java 앱 내부 API이며 Main/GUI·비전/DB와는 별도다.
+
 2026-11-29 후속: Java [복수 그룹/구간 계획](../apps/campusflow/docs/models/MULTI_GROUP_ELEVATOR_MODEL.md)은 명시적 그룹 등록부와 구간별 선택을 공통 사건 큐의 실행에 연결한다. 선택 → 고정 계획 → 실제 다그룹 운행 → 불변 조회 경계를 유지한다. 운영 그룹/출입구 자동 추론과 Main/GUI·보행 병목·비전/DB 통합은 별도다.
 
 Java 시뮬레이터와 Python 비전을 `apps/` 아래의 독립 앱으로 관리한다. 각 앱은 자체 코드·데이터·설정·도구·문서·실행 환경을 소유한다.
