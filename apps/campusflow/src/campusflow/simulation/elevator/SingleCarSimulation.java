@@ -155,7 +155,7 @@ public final class SingleCarSimulation {
     }
 
     // 같은 시각에는 승객 도착을 먼저 등록하고 상태 변경 후의 판단을 마지막에 처리한다.
-    private enum Kind { ACTIVITY, DISPATCH, REQUEST, ARRIVE, OPENED, ALIGHTED, CONTINUE_SERVICE, BOARDED, CLOSED, WAKE }
+    private enum Kind { ACTIVITY, WALK_ADMISSION, DISPATCH, REQUEST, ARRIVE, OPENED, ALIGHTED, CONTINUE_SERVICE, BOARDED, CLOSED, WAKE }
 
     private static final class Event {
         final double time;
@@ -209,6 +209,9 @@ public final class SingleCarSimulation {
         }
         void dispatch(double at, String requestId, Runnable action) {
             add(at, Kind.DISPATCH, null, -1, action, null, requestId);
+        }
+        void walkAdmission(double at, String requestId, Runnable action) {
+            add(at, Kind.WALK_ADMISSION, null, -1, action, null, requestId);
         }
         void run() {
             while (!events.isEmpty()) {

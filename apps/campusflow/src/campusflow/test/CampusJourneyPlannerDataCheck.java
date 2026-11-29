@@ -2,6 +2,8 @@ package campusflow.test;
 
 import campusflow.io.DataLoader;
 import campusflow.io.ElevatorLoader;
+import campusflow.io.WalkScenarioLoader;
+import campusflow.simulation.WalkMetrics;
 import campusflow.model.*;
 import campusflow.simulation.elevator.*;
 import java.io.File;
@@ -43,27 +45,43 @@ public final class CampusJourneyPlannerDataCheck {
         ElevatorNetwork network = new ElevatorNetwork(campus, groups, "검증 전용 가상 그룹망");
         CampusJourneyPlanner planner = new CampusJourneyPlanner(network, choices, Collections.<Building, Floor>emptyMap(),
                 "CSV 그래프/시간표 자동 연결 검사");
+        WalkScenario walk = args.length == 0 ? null
+                : new WalkScenarioLoader().load(new File(args[0]), campus);
         int total = 0, rides = 0, samples = 0;
+        out.println(walk == null ? "자유 보행 검증" : "보행 처리율 연결 검증: " + walk.getName());
         out.println("학생 " + data.getStudents().size() + "명 · 활성 호기 " + campus.getElevators().size() + "대 · 가상 그룹 " + groups.size() + "개");
         for (String day : Days.all()) {
             long started = System.currentTimeMillis();
             List<CampusJourneyPlan> plans = new ArrayList<CampusJourneyPlan>();
             for (SegmentedJourneyPlan result : planner.createPlans(data.getStudents(), day, 600)) plans.add(result.getPlan());
-            CampusElevatorSimulation sim = new CampusElevatorSimulation(network, day, plans);
+            CampusElevatorSimulation sim = walk == null ? new CampusElevatorSimulation(network, day, plans)
+                    : new CampusElevatorSimulation(network, walk, day, plans);
             int completed = 0, expected = 0;
+            double lastArrival = 86400;
             for (CampusJourneyPlan plan : plans) expected += plan.getVisits().size();
             for (List<CampusElevatorSimulation.Journey> journeys : sim.getJourneys().values()) {
                 completed += journeys.size();
                 for (CampusElevatorSimulation.Journey journey : journeys) {
+                    lastArrival = Math.max(lastArrival, journey.getArrivalSeconds());
                     for (CampusElevatorSimulation.Step step : journey.getSteps()) if (step.getRide() != null) rides++;
                 }
             }
             if (completed != expected) throw new AssertionError("수업 이동 누락");
-            for (double time = 0; time <= 86400; time += 300) {
+            for (double time = 0; time <= lastArrival + 300; time += 300) {
                 List<CampusElevatorSimulation.TravelerSnapshot> snapshots = sim.snapshotAtSeconds(time);
                 if (snapshots.size() != plans.size()) throw new AssertionError("학생 수 불일치");
                 Map<Elevator, int[]> counts = new HashMap<Elevator, int[]>();
+                Map<Link, int[]> walkCounts = new HashMap<Link, int[]>();
                 for (CampusElevatorSimulation.TravelerSnapshot student : snapshots) {
+                    Link currentLink = student.getLink();
+                    if (walk != null && currentLink != null && currentLink.getType() == LinkType.WALK) {
+                        if (!walkCounts.containsKey(currentLink)) walkCounts.put(currentLink, new int[3]);
+                        int[] value = walkCounts.get(currentLink);
+                        if (student.getMovement() == CampusElevatorSimulation.Movement.WALKING) value[0]++;
+                        if (student.getMovement() == CampusElevatorSimulation.Movement.WALK_QUEUE) {
+                            value[student.getFloor() == currentLink.getFrom() ? 1 : 2]++;
+                        }
+                    }
                     if (!(student.getLink() instanceof ElevatorLink)) continue;
                     Elevator car = ((ElevatorLink) student.getLink()).getElevator();
                     if (!counts.containsKey(car)) counts.put(car, new int[2]);
@@ -77,6 +95,18 @@ public final class CampusJourneyPlannerDataCheck {
                         ElevatorCarSnapshot snapshot = car.snapshotAtSeconds(time);
                         if (count[0] != snapshot.getQueuedCount() || count[1] != snapshot.getOnboardCount()
                                 || count[1] > car.getElevator().getCapacity()) throw new AssertionError("차량 큐/객실/정원 불일치");
+                    }
+                }
+                if (walk != null) {
+                    for (Map.Entry<Link, WalkMetrics> entry : sim.getWalkMetricsAtSeconds(time).entrySet()) {
+                        int[] value = walkCounts.get(entry.getKey());
+                        if (value == null) value = new int[3];
+                        WalkMetrics metrics = entry.getValue();
+                        if (value[1] != metrics.queuedFrom || value[2] != metrics.queuedTo) throw new AssertionError("보행 대기 집계 불일치");
+                        if (metrics.width > 0 && entry.getKey().getDistance() > 0
+                                && Math.abs(value[0]/(metrics.width*entry.getKey().getDistance())-metrics.density)>1e-12) {
+                            throw new AssertionError("보행 이동 집계 불일치");
+                        }
                     }
                 }
                 samples++;

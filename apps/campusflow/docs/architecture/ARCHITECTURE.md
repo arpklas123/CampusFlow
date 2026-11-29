@@ -1,5 +1,7 @@
 # CampusFlow 현재 아키텍처
 
+2026-11-29 [보행·엘베 공통 시간축](../models/WALK_ELEVATOR_TIMELINE.md): 네트워크/WalkScenario 생성자가 보행 진입 예약과 실제 그룹/차량 사건을 같은 Timeline에서 처리한다. WalkAdmission은 생성 중 자원이고 WalkFlowTimeline은 완료된 기록의 읽기 전용 조회다. WALK_QUEUE와 승강장/객실을 구분한다. 현재 러너는 26묶음이며 Main/GUI·객실 면적 제한은 후속이다.
+
 2026-11-29 [자동 계획 API](../models/CAMPUS_JOURNEY_PLANNER.md): CampusJourneyPlanner가 등록 그룹/선택 설정과 시간표/그래프에서 구간을 생성한다. PedestrianPathFinder가 보행 및 미활성 건물의 계단 경로를 계산하고 SegmentedJourneyPlan이 그룹 비교/선택 기록과 기존 실행 계획을 만든다. 현재 러너는 25묶음이며 이전 단계의 현재 수치는 당시 기준이다.
 
 ## 복수 그룹·구간 계획 API (2026-11-29)
