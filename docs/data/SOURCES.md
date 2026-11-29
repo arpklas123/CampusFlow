@@ -141,6 +141,10 @@
 
 2026-11-25 2b 어댑터 적용 추가: ELEV-SIM-01의 시간표 수요와 사건 운행 연결 개념을 `apps/campusflow/src/campusflow/simulation/elevator/CampusJourneyPlan.java`, `CampusElevatorSimulation.java`에 참고했다. [캠퍼스 시간축](../../apps/campusflow/docs/models/CAMPUS_ELEVATOR_TIMELINE.md)에 실제 도착/수업 종료에 따른 후속 출발, 호출 공개 시점과 차량 유지, 0초 연쇄, 공강 체류 단순화의 프로젝트 정책을 명시했다. 같은 사건 큐를 재사용하며 문헌 수치·코드를 복사하지 않았다. 접근 2m·복도 3m·서비스 1초/11초 등 예시/검사는 합성 자료로 현장 보정값이 아니다. 이전 기록의 보행/시간표 미연결은 2a 당시 상태이며, 현재 별도 API로 자유 보행/시간표를 연결했다. 보행 병목·전 캠퍼스 자동 적용·다호기·선택 정책·Main/GUI는 미통합이다. 새 외부 자료의 추가 조사는 하지 않았다.
 
+2026-11-25 3a 적용 추가: 기존 ELEV-SIM-05~06의 수요/배차/차량 분리와 현재 상태 기반 후보 비교 개념을 `apps/campusflow/src/campusflow/simulation/elevator/ElevatorGroup.java`, `GroupElevatorSimulation.java`에 참고했다. [그룹 배차 기준](../../apps/campusflow/docs/models/ELEVATOR_GROUP_DISPATCH.md)의 미완료 요청/정원 → 직접 주행 시간 → ID 평가는 문헌 평가식 복제나 검증된 ETA가 아닌 **프로젝트 가상 정책**이다. 승객별 배정/미완료 수 관측·동일 정차층·배정 고정·호출 정각 완료 전 상태 사용을 임시 모델 가정으로 구분한다. 현장 그룹 대응이나 선택 비율의 근거가 아니다. 정책은 난수/목표 이용 비율/미탑승 목적층을 사용하지 않는다. 예시 정원 1명·서비스 각 1초는 합성 검사 수치다. 기존 캠퍼스 어댑터는 단일 호기이며, 그룹의 버튼 통합/재배정·캠퍼스 다호기·수단 선택·Main/GUI는 미연결이다. 외부 코드/수치를 복사하거나 새 자료를 추가 조사하지 않았다.
+
+2026-11-25 3b 연결 추가: 기존 ELEV-SIM-01의 시간표 수요/운행 사건 연결과 ELEV-SIM-05~06의 수요/배차/차량 경계 개념을 `SingleCarSimulation.Timeline`, `GroupElevatorSimulation.Session`, `CampusElevatorSimulation` 그룹 생성자에 적용했다. [캠퍼스 시간축](../../apps/campusflow/docs/models/CAMPUS_ELEVATOR_TIMELINE.md)에 원인 하차 뒤 후속 호출, 같은 시각의 미처리 차량 완료를 미리 읽지 않는 순서, 계획/실제 배정 간선의 구분을 명시했다. 3a의 평가식과 승객별 식별/미완료 수 관측 가정을 유지하며 논문 평가식·현장 제어기로 확대하지 않는다. 한 명시적 그룹만 연결하며 복수 그룹·버튼 통합/재배정·수단 선택·Main/GUI는 후속이다. 예시 18/18/40초 도착 등은 합성 입력의 회귀 결과이고 현장 검증값이 아니다. 외부 자료의 추가 조사·수치/코드 복사·의존성 도입은 하지 않았다.
+
 ## 6 코드에 들어간 수치와 근거가 부족한 가정
 
 | 항목 | 현재 설정·정책 | 근거 상태 |

@@ -60,7 +60,11 @@ Transit은 간선별 소요 시간을 누적한다. 같은 시각에 이동자�
 
 ### 별도 단일 호기 운행 코어
 
-`simulation.elevator.SingleCarSimulation`은 명시적으로 주어진 단일 호기·수요·실행 설정을 생성 시 사건 계산하고, 승차/하차 완료 구간과 차량 상태를 읽기 전용으로 조회한다. 방향·정원·만원 미탑승·문/승하차 시간을 처리하지만 Main/기존 SimulationEngine에는 연결하지 않았다. 운영 CSV의 평균 대기 및 현재 경로 캐시는 그대로다. [단일 호기 모델](../models/SINGLE_CAR_ELEVATOR_MODEL.md)에 정책·정보 경계·0초 서비스·동시 사건·조회 규칙을 기록한다. `ElevatorRide.earliestNextRequestSeconds`는 후속 입력용 보조 계산이다. `CampusElevatorSimulation`은 등록 학생·당일 시간표·명시적 경로/계획 출발을 같은 내부 사건 큐에서 실행하는 [캠퍼스 어댑터](../models/CAMPUS_ELEVATOR_TIMELINE.md)다. 실제 보행 완료/하차 뒤 다음 호출을 생성해 차량 상태를 유지하고 지각을 후속 일정에 전파한다. 보행 처리율 병목·다호기·수단 선택·Main/GUI 연결은 후속 범위다.
+`simulation.elevator.SingleCarSimulation`은 명시적으로 주어진 단일 호기·수요·실행 설정을 생성 시 사건 계산하고, 승차/하차 완료 구간과 차량 상태를 읽기 전용으로 조회한다. 방향·정원·만원 미탑승·문/승하차 시간을 처리하지만 Main/기존 SimulationEngine에는 연결하지 않았다. 운영 CSV의 평균 대기 및 현재 경로 캐시는 그대로다. [단일 호기 모델](../models/SINGLE_CAR_ELEVATOR_MODEL.md)에 정책·정보 경계·0초 서비스·동시 사건·조회 규칙을 기록한다. `ElevatorRide.earliestNextRequestSeconds`는 후속 입력용 보조 계산이다. `CampusElevatorSimulation`은 등록 학생·당일 시간표·명시적 경로/계획 출발을 같은 내부 사건 큐에서 실행하는 [캠퍼스 어댑터](../models/CAMPUS_ELEVATOR_TIMELINE.md)다. 실제 보행 완료/하차 뒤 다음 호출을 생성해 차량 상태를 유지하고 지각을 후속 일정에 전파한다. 그룹 생성자도 같은 사건 큐에서 실제 보행/하차를 후속 배차로 연결한다. 보행 처리율 병목·복수 그룹·수단 선택·Main/GUI 연결은 후속 범위다.
+
+### 별도 가상 그룹 배차
+
+`GroupElevatorSimulation`은 동일 정차층의 명시적 `ElevatorGroup`에 승객별 요청을 미완료 작업량/정원·직접 주행 시간·ID 순으로 배정한다. 모든 차량·학생 활동·그룹 배차를 공통 Timeline의 시간/종류/요청 ID/호기 ID/순번으로 처리해 미래 완료 정보로 과거 배차를 결정하지 않는다. 각 차량 코어를 유지하고 생성 후 불변 배정/차량 결과를 제공한다. [그룹 정책](../models/ELEVATOR_GROUP_DISPATCH.md)은 요청별 배정·대기 인원 관측의 가상 가정을 명시한다. `CampusElevatorSimulation(ElevatorGroup, 요일, 계획)`은 같은 그룹 세션에 동적 학생 호출을 연결한다. Step은 계획 대표 간선과 실제 배정 호기의 등록 간선을 구분하고 스냅샷은 실제 간선으로 집계한다. 실제 버튼 통합/재배정·복수 그룹·수단 선택·Main/GUI는 미연결이다.
 
 ## 상태·대기와 조회 순수성
 

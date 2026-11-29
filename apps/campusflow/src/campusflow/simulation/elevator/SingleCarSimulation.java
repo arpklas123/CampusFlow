@@ -155,7 +155,7 @@ public final class SingleCarSimulation {
     }
 
     // 같은 시각에는 승객 도착을 먼저 등록하고 상태 변경 후의 판단을 마지막에 처리한다.
-    private enum Kind { ACTIVITY, REQUEST, ARRIVE, OPENED, ALIGHTED, CONTINUE_SERVICE, BOARDED, CLOSED, WAKE }
+    private enum Kind { ACTIVITY, DISPATCH, REQUEST, ARRIVE, OPENED, ALIGHTED, CONTINUE_SERVICE, BOARDED, CLOSED, WAKE }
 
     private static final class Event {
         final double time;
@@ -164,44 +164,81 @@ public final class SingleCarSimulation {
         final int floor;
         final long serial;
         final Runnable activity;
-        Event(double time, Kind kind, Passenger passenger, int floor, long serial) {
-            this(time, kind, passenger, floor, serial, null);
-        }
-        Event(double time, Kind kind, Passenger passenger, int floor, long serial, Runnable activity) {
+        final Builder owner;
+        final String key;
+        Event(double time, Kind kind, Passenger passenger, int floor, long serial,
+                Runnable activity, Builder owner, String key) {
             this.time = time; this.kind = kind; this.passenger = passenger;
             this.floor = floor; this.serial = serial; this.activity = activity;
+            this.owner = owner; this.key = key;
         }
     }
 
-    static final class Builder {
-        final Elevator elevator;
-        final ElevatorRunSettings settings;
-        final List<Floor> stops;
-        final Map<String, Passenger> passengers = new LinkedHashMap<String, Passenger>();
-        final List<Passenger> waiting = new ArrayList<Passenger>();
-        final List<Passenger> riders = new ArrayList<Passenger>();
-        final List<Frame> frames = new ArrayList<Frame>();
-        final PriorityQueue<Event> events = new PriorityQueue<Event>(11, new Comparator<Event>() {
+    /** 차량과 학생의 모든 사건을 같은 시계로 진행하는 생성 전용 큐. */
+    static final class Timeline {
+        private double time;
+        private long serial;
+        private final PriorityQueue<Event> events = new PriorityQueue<Event>(11, new Comparator<Event>() {
             @Override
             public int compare(Event a, Event b) {
                 int time = Double.compare(a.time, b.time);
                 if (time != 0) return time;
                 int kind = a.kind.compareTo(b.kind);
                 if (kind != 0) return kind;
-                if (a.passenger != null && b.passenger != null) {
-                    int id = a.passenger.request.getId().compareTo(b.passenger.request.getId());
+                if (a.key != null && b.key != null) {
+                    int id = a.key.compareTo(b.key);
                     if (id != 0) return id;
+                }
+                if (a.owner != null && b.owner != null) {
+                    int car = a.owner.elevator.getId().compareTo(b.owner.elevator.getId());
+                    if (car != 0) return car;
                 }
                 return Long.compare(a.serial, b.serial);
             }
         });
+        Timeline(double start) { time = start; }
+        void add(double at, Kind kind, Passenger passenger, int floor, Runnable action, Builder owner, String key) {
+            if (!Double.isFinite(at) || at < time) {
+                throw new IllegalArgumentException("사건은 현재 이후의 유한한 시각이어야 합니다.");
+            }
+            events.add(new Event(at, kind, passenger, floor, serial++, action, owner, key));
+        }
+        void activity(double at, Runnable action) {
+            if (action == null) throw new IllegalArgumentException("학생 활동이 필요합니다.");
+            add(at, Kind.ACTIVITY, null, -1, action, null, null);
+        }
+        void dispatch(double at, String requestId, Runnable action) {
+            add(at, Kind.DISPATCH, null, -1, action, null, requestId);
+        }
+        void run() {
+            while (!events.isEmpty()) {
+                Event event = events.remove();
+                time = event.time;
+                if (event.owner == null) event.activity.run(); else event.owner.handle(event);
+            }
+        }
+    }
+
+    static final class Builder {
+        final Elevator elevator;
+        final ElevatorRunSettings settings;
+        final Timeline timeline;
+        final List<Floor> stops;
+        final Map<String, Passenger> passengers = new LinkedHashMap<String, Passenger>();
+        final List<Passenger> waiting = new ArrayList<Passenger>();
+        final List<Passenger> riders = new ArrayList<Passenger>();
+        final List<Frame> frames = new ArrayList<Frame>();
         int floor, direction;
-        long serial;
         double time, carEndSeconds;
         ElevatorCarSnapshot.Phase phase = ElevatorCarSnapshot.Phase.IDLE;
 
         Builder(Elevator elevator, ElevatorRunSettings settings, ElevatorDemand demand) {
+            this(elevator, settings, demand, new Timeline(settings.getStartSeconds()));
+        }
+
+        Builder(Elevator elevator, ElevatorRunSettings settings, ElevatorDemand demand, Timeline timeline) {
             this.elevator = elevator; this.settings = settings;
+            this.timeline = timeline;
             stops = new ArrayList<Floor>(elevator.getStops());
             Collections.sort(stops, new Comparator<Floor>() {
                 @Override
@@ -226,63 +263,70 @@ public final class SingleCarSimulation {
         }
 
         void activity(double at, Runnable activity) {
-            if (!Double.isFinite(at) || at < time || activity == null) {
-                throw new IllegalArgumentException("캠퍼스 후속 사건은 현재 이후의 유한한 시각이어야 합니다.");
-            }
-            events.add(new Event(at, Kind.ACTIVITY, null, -1, serial++, activity));
+            timeline.activity(at, activity);
         }
 
         void run() {
-            while (!events.isEmpty()) {
-                Event event = events.remove();
-                time = event.time;
-                if (event.kind != Kind.ACTIVITY) carEndSeconds = time;
-                switch (event.kind) {
-                    case ACTIVITY:
-                        event.activity.run();
-                        break;
-                    case REQUEST:
-                        int index = 0;
-                        while (index < waiting.size() && compareRequests(waiting.get(index), event.passenger) < 0) index++;
-                        waiting.add(index, event.passenger);
-                        if (phase == ElevatorCarSnapshot.Phase.IDLE) schedule(time, Kind.WAKE, null, -1);
-                        break;
-                    case ARRIVE:
-                        floor = event.floor;
-                        phase = ElevatorCarSnapshot.Phase.IDLE;
-                        schedule(time, Kind.WAKE, null, floor);
-                        break;
-                    case OPENED:
-                    case CONTINUE_SERVICE:
-                        unloadNext();
-                        break;
-                    case ALIGHTED:
-                        riders.remove(event.passenger);
-                        event.passenger.arrived = time;
-                        if (event.passenger.completion != null) {
-                            event.passenger.completion.arrived(new ElevatorRide(event.passenger.request,
-                                    event.passenger.boarded, time, event.passenger.denied));
-                        }
-                        schedule(time, Kind.CONTINUE_SERVICE, null, -1);
-                        break;
-                    case BOARDED:
-                        boardNext();
-                        break;
-                    case CLOSED:
-                        phase = ElevatorCarSnapshot.Phase.IDLE;
-                        schedule(time, Kind.WAKE, null, -2);
-                        break;
-                    case WAKE:
-                        if (phase == ElevatorCarSnapshot.Phase.IDLE) advance(event.floor >= 0, event.floor == -2);
-                        break;
-                    default:
-                        throw new IllegalStateException("알 수 없는 승강기 사건입니다.");
-                }
+            timeline.run();
+        }
+
+        private void handle(Event event) {
+            time = event.time;
+            carEndSeconds = time;
+            switch (event.kind) {
+                case REQUEST:
+                    int index = 0;
+                    while (index < waiting.size() && compareRequests(waiting.get(index), event.passenger) < 0) index++;
+                    waiting.add(index, event.passenger);
+                    if (phase == ElevatorCarSnapshot.Phase.IDLE) schedule(time, Kind.WAKE, null, -1);
+                    break;
+                case ARRIVE:
+                    floor = event.floor;
+                    phase = ElevatorCarSnapshot.Phase.IDLE;
+                    schedule(time, Kind.WAKE, null, floor);
+                    break;
+                case OPENED:
+                case CONTINUE_SERVICE:
+                    unloadNext();
+                    break;
+                case ALIGHTED:
+                    riders.remove(event.passenger);
+                    event.passenger.arrived = time;
+                    if (event.passenger.completion != null) {
+                        event.passenger.completion.arrived(new ElevatorRide(event.passenger.request,
+                                event.passenger.boarded, time, event.passenger.denied));
+                    }
+                    schedule(time, Kind.CONTINUE_SERVICE, null, -1);
+                    break;
+                case BOARDED:
+                    boardNext();
+                    break;
+                case CLOSED:
+                    phase = ElevatorCarSnapshot.Phase.IDLE;
+                    schedule(time, Kind.WAKE, null, -2);
+                    break;
+                case WAKE:
+                    if (phase == ElevatorCarSnapshot.Phase.IDLE) advance(event.floor >= 0, event.floor == -2);
+                    break;
+                default:
+                    throw new IllegalStateException("알 수 없는 승강기 사건입니다.");
             }
         }
 
+        /** 처리된 과거 기록의 마지막 이동 구간만 보간한다. 미래 큐를 읽지 않는다. */
+        double positionAt(double seconds) {
+            Frame frame = frames.get(frames.size() - 1);
+            double position = Elevator.level(frame.floor);
+            if (frame.phase == ElevatorCarSnapshot.Phase.MOVING) {
+                double fraction = Math.max(0, Math.min(1, (seconds - frame.time) / (frame.until - frame.time)));
+                position += (Elevator.level(frame.target) - position) * fraction;
+            }
+            return position;
+        }
+
         void schedule(double at, Kind kind, Passenger passenger, int destination) {
-            events.add(new Event(at, kind, passenger, destination, serial++));
+            timeline.add(at, kind, passenger, destination, null, this,
+                    passenger == null ? null : passenger.request.getId());
         }
 
         int compareRequests(Passenger a, Passenger b) {
