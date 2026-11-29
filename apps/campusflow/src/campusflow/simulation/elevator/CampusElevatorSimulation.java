@@ -219,7 +219,13 @@ public final class CampusElevatorSimulation {
                         ModeChoicePlanner.Decision best = null;
                         String selectedGroup = null;
                         List<ModeChoicePlanner.Decision> comparisons = new ArrayList<ModeChoicePlanner.Decision>();
-                        for (final ModeChoicePlanner planner : planners) {
+                        List<ModeChoicePlanner> ordered = new ArrayList<ModeChoicePlanner>(planners);
+                        Collections.sort(ordered, new Comparator<ModeChoicePlanner>() {
+                            public int compare(ModeChoicePlanner a, ModeChoicePlanner b) {
+                                return a.getGroup().getId().compareTo(b.getGroup().getId());
+                            }
+                        });
+                        for (final ModeChoicePlanner planner : ordered) {
                             ModeChoicePlanner.Decision current = planner.chooseLive(from, to, speed,
                                     new ModeChoicePlanner.RidePredictor() {
                                 public ElevatorEtaEstimate predict(Floor origin, Floor destination, double access, int accessSteps) {

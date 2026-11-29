@@ -16,6 +16,7 @@ public final class ElevatorLiveChoiceTest implements TestSuite {
         capacityAndHiddenDestinations(check);
         movingAndFutureCalls(check);
         remainingServiceAndGroupDispatch(check);
+        equalCostGroupOrder(check);
         isolationAndReplay(check);
         accessAndActualArrival(check);
         delayedNextVisit(check);
@@ -208,6 +209,31 @@ public final class ElevatorLiveChoiceTest implements TestSuite {
         CampusElevatorSimulation arrived = f.run(segmented);
         check.near("분기점 실제 도착 후 선택", 2, record(arrived, "W", 0).getSeconds(), 0);
         check.near("선택 예측 관측 시각도 실제 도착", 2, eta(arrived, "W").getObservedSeconds(), 0);
+    }
+    private void equalCostGroupOrder(Assertions check) {
+        Fixture f = new Fixture(1);
+        Elevator second = new Elevator("B", f.floors, 1, 1, 4, 999, 999, "동일 사양 합성 호기");
+        f.campus.addElevator(second);
+        ElevatorGroup a = new ElevatorGroup(f.campus, "A", f.group.getMembers(), "합성 그룹A");
+        ElevatorGroup b = new ElevatorGroup(f.campus, "B", Collections.singletonList(new ElevatorGroup.Member(second,
+                new ElevatorRunSettings(f.floors.get(0), 0, 3, 2, 1, 4, "동일 합성 서비스"))), "합성 그룹B");
+        ElevatorNetwork network = new ElevatorNetwork(f.campus, Arrays.asList(b, a), "동일 비용 복수 그룹");
+        ModeChoicePlanner plannerA = new ModeChoicePlanner(a, new ModeChoiceSettings(100, 100, 0, a.getMembers().get(0), "합성 비용"));
+        ModeChoicePlanner plannerB = new ModeChoicePlanner(b, new ModeChoiceSettings(100, 100, 0, b.getMembers().get(0), "합성 비용"));
+        for (List<ModeChoicePlanner> order : Arrays.asList(Arrays.asList(plannerA, plannerB), Arrays.asList(plannerB, plannerA))) {
+            List<LiveJourneyPlan> plans = new ArrayList<LiveJourneyPlan>();
+            for (String id : Arrays.asList("P", "Q")) plans.add(new LiveJourneyPlan(network,
+                    f.student(id, f.floors.get(0), f.floors.get(3)), "월", Collections.singletonList(
+                    new SegmentedJourneyPlan.Visit(0, Collections.singletonList(SegmentedJourneyPlan.Leg.choices(f.floors.get(3), order))))));
+            Elevator baseline = ((ElevatorLink) plans.get(0).getBaselinePlan().getVisits().get(0).getRoute().get(0)).getElevator();
+            CampusElevatorSimulation sim = CampusElevatorSimulation.createLive(network, null, "월", plans);
+            check.same("기준 고정 계획은 그룹A 동률 우선", "A", baseline.getId());
+            check.same("실제 선택도 입력 순서와 무관하게 그룹A 동률 우선", "A", record(sim, "P", 0).getGroupId());
+            check.same("동률 선택 그룹A의 실제 호기 사용", "A", ((ElevatorLink) journey(sim, "P").getSteps().get(0).getLink()).getElevator().getId());
+            check.same("비교 기록도 그룹 ID 순서", "A", record(sim, "P", 0).getComparisons().get(0).getCandidates().get(0).getEtaEstimate().getElevator().getId());
+            check.same("다음 선택은 낮은 실제 예상 비용의 그룹B", "B", record(sim, "Q", 0).getGroupId());
+            check.same("다음 선택의 실제 배정 호기B", "B", ((ElevatorLink) journey(sim, "Q").getSteps().get(0).getLink()).getElevator().getId());
+        }
     }
     private void delayedNextVisit(Assertions check) {
         Fixture f = new Fixture(1);
