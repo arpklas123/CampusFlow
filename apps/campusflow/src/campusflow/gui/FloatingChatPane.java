@@ -49,7 +49,7 @@ final class FloatingChatPane extends JLayeredPane {
     private final JButton reset = headerButton("", "대화 기록 초기화");
     private final JButton close = headerButton("×", "챗봇 닫기");
 
-    FloatingChatPane(JComponent dashboard, ChatHistoryPanel history) {
+    FloatingChatPane(JComponent dashboard, ChatHistoryPanel history, Runnable resetConversation) {
         this.dashboard = dashboard;
         this.history = history;
         add(dashboard, DEFAULT_LAYER);
@@ -72,6 +72,7 @@ final class FloatingChatPane extends JLayeredPane {
             @Override
             public void actionPerformed(ActionEvent event) {
                 history.clear();
+                resetConversation.run();
                 reset.setEnabled(false);
                 history.focusInput();
             }

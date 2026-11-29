@@ -16,8 +16,10 @@ import campusflow.simulation.SimulationEngine;
 import campusflow.simulation.SimulationSnapshot;
 import campusflow.simulation.Occupancy;
 import campusflow.simulation.WalkMetrics;
+import campusflow.simulation.query.QueryConversation;
 import campusflow.simulation.query.QueryFlow;
 import campusflow.simulation.query.QueryDataContext;
+import campusflow.simulation.query.QueryPrompt;
 import campusflow.simulation.query.QueryScreenContext;
 import campusflow.simulation.query.QueryService;
 import campusflow.simulation.query.QueryValidator;
@@ -194,13 +196,30 @@ public class GuiStateTest implements TestSuite {
         call(frame, "step", int.class, 1);
         check.same("time controls update the open popup", "화요일 10:36 · 시뮬레이션 기준",
                 ((JLabel) field(layer, "context").get(layer)).getText());
+        QueryFlow flow = (QueryFlow) field(frame, "queryFlow").get(frame);
+        QueryPrompt prompt = (QueryPrompt) field(frame, "queryPrompt").get(frame);
+        Field conversation = field(frame, "chatConversation");
+        QueryConversation.Interpreter noNetwork = new QueryConversation.Interpreter() {
+            @Override public String interpret(String ignored) {
+                throw new AssertionError("대화 초기화 검증에서 모델을 호출했습니다.");
+            }
+        };
+        QueryScreenContext screen = new QueryScreenContext("화", 636);
+        QueryConversation.Turn seeded = new QueryConversation()
+                .answer(building.getName() + " 11시 화", screen, prompt, flow, noNetwork);
+        check.truth("verified chat state is available before reset", seeded.answer().getFirstQuery() != null);
+        conversation.set(frame, seeded.conversation());
         reset.doClick(0);
         check.same("explicit reset clears conversation", 0, field(history, "questionCount").getInt(history));
+        QueryConversation afterReset = (QueryConversation) conversation.get(frame);
+        QueryFlow.ChatAnswer followUp = afterReset.answer("그럼 " + building.getName() + "은?",
+                screen, prompt, flow, noNetwork).answer();
+        check.truth("clearing the popup also clears the verified query context",
+                followUp.getFirstQuery() == null && followUp.getSummary().contains("이어받을"));
         call(frame, "step", int.class, -1);
         check.truth("opening chat does not initialize the HTTP client",
                 field(frame, "sunmoonChat").get(frame) == null);
         addQuestion.invoke(history, "Hall0 1층 혼잡도", "화요일 10:35");
-        QueryFlow flow = (QueryFlow) field(frame, "queryFlow").get(frame);
         QueryFlow.ChatAnswer answer = flow.answerForChat(
                 "{\"query_type\":\"floor_snapshot\",\"building_id\":\"B0\",\"floor\":\"F0\","
                         + "\"day\":\"화\",\"time\":\"10:35\",\"metric\":\"occupancy_ratio\",\"targets\":[\"floor\"]}", null);

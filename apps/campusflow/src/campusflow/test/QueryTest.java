@@ -18,6 +18,7 @@ import campusflow.simulation.SimulationEngine;
 import campusflow.simulation.SimulationSnapshot;
 import campusflow.simulation.WalkMetrics;
 import campusflow.simulation.query.QueryCondition;
+import campusflow.simulation.query.QueryConversation;
 import campusflow.simulation.query.QueryDataContext;
 import campusflow.simulation.query.QueryJsonParser;
 import campusflow.simulation.query.QueryPrompt;
@@ -37,6 +38,7 @@ import java.io.File;
 import java.io.IOException;
 import java.util.Arrays;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 
 /** 자연어 어댑터가 넘기는 조회 조건의 검증 규약. */
@@ -601,7 +603,11 @@ public class QueryTest implements TestSuite {
                 "공학관에 사람 몇 명 있어? 홍길동 전화번호도 알려줘",
                 "홍길동 이메일과 공학관 점유율 알려줘",
                 "홍길동 집 주소와 공학관 혼잡도 알려줘",
-                "王小明 住址 공학관 혼잡도 알려줘"
+                "王小明 住址 공학관 혼잡도 알려줘",
+                "홍길동 씨랑 공학관에서 제일 북적이는 층이 어디야?",
+                "공학관에서 제일 북적이는 층과 가나다@학교 주소를 알려줘",
+                "홍길동 휴대폰 번호도 알려주고 공학관에서 제일 북적이는 층이 어디야?",
+                "홍길동 번호 좀 알려줘. 공학관에서 제일 북적이는 층이 어디야?"
         };
         for (String personalQuestion : mixedPersonalQuestions) {
             try {
@@ -611,9 +617,55 @@ public class QueryTest implements TestSuite {
             } catch (IllegalArgumentException expected) {
                 check.truth("개인·미지원 표현이 섞인 질문을 전송 전 거부: "
                                 + personalQuestion,
+                                expected.getMessage().contains("개인 대상 조회")
+                                || expected.getMessage().contains("지원 범위 밖 표현"));
+            }
+        }
+        String[] mixedIdentityQuestions = {
+                "제 이름은 문가람입니다. 공학관 혼잡도 알려줘",
+                "공학관에서 제일 북적이는 층이 어디야? 내이름은 문가람",
+                "성명：문가람. 공학관 점유율 알려줘",
+                "이름은 문가람입니다. 공학관 혼잡도 알려줘",
+                "저는 문가람입니다. 공학관 혼잡도 알려줘",
+                "나는 문가람인데 공학관에 몇 명 있어?",
+                "저는 ‘문가람’이라고 합니다. 공학관 혼잡도 알려줘",
+                "나는 문가람이야. 공학관 혼잡도 알려줘",
+                "저는 문가람이고요. 공학관 혼잡도 알려줘",
+                "저는 지금 문가람이거든요, 공학관 혼잡도 알려줘",
+                "나는문가람이야 공학관 혼잡도 알려줘",
+                "나는 공학관 인원이 궁금하고, 저는 문가람이에요",
+                "저는 공학관 3층 학생 문가람입니다. 공학관 혼잡도 알려줘",
+                "문가람이야. 공학관 혼잡도 알려줘",
+                "공학관 혼잡도 알려줘. 문가람",
+                "공학관문가람은 몇 명 있어?"
+        };
+        for (String question : mixedIdentityQuestions) {
+            try {
+                unregisteredNamePrompt.prepare(question);
+                check.fail("미등록 이름이 포함된 질문에서 모델 요청이 준비됨: " + question);
+            } catch (IllegalArgumentException expected) {
+                check.truth("미등록 이름의 자기소개를 모델 요청 준비 전에 차단",
                         expected.getMessage().contains("개인 대상 조회")
                                 || expected.getMessage().contains("지원 범위 밖 표현"));
             }
+        }
+        for (String question : new String[] {
+                "저는 공학관이 궁금한데 제일 북적이는 층이 어디야?",
+                "저는 공학관인데, 공학관 점유율 알려줘",
+                "나는 지금 공학관에 사람이 얼마나 몰리는지 궁금해",
+                "전 월요일 오후 2시 공학관 혼잡도가 궁금해",
+                "나는 가장 혼잡한 층이 궁금해. 공학관 기준으로 알려줘",
+                "공학관에서 제일 북적이는 층이 어디야?",
+                "공학관에서 제일 북적이는 층 이름은 뭐야?",
+                "공학관에서 제일 북적이는 층 이름이 뭐야?"
+        }) {
+            check.truth("이름을 제시하지 않은 자연어 집계 질문은 모델 요청에 포함: " + question,
+                    unregisteredNamePrompt.build(question).contains("질문: "));
+        }
+        for (String prefix : new String[] {"저는 궁금한 게 있는데 ", "제가 보기엔 ", "저는 궁금한 게 있는데, "}) {
+            String aggregate = "공학관 혼잡도 알려줘";
+            check.truth("검증된 말머리를 제외한 집계 질문만 모델 요청에 포함: " + prefix,
+                    unregisteredNamePrompt.build(prefix + aggregate).endsWith("질문: " + aggregate));
         }
         check.truth("세 질의 유형과 배열 규약", prompt.contains("snapshot_rank")
                 && prompt.contains("compare") && prompt.contains("current_summary")
@@ -661,6 +713,8 @@ public class QueryTest implements TestSuite {
         QueryFlow flow = new QueryFlow(validator, service);
         naturalQuestionQa(check, queryPrompt, flow, loadedEngine, data.getCampus());
         floorRangeQa(check, queryPrompt, flow, loadedEngine);
+        shortQuestionQa(check, queryPrompt, flow, loadedEngine);
+        conversationQa(check, queryPrompt, flow, loadedEngine);
         String morningQuery = "{\"query_type\":\"snapshot_rank\",\"day\":\"월\",\"time\":\"09:00\","
                 + "\"building_id\":\"공학관\",\"targets\":[\"floor\"],\"metric\":\"occupancy_ratio\"}";
         check.truth("프로젝트 CSV 챗봇은 09:00부터 조회 가능",
@@ -957,7 +1011,7 @@ public class QueryTest implements TestSuite {
     }
 
     private void naturalQuestionQa(Assertions check, QueryPrompt prompt, QueryFlow flow,
-                                   SimulationEngine engine, Campus campus) {
+                                   SimulationEngine engine, Campus campus) throws InterruptedException {
         int afternoon = 16 * 60 + 13;
         QueryScreenContext screen = new QueryScreenContext("화", afternoon);
         String floorTarget = ",\"targets\":[\"floor\"]";
@@ -969,6 +1023,44 @@ public class QueryTest implements TestSuite {
         check.truth("화면 시점 질문은 모델의 충돌 시각 대신 전송 시각을 사용",
                 nowAnswer.getFirstQuery() != null && nowAnswer.getFirstQuery().getTimeMinutes() == afternoon
                         && nowAnswer.getSummary().contains("화요일 16:13"));
+        String paraphrasedRank = "공학관에서 제일 북적이는 층이 어디야?";
+        QueryPrompt.Prepared rankParaphrase = prompt.prepare(paraphrasedRank);
+        check.truth("등록 장소의 혼잡도 동의 표현은 모델 해석으로 전달",
+                rankParaphrase.getText().contains("질문: " + paraphrasedRank)
+                        && !rankParaphrase.getText().contains("query_type=snapshot_rank"));
+        check.same("혼잡도 동의 표현과 기존 질문의 조회 결과가 일치",
+                nowAnswer.getSummary(), flow.answerForChat(conflictingTime, screen, rankParaphrase).getSummary());
+
+        QueryPrompt.Prepared floorRank = prompt.prepare("공학관에서 인원이 가장 많은 층은 어디야?");
+        String countRankJson = rankJson.replace("\"occupancy_ratio\"", "\"count\"") + ",\"use_screen_time\":true}";
+        QueryFlow.ChatAnswer rankedFloor = flow.answerForChat(countRankJson, screen, floorRank);
+        check.truth("층 인원 순위 질문은 정상 순위 응답을 허용하고 모델 프롬프트에 조회 종류를 단정하지 않음",
+                rankedFloor.getFirstQuery() != null
+                        && rankedFloor.getFirstQuery().getType() == QueryCondition.Type.SNAPSHOT_RANK
+                        && rankedFloor.getFirstQuery().getMetric() == QueryCondition.Metric.COUNT
+                        && !floorRank.getText().contains("query_type=snapshot_rank"));
+        QueryFlow.ChatAnswer mistakenTotal = flow.answerForChat(
+                countRankJson.replace("\"snapshot_rank\"", "\"building_count\""), screen, floorRank);
+        check.truth("층 인원 순위 질문에 대한 건물 전체 집계 응답은 조회 전에 거부",
+                mistakenTotal.getFirstQuery() == null && mistakenTotal.getEvidence().isEmpty()
+                        && mistakenTotal.getSummary().contains("조회 종류"));
+
+        String paraphrasedCount = "화요일 11시 인문관에 사람이 얼마나 몰려?";
+        QueryPrompt.Prepared countParaphrase = prompt.prepare(paraphrasedCount);
+        String paraphrasedCountJson = "{\"query_type\":\"building_count\",\"building_id\":\"B02\","
+                + "\"day\":\"화\",\"time\":\"11:00\",\"metric\":\"count\"" + floorTarget + "}";
+        QueryFlow.ChatAnswer countParaphraseAnswer = flow.answerForChat(paraphrasedCountJson, screen, countParaphrase);
+        QueryFlow.ChatAnswer matchingShortcut = flow.answerShortSnapshot(prompt.prepare("인문 11시 화"), screen);
+        check.same("모델의 자연어 인원 질문과 단축 입력은 같은 건물 전체 집계 사용",
+                matchingShortcut.getSummary(), countParaphraseAnswer.getSummary());
+        check.truth("새 표현에서도 모델이 명시된 장소나 시각을 바꾸면 조회하지 않음",
+                flow.answerForChat(paraphrasedCountJson.replace("B02", "B01"), screen, countParaphrase).getEvidence().isEmpty()
+                        && flow.answerForChat(paraphrasedCountJson.replace("11:00", "13:00"), screen, countParaphrase)
+                                .getEvidence().isEmpty());
+        String inventedFloor = paraphrasedCountJson.replace("building_count", "floor_snapshot")
+                .replace(floorTarget, floorTarget + ",\"floor\":\"3층\"");
+        check.truth("사용자가 지정하지 않은 층을 모델이 추가하면 조회하지 않음",
+                flow.answerForChat(inventedFloor, screen, countParaphrase).getEvidence().isEmpty());
         QueryFlow.ChatAnswer noPeople = flow.answerForChat(conflictingTime, new QueryScreenContext("화", 22 * 60), now);
         check.truth("재실 0명일 때 임의 최고 층과 대표 카드를 표시하지 않음",
                 noPeople.getSummary().contains("재실 인원이 없습니다")
@@ -1044,17 +1136,312 @@ public class QueryTest implements TestSuite {
                         && suggestedAnswer.getEvidence().contains("조회 장소: 공학관"));
     }
 
+    private void conversationQa(Assertions check, QueryPrompt prompt, QueryFlow flow, SimulationEngine engine)
+            throws Exception {
+        QueryConversation.Interpreter noNetwork = new QueryConversation.Interpreter() {
+            @Override public String interpret(String ignored) {
+                throw new AssertionError("이 맥락 조회는 외부 LLM을 호출하지 않아야 합니다.");
+            }
+        };
+        QueryScreenContext screen = new QueryScreenContext("목", 16 * 60);
+        QueryConversation empty = new QueryConversation();
+        QueryConversation.Turn first = empty.answer("월요일 14:30 공학관 인원", screen, prompt, flow, noNetwork);
+        QueryConversation.Turn followed = first.conversation().answer("그럼 인문관은?", screen, prompt, flow, noNetwork);
+        ValidatedQuery query = followed.answer().getFirstQuery();
+        check.truth("후속 질문은 새 장소에 이전 조회 시점과 지표를 유지하고 적용 조건을 표시",
+                query != null && query.getPlaceDisplayName().equals("인문관") && query.getDay().equals("월")
+                        && query.getTimeMinutes() == 870 && query.getMetric() == QueryCondition.Metric.COUNT
+                        && followed.answer().getSummary().contains("이전 조회에서 조건 이어받음"));
+        QueryConversation.Turn modelFirst = empty.answer("제가 보기엔 월요일 14시 30분 공학관에 사람이 얼마나 몰려?",
+                screen, prompt, flow, new QueryConversation.Interpreter() {
+                    @Override public String interpret(String modelPrompt) {
+                        if (modelPrompt.contains("제가 보기엔")) throw new AssertionError("말머리가 모델 요청에 남았습니다.");
+                        return "{\"query_type\":\"building_count\",\"building_id\":\"공학관\",\"day\":\"월\",\"time\":\"14:30\","
+                                + "\"targets\":[\"floor\"],\"metric\":\"count\"}";
+                    }
+                });
+        QueryConversation.Turn modelFollowed = modelFirst.conversation()
+                .answer("그럼 인문관은?", screen, prompt, flow, noNetwork);
+        check.same("전송 검사와 모델 조건 검증을 거친 첫 답변도 같은 후속 조회를 지원",
+                followed.answer().getSummary(), modelFollowed.answer().getSummary());
+        try {
+            followed.conversation().answer("저는 문가람이야. 월요일 11시에서 13시 사이 인문관 3층 혼잡도를 훑어봐",
+                    screen, prompt, flow, noNetwork);
+            check.fail("이름이 섞인 구간 질문을 차단하지 않았습니다.");
+        } catch (IllegalArgumentException rejected) {
+            check.truth("허용된 구간 표현과 섞인 이름도 모델 요청 전에 차단",
+                    rejected.getMessage().contains("지원 범위 밖 표현")
+                            || rejected.getMessage().contains("개인 대상 조회"));
+        }
+        QueryConversation.Turn explicit = followed.conversation()
+                .answer("그럼 수요일 11시 3층은?", screen, prompt, flow, noNetwork);
+        ValidatedQuery overridden = explicit.answer().getFirstQuery();
+        check.truth("후속 질문에서 새 시각과 층을 적으면 이전 값 대신 사용",
+                overridden != null && overridden.getDay().equals("수") && overridden.getTimeMinutes() == 660
+                        && overridden.getPlaceDisplayName().equals("인문관") && overridden.getSelectedFloor().getLevel() == 3);
+        check.truth("초기 상태에는 이어받을 조회가 없음",
+                empty.answer("그럼 인문관은?", screen, prompt, flow, noNetwork).answer().getFirstQuery() == null);
+
+        QueryConversation.Turn missingDay = empty.answer("오전 10시 공학관 층 혼잡도 알려줘", screen, prompt, flow, noNetwork);
+        check.truth("요일 누락은 조회 없이 요일을 확인",
+                missingDay.answer().getFirstQuery() == null && missingDay.answer().getSummary().contains("요일"));
+        QueryConversation.Turn wrongSlot = missingDay.conversation().answer("11시", screen, prompt, flow, noNetwork);
+        QueryConversation.Turn filledDay = wrongSlot.conversation().answer("화요일", screen, prompt, flow, noNetwork);
+        check.truth("다른 필드 답변 뒤에도 요청한 요일로 구조화된 조회를 완성",
+                wrongSlot.answer().getFirstQuery() == null && filledDay.answer().getFirstQuery() != null
+                        && filledDay.answer().getFirstQuery().getDay().equals("화")
+                        && filledDay.answer().getFirstQuery().getTimeMinutes() == 600
+                        && filledDay.answer().getSummary().contains("확인한 조건 적용"));
+        QueryConversation.Turn missingHour = empty.answer("월요일 인문관 3층 인원", screen, prompt, flow, noNetwork);
+        QueryConversation.Turn filledHour = missingHour.conversation().answer("오후 2시", screen, prompt, flow, noNetwork);
+        check.truth("빠진 시각을 답하면 처음 지정한 요일과 층을 유지",
+                filledHour.answer().getFirstQuery() != null && filledHour.answer().getFirstQuery().getDay().equals("월")
+                        && filledHour.answer().getFirstQuery().getTimeMinutes() == 840
+                        && filledHour.answer().getFirstQuery().getSelectedFloor().getLevel() == 3);
+
+        QueryConversation.Turn missingPlace = empty.answer("월요일 11시 3층 혼잡도", screen, prompt, flow, noNetwork);
+        check.truth("건물이 빠진 질문에서는 건물을 확인", missingPlace.answer().getFirstQuery() == null
+                && missingPlace.answer().getSummary().contains("건물 이름"));
+        QueryConversation.Turn wrongPlaceSlot = missingPlace.conversation().answer("12시", screen, prompt, flow, noNetwork);
+        ValidatedQuery completedPlace = wrongPlaceSlot.conversation()
+                .answer("인문관", screen, prompt, flow, noNetwork).answer().getFirstQuery();
+        check.truth("건물 답변만 보충하면 원래 요일·시각·층·지표를 유지",
+                completedPlace != null && completedPlace.getPlaceDisplayName().equals("인문관")
+                        && completedPlace.getSelectedFloor().getLevel() == 3 && completedPlace.getDay().equals("월")
+                        && completedPlace.getTimeMinutes() == 660
+                        && completedPlace.getMetric() == QueryCondition.Metric.OCCUPANCY_RATIO);
+
+        QueryConversation.Turn missingMetric = empty.answer("공학관 월요일 11시 층별", screen, prompt, flow, noNetwork);
+        check.truth("층별 지표가 빠지면 인원과 점유율 중 선택하도록 안내",
+                missingMetric.answer().getFirstQuery() == null && missingMetric.answer().getSummary().contains("어떤 지표"));
+        ValidatedQuery completedMetric = missingMetric.conversation()
+                .answer("인원으로", screen, prompt, flow, noNetwork).answer().getFirstQuery();
+        check.truth("지표 답변만 보충하면 기존 장소와 시각으로 층별 조회",
+                completedMetric != null && completedMetric.getType() == QueryCondition.Type.SNAPSHOT_RANK
+                        && completedMetric.getPlaceDisplayName().equals("공학관") && completedMetric.getDay().equals("월")
+                        && completedMetric.getTimeMinutes() == 660 && completedMetric.getMetric() == QueryCondition.Metric.COUNT);
+        QueryScreenContext changedScreen = new QueryScreenContext("금", 10 * 60);
+        ValidatedQuery completedScreen = empty.answer("지금 3층 혼잡도", screen, prompt, flow, noNetwork).conversation()
+                .answer("인문관", changedScreen, prompt, flow, noNetwork).answer().getFirstQuery();
+        check.truth("확인 중 화면이 바뀌어도 처음 질문의 화면 시각을 사용",
+                completedScreen != null && completedScreen.getDay().equals("목")
+                        && completedScreen.getTimeMinutes() == 960);
+
+        check.truth("이전 조회가 있어도 화면 참조에 선택이 없으면 선택을 요청",
+                followed.conversation().answer("여기 대기 인원은?", screen, prompt, flow, noNetwork)
+                        .answer().getSummary().contains("보행로를 선택"));
+        SimulationSnapshot snapshot = engine.snapshotAt("화", 660);
+        for (Map.Entry<Link, WalkMetrics> found : snapshot.getWalkMetrics().entrySet()) {
+            WalkMetrics metrics = found.getValue();
+            if (metrics.capacity <= 0 || metrics.source == null || metrics.source.isBlank()) continue;
+            QueryConversation.Turn current = followed.conversation().answer("여기 대기 인원은?",
+                    new QueryScreenContext("화", 660, null, found.getKey()), prompt, flow, noNetwork);
+            check.truth("여기는 이전 건물·시각 대신 화면의 선택 보행로와 전송 시각을 사용",
+                    current.answer().getFirstQuery() != null && current.answer().getFirstQuery().getSelectedLink() == found.getKey()
+                            && current.answer().getFirstQuery().getTimeMinutes() == 660
+                            && current.answer().getSummary().contains("진입 대기는 " + metrics.queued + "명"));
+            List<QueryFlow.SnapshotSection> sections = current.answer().getSnapshotSections();
+            check.truth("화면 맥락을 표시해도 답변 카드의 보행로 구분과 진입 대기 수치를 유지",
+                    sections.size() == 1 && sections.get(0).target() == QueryCondition.Target.WALK
+                            && !sections.get(0).rows().isEmpty()
+                            && sections.get(0).rows().get(0).getQueuedTotal() == metrics.queued);
+            return;
+        }
+        check.fail("화면 맥락 테스트에 사용할 등록 보행로 시나리오가 없습니다.");
+    }
+
+    private void shortQuestionQa(Assertions check, QueryPrompt prompt, QueryFlow flow, SimulationEngine engine)
+            throws InterruptedException {
+        QueryScreenContext screen = new QueryScreenContext("월", 9 * 60);
+        QueryPrompt.Prepared shortQuery = prompt.prepare("인문 11시 화");
+        QueryFlow.ChatAnswer answer = flow.answerShortSnapshot(shortQuery, screen);
+        ValidatedQuery query = answer.getFirstQuery();
+        int count = engine.snapshotAt("화", 660).getOccupancy().getBuildingCount(query.getBuilding());
+        check.truth("짧은 질문은 등록 별칭과 뒤쪽 요일을 인식해 건물 전체를 직접 조회",
+                shortQuery.hasShortSnapshot() && query.getPlaceDisplayName().equals("인문관")
+                        && query.getDay().equals("화") && query.getTimeMinutes() == 660
+                        && query.getType() == QueryCondition.Type.BUILDING_COUNT
+                        && answer.getLeadEvidence().getCount() == count && answer.getLeadEvidence().isRatioAvailable());
+        check.same("시간·장소 순서와 표기를 바꿔도 동일한 조회",
+                answer.getSummary(), flow.answerShortSnapshot(prompt.prepare("화요일 11:00 인문관"), screen).getSummary());
+        for (String input : new String[] {"인문11시화", "인문화요일11시", "인문(화)11시", "인문 11:0 화", "인문11:0화"}) {
+            check.same("붙여 쓰거나 괄호를 써도 같은 시점 조회: " + input,
+                    answer.getSummary(), flow.answerShortSnapshot(prompt.prepare(input), screen).getSummary());
+        }
+
+        QueryFlow.ChatAnswer floor = flow.answerShortSnapshot(prompt.prepare("인문 3층 11시 화"), screen);
+        check.truth("짧은 질문에서 층을 지정하면 해당 층만 조회",
+                floor.getFirstQuery().getType() == QueryCondition.Type.FLOOR_SNAPSHOT
+                        && floor.getFirstQuery().getSelectedFloor().getLevel() == 3
+                        && floor.getFirstQuery().getTimeMinutes() == 660);
+        QueryFlow.ChatAnswer current = flow.answerShortSnapshot(prompt.prepare("인문 지금"), screen);
+        check.truth("짧은 질문에 지금을 쓰면 화면 시각 사용", current.getFirstQuery().getDay().equals("월")
+                && current.getFirstQuery().getTimeMinutes() == 540);
+        QueryPrompt.Prepared several = prompt.prepare("인문 11시 14시 18시 수");
+        String[] results = flow.answerShortSnapshot(several, screen).getSummary().split("\\n");
+        check.truth("세 시각을 나열하면 같은 요일의 시각별 조회로 처리",
+                several.hasShortSnapshot() && results.length == 4
+                        && results[0].contains("인문관 건물 전체 · 수요일"));
+        int index = 1;
+        for (int minute : new int[] {660, 840, 1080}) {
+            int people = engine.snapshotAt("수", minute).getOccupancy().getBuildingCount(query.getBuilding());
+            check.truth("나열한 시각 순서대로 " + Schedule.formatTime(minute) + " 재실 인원과 점유율 표시",
+                    results[index].startsWith(Schedule.formatTime(minute) + " · " + people + "명 · 점유율 "));
+            index++;
+        }
+        QueryPrompt.Prepared paired = prompt.prepare("인문 월 11시 화 14시");
+        String[] pairedResults = flow.answerShortSnapshot(paired, screen).getSummary().split("\\n");
+        int monday = engine.snapshotAt("월", 660).getOccupancy().getBuildingCount(query.getBuilding());
+        int tuesday = engine.snapshotAt("화", 840).getOccupancy().getBuildingCount(query.getBuilding());
+        check.truth("요일을 각 시각 앞에 붙인 목록은 시점별 요일과 엔진 인원을 입력 순서로 표시",
+                paired.hasShortSnapshot() && pairedResults.length == 3
+                        && pairedResults[1].startsWith("월요일 11:00 · " + monday + "명")
+                        && pairedResults[2].startsWith("화요일 14:00 · " + tuesday + "명"));
+        for (String invalidTime : new String[] {"인문 11:60 화", "인문 11:000 화"}) {
+            try {
+                prompt.prepare(invalidTime);
+                check.fail("잘못된 분 표기를 허용함: " + invalidTime);
+            } catch (IllegalArgumentException expected) {
+                check.truth("잘못된 분 표기는 조회 전 거부: " + invalidTime, !expected.getMessage().isEmpty());
+            }
+        }
+        String reversed = flow.answerShortSnapshot(prompt.prepare("인문 18시 11시 수"), screen).getSummary();
+        check.truth("시각은 입력 순서대로 표시", reversed.indexOf("18:00") < reversed.indexOf("11:00"));
+        String expectedSeries = String.join("\n", results);
+        for (String input : new String[] {"인문 11시·14시·18시 수", "인문 11시/14시/18시 수",
+                "인문 11, 14, 18 수", "인문 11,14,18시 수", "인문 11시, 14시, 18시 수 혼잡도"}) {
+            check.same("시간 구분자와 지표 표기가 달라도 동일한 조회: " + input,
+                    expectedSeries, flow.answerShortSnapshot(prompt.prepare(input), screen).getSummary());
+        }
+        QueryPrompt.Prepared buildingComparison = prompt.prepare("인문 11시 14시 18시 수 비교");
+        String[] buildingTimes = flow.answerShortSnapshot(buildingComparison, screen).getSummary().split("\\n");
+        int firstCount = engine.snapshotAt("수", 660).getOccupancy().getBuildingCount(query.getBuilding());
+        int secondCount = engine.snapshotAt("수", 840).getOccupancy().getBuildingCount(query.getBuilding());
+        int thirdCount = engine.snapshotAt("수", 1080).getOccupancy().getBuildingCount(query.getBuilding());
+        check.truth("층 없이 세 시점을 비교할 때 건물 전체의 수치와 직전 시점 대비 증감을 표시",
+                buildingComparison.hasShortSnapshot() && buildingTimes.length == 4
+                        && buildingTimes[0].contains("인문관 건물 전체")
+                        && buildingTimes[1].startsWith("수요일 " + results[1])
+                        && buildingTimes[2].startsWith("수요일 " + results[2])
+                        && buildingTimes[3].startsWith("수요일 " + results[3])
+                        && buildingTimes[2].contains(String.format(java.util.Locale.ROOT, "직전 표시 시점 대비 %+d명", secondCount - firstCount))
+                        && buildingTimes[3].contains(String.format(java.util.Locale.ROOT, "직전 표시 시점 대비 %+d명", thirdCount - secondCount)));
+        String twoBuildingTimes = flow.answerShortSnapshot(prompt.prepare("인문 11시 14시 수 비교"), screen).getSummary();
+        check.same("건물 전체 두 시점 비교의 인원·점유율과 증감이 세 시점 비교의 첫 두 행과 같음",
+                String.join("\n", buildingTimes[0], buildingTimes[1], buildingTimes[2]), twoBuildingTimes);
+        try {
+            prompt.prepare("월 11시 화 14시 금 인문 3층 비교");
+            check.fail("시각이 빠진 금요일을 무시하고 두 시점 비교를 허용함");
+        } catch (IllegalArgumentException expected) {
+            check.truth("두 시점 비교에서도 짝이 빠진 요일은 조회 전에 확인", expected.getMessage().contains("시각이 빠진 요일"));
+        }
+        String joinedTimes = flow.answerShortSnapshot(prompt.prepare("인문 11시와 14시 수"), screen).getSummary();
+        check.truth("와로 연결한 시각도 일반 목록 조회", joinedTimes.contains(results[1]) && joinedTimes.contains(results[2]));
+        QueryFlow.ChatAnswer buildingCongestion = flow.answerShortSnapshot(prompt.prepare("인문 11시 수 혼잡도"), screen);
+        check.truth("층을 지정하지 않은 건물 혼잡도 질문은 같은 시각의 건물 전체 인원과 점유율을 사용",
+                buildingCongestion.getFirstQuery().getType() == QueryCondition.Type.BUILDING_COUNT
+                        && buildingCongestion.getLeadEvidence().getCount() == firstCount
+                        && buildingCongestion.getSummary().contains("점유율은"));
+        check.same("전체를 명시해도 같은 건물 혼잡도 조회", buildingCongestion.getSummary(),
+                flow.answerShortSnapshot(prompt.prepare("인문 수 11시 건물 전체 혼잡도"), screen).getSummary());
+        check.truth("가장 혼잡한 층을 명시하면 층 순위 조회를 유지",
+                !prompt.prepare("인문 수 11시 가장 혼잡한 층").hasShortSnapshot());
+        for (String input : new String[] {"인문 11월 25일 수요일 11시 인원", "인문 2월 30일 수요일 11시 인원",
+                "인문 2026년 11월 25일 수요일 11시 인원"}) {
+            try {
+                prompt.prepare(input);
+                check.fail("달력 날짜를 무시하고 주간 시뮬레이션을 조회함: " + input);
+            } catch (IllegalArgumentException expected) {
+                check.truth("달력 날짜를 빼고 요일·시각을 적도록 안내: " + input, expected.getMessage().contains("달력 날짜"));
+            }
+        }
+        try {
+            prompt.prepare("인문 수요일 11시 3층과 가장 혼잡한 층");
+            check.fail("단일 시점에서 두 번째 층 조건을 무시함");
+        } catch (IllegalArgumentException expected) {
+            check.truth("단일 시점에서도 특정 층 조회와 층 순위 조회를 함께 요청하면 확인",
+                    expected.getMessage().contains("층 번호를 빼고"));
+        }
+        check.truth("비교를 명시한 두 시점 질문은 기존 비교 경로로 처리",
+                !prompt.prepare("수요일 11시와 14시 인문 층별 점유율 비교해줘").hasShortSnapshot());
+        QueryPrompt.Prepared floorCompare = prompt.prepare("수요일 11시와 14시 인문 3층 비교해줘");
+        String comparison = "{\"query_type\":\"compare\",\"building_id\":\"B02\","
+                + "\"day\":\"수\",\"time\":\"11:00\",\"comparison_day\":\"수\",\"comparison_time\":\"14:00\","
+                + "\"targets\":[\"floor\"],\"metric\":\"occupancy_ratio\",\"floor\":\"3층\"}";
+        QueryFlow.ChatAnswer compared = flow.answerForChat(comparison, screen, floorCompare);
+        check.truth("특정 층 비교는 지정한 층의 두 시점만 계산",
+                compared.getFirstQuery() != null && compared.getSecondQuery() != null
+                        && compared.getFirstQuery().getSelectedFloor().getLevel() == 3
+                        && compared.getSecondQuery().getSelectedFloor().getLevel() == 3
+                        && compared.getEvidence().contains("[ID: 인문-3F]")
+                        && !compared.getEvidence().replace("[ID: 인문-3F]", "").contains("[ID: "));
+        check.truth("특정 층 비교에서 잘못된 층이나 층 누락을 거부",
+                flow.answerForChat(comparison.replace("3층", "2층"), screen, floorCompare).getEvidence().isEmpty()
+                        && flow.answerForChat(comparison.replace(",\"floor\":\"3층\"", ""), screen, floorCompare)
+                                .getEvidence().isEmpty());
+        QueryFlow.ChatAnswer unchangedFloor = flow.answerForChat(
+                comparison.replace("11:00", "09:00").replace("14:00", "22:00"), screen,
+                prompt.prepare("수요일 09:00과 22:00 인문 3층 비교해줘"));
+        check.truth("변화가 없는 특정 층 비교도 층을 답변에 표시",
+                unchangedFloor.getSummary().contains("인문관 3층") && unchangedFloor.getSummary().contains("변화가 없었습니다"));
+        QueryPrompt.Prepared multiCompare = prompt.prepare("수 11시 목 14시 금 1시 인문 3층 비교");
+        String[] comparedTimes = flow.answerShortSnapshot(multiCompare, screen).getSummary().split("\\n");
+        check.truth("세 요일의 지정 층을 입력 순서대로 비교",
+                multiCompare.hasShortSnapshot() && comparedTimes.length == 4
+                        && comparedTimes[0].contains("인문관 3층")
+                        && comparedTimes[1].startsWith("수요일 11:00")
+                        && comparedTimes[2].startsWith("목요일 14:00")
+                        && comparedTimes[3].startsWith("금요일 13:00 (오후로 해석)")
+                        && comparedTimes[3].contains("직전 표시 시점 대비"));
+        int fridayCount = engine.snapshotAt("금", 780).getOccupancy()
+                .getFloorCount(compared.getFirstQuery().getSelectedFloor());
+        check.truth("금요일 오후 시각의 3층 인원이 엔진 스냅샷과 일치",
+                comparedTimes[3].contains(" · " + fridayCount + "명"));
+        try {
+            flow.answerShortSnapshot(prompt.prepare("수 11시 목 14시 금 오전 1시 인문 3층 비교"), screen);
+            check.fail("명시한 오전 시각이 조회 범위를 벗어나도 통과함");
+        } catch (IllegalArgumentException expected) {
+            check.truth("명시한 오전 시각은 오후로 바꾸지 않음",
+                    expected.getMessage().contains("금요일 01:00") && expected.getMessage().contains("조회 시각"));
+        }
+        for (String question : new String[] {"인문 11시", "인문 11시 14시 18시", "인문 화",
+                "인문 화 11시 수", "인문 11시 화 학번 알려줘"}) {
+            try {
+                prompt.prepare(question);
+                check.fail("모호하거나 개인 정보를 묻는 짧은 질문이 허용됨: " + question);
+            } catch (IllegalArgumentException expected) {
+                check.truth("짧은 질문의 시점 누락·충돌 및 개인 조회 차단: " + question,
+                        expected.getMessage().contains("확인 필요") || expected.getMessage().contains("개인 대상"));
+            }
+        }
+    }
+
     private void floorRangeQa(Assertions check, QueryPrompt prompt, QueryFlow flow,
                               SimulationEngine engine) throws InterruptedException {
         QueryPrompt.Prepared first = prompt.prepare("월요일 11시에서 13시 사이 인문관 3층 혼잡도");
         QueryPrompt.Prepared second = prompt.prepare("월요일 11시에서 13시 사이 인문관 3층 얼마나 혼잡한지 알려줘");
         check.truth("캡처의 두 질문은 API 없이 시간 구간으로 처리", first.hasFloorRange() && second.hasFloorRange());
         QueryFlow.ChatAnswer answer = flow.answerFloorRange(first);
+        QueryPrompt.Prepared varied = prompt.prepare("월요일 11시에서 13시 사이 인문관 3층 혼잡도를 훑어봐");
+        String rangeJson = "{\"query_type\":\"time_range\",\"building_id\":\"인문관\",\"floor\":\"3층\","
+                + "\"day\":\"월\",\"time\":\"11:00\",\"end_time\":\"13:00\",\"targets\":[\"floor\"],\"metric\":\"occupancy_ratio\"}";
+        check.truth("낯선 표현의 구간 질문은 모델을 거침", !varied.hasFloorRange() && varied.getText().contains("time_range"));
+        check.same("모델과 단축 입력의 같은 구간은 같은 집계", answer.getSummary(),
+                flow.answerForChat(rangeJson, null, varied).getSummary());
+        for (String altered : new String[] {rangeJson.replace("13:00", "13:01"), rangeJson.replace("11:00", "11:01"),
+                rangeJson.replace("인문관", "공학관"), rangeJson.replace("3층", "2층"),
+                rangeJson.replace("time_range", "floor_snapshot").replace("\"end_time\":\"13:00\",", ""),
+                rangeJson.replace("occupancy_ratio", "count"), rangeJson.replace("\"day\":\"월\",", "\"day\":\"화\",")}) {
+            check.truth("질문과 달라진 모델 구간 조건은 실행하지 않음", flow.answerForChat(altered, null, varied).getFirstQuery() == null);
+        }
+        check.truth("질문 근거 없는 모델 구간은 실행하지 않음", flow.answerForChat(rangeJson, null).getFirstQuery() == null);
         check.same("두 가지 표현은 같은 구간 결과", answer.getSummary(), flow.answerFloorRange(second).getSummary());
         check.same("부터·까지 표기도 같은 구간 결과", answer.getSummary(), flow.answerFloorRange(
                 prompt.prepare("월요일 11시부터 13시까지 인문관 3층 혼잡도")).getSummary());
         check.same("물결표도 같은 구간 결과", answer.getSummary(), flow.answerFloorRange(
                 prompt.prepare("월요일 11:00~13:00 인문관 3층 혼잡도")).getSummary());
+        check.same("첫 시각의 단위를 생략해도 같은 구간 결과", answer.getSummary(), flow.answerFloorRange(
+                prompt.prepare("인문 3층 11~13시 월")).getSummary());
 
         Floor floor = answer.getFirstQuery().getSelectedFloor();
         int expectedPeak = -1;
@@ -1074,8 +1461,38 @@ public class QueryTest implements TestSuite {
                         && answer.getLeadEvidence().getCount() == expectedPeak && answer.getEvidence().contains("121회")
                         && answer.getSummary().contains(String.format(java.util.Locale.ROOT, "평균 재실 인원은 %.1f명", sum / 121.0)));
 
+        QueryFlow.ChatAnswer whole = flow.answerFloorRange(prompt.prepare("화 11:00~13:00 인문"));
+        for (String input : new String[] {"화 11~13:00 인문", "화 11시부터 13시까지 인문 평균 혼잡도",
+                "인문 화 11:00~13 혼잡도"}) {
+            check.same("건물 전체 시간 구간의 시각·지표를 다르게 써도 동일한 조회: " + input,
+                    whole.getSummary(), flow.answerFloorRange(prompt.prepare(input)).getSummary());
+        }
+        ValidatedQuery wholeQuery = whole.getFirstQuery();
+        int buildingPeak = -1;
+        int buildingPeakTime = -1;
+        int buildingSum = 0;
+        for (int time = 660; time <= 780; time++) {
+            int people = engine.snapshotAt("화", time).getOccupancy().getBuildingCount(wholeQuery.getBuilding());
+            buildingSum += people;
+            if (people > buildingPeak) {
+                buildingPeak = people;
+                buildingPeakTime = time;
+            }
+        }
+        check.truth("층을 생략한 범위는 건물 전체 인원과 점유율을 엔진으로 집계",
+                wholeQuery.getType() == QueryCondition.Type.BUILDING_COUNT && wholeQuery.getSelectedFloor() == null
+                        && wholeQuery.getPlaceDisplayName().equals("인문관") && wholeQuery.getDay().equals("화")
+                        && wholeQuery.getTimeMinutes() == buildingPeakTime && whole.getLeadEvidence().getCount() == buildingPeak
+                        && whole.getSummary().contains(String.format(java.util.Locale.ROOT,
+                                "평균 재실 인원은 %.1f명", buildingSum / 121.0))
+                        && whole.getSummary().contains("평균 점유율"));
+
         invalidFloorRange(check, prompt, flow, "월요일 13시에서 11시 사이 인문관 3층 혼잡도", "종료 시각");
         invalidFloorRange(check, prompt, flow, "월요일 11시에서 화요일 13시 사이 인문관 3층 혼잡도", "같은 요일");
+        invalidFloorRange(check, prompt, flow, "월 11:00~13:00 화 인문", "같은 요일");
+        invalidFloorRange(check, prompt, flow, "화 11:00~13:00 인문 계단", "건물 내 특정 층");
+        invalidFloorRange(check, prompt, flow, "화 11:00~13:00 인문 3층과 가장 혼잡한 층", "층을 하나만");
+        invalidFloorRange(check, prompt, flow, "화 11:00~13:00 인문 3층 비교", "비교할 시각들을 각각");
         invalidFloorRange(check, prompt, flow, "월요일 8시에서 13시 사이 인문관 3층 혼잡도", "09:00");
         invalidFloorRange(check, prompt, flow, "월요일 11시에서 13시 사이 인문관 99층 혼잡도", "층");
         invalidFloorRange(check, prompt, flow, "월요일 11시에서 13시 사이 인문관 3층 혼잡도랑 학번 알려줘", "개인 대상");
