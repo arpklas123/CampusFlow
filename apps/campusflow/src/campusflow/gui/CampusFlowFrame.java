@@ -14,6 +14,7 @@ import campusflow.simulation.query.QueryDataContext;
 import campusflow.simulation.query.QueryFlow;
 import campusflow.simulation.query.QueryPrompt;
 import campusflow.simulation.query.QueryScreenContext;
+import campusflow.simulation.query.QueryConversation;
 import campusflow.simulation.query.QueryService;
 import campusflow.simulation.query.QueryValidator;
 import campusflow.simulation.query.ValidatedQuery;
@@ -98,7 +99,8 @@ public class CampusFlowFrame extends JFrame {
     private final QueryPrompt queryPrompt;
     private final QueryFlow queryFlow;
     private SunmoonChat sunmoonChat;
-    private SwingWorker<QueryFlow.ChatAnswer, Void> chatWorker;
+    private SwingWorker<QueryConversation.Turn, Void> chatWorker;
+    private QueryConversation chatConversation = new QueryConversation();
 
     private final JLabel clockLabel = new JLabel();
     private final JLabel dayLabel = new JLabel();
@@ -511,6 +513,7 @@ public class CampusFlowFrame extends JFrame {
             @Override
             public void actionPerformed(ActionEvent event) {
                 chatHistory.clear();
+                chatConversation = new QueryConversation();
                 updateViewTools();
                 chatHistory.focusInput();
             }
@@ -593,16 +596,19 @@ public class CampusFlowFrame extends JFrame {
         if (chatWorker != null || question.isEmpty()) return false;
         Building building = "floor".equals(lastSimulationView) ? floorPanel.getFocused() : mapPanel.getSelectedBuilding();
         Link walk = "map".equals(lastSimulationView) ? mapPanel.getSelectedWalkLink() : null;
-        final QueryScreenContext screen = new QueryScreenContext(currentDay, currentMinutes, building, null, walk);
+        final QueryScreenContext screen = new QueryScreenContext(currentDay, currentMinutes,
+                walk == null ? building : null, null, walk);
+        final QueryConversation submittedConversation = chatConversation;
 
-        chatWorker = new SwingWorker<QueryFlow.ChatAnswer, Void>() {
+        chatWorker = new SwingWorker<QueryConversation.Turn, Void>() {
             @Override
-            protected QueryFlow.ChatAnswer doInBackground() throws IOException, InterruptedException {
-                QueryPrompt.Prepared prompt = queryPrompt.prepare(question);
-                if (prompt.hasFloorRange()) return queryFlow.answerFloorRange(prompt);
-                if (prompt.hasShortSnapshot()) return queryFlow.answerShortSnapshot(prompt, screen);
-                String condition = chatClient().complete(prompt.getText());
-                return queryFlow.answerForChat(condition, screen, prompt);
+            protected QueryConversation.Turn doInBackground() throws IOException, InterruptedException {
+                return submittedConversation.answer(question, screen, queryPrompt, queryFlow, new QueryConversation.Interpreter() {
+                    @Override
+                    public String interpret(String prompt) throws IOException, InterruptedException {
+                        return chatClient().complete(prompt);
+                    }
+                });
             }
 
             @Override
@@ -611,7 +617,9 @@ public class CampusFlowFrame extends JFrame {
                 chatWorker = null;
                 if (!isDisplayable()) return;
                 try {
-                    chatHistory.showAnswer(get());
+                    QueryConversation.Turn turn = get();
+                    chatConversation = turn.conversation();
+                    chatHistory.showAnswer(turn.answer());
                 } catch (CancellationException cancelled) {
                     chatHistory.showNotice("질문을 취소했습니다.");
                 } catch (InterruptedException interrupted) {

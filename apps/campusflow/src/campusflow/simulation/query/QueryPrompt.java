@@ -72,6 +72,7 @@ public final class QueryPrompt {
                     + "\\d{1,2}\\s*분|\\d{1,2}:\\d{1,2}(?!\\d)|(?:지하\\s*|[Bb])?\\d{1,2}\\s*층)");
     private static final Pattern QUERY_TOKEN = Pattern.compile("[\\p{L}\\p{M}\\p{N}]+");
     private static final Pattern QUERY_SEPARATOR = Pattern.compile("[\\s\\p{Z}\\p{P}~]*");
+    private static final Pattern MODEL_QUERY_WORD = Pattern.compile("훑어(?:봐|봐줘|봐주세요|주세요)");
     private static final Pattern NUMBERED_PERSONAL_LOOKUP = Pattern.compile(
             "\\p{N}{6,}(?:의|은|는|이|가)?(?:시간표|수강(?:과목|내역)?|성적(?:표)?|학점|시험점수|점수|출석(?:기록|내역)?|"
                     + "현재위치|위치|어디(?:에|서|로)?|동선|이동(?:경로|기록)|수업(?:시간|일정))");
@@ -97,6 +98,11 @@ public final class QueryPrompt {
 
     /** 개인정보 검사를 거친 질문에서 모델 입력과 응답 대조용 조건을 함께 만든다. */
     public Prepared prepare(String question) {
+        validateInput(question);
+        return prepareChecked(question);
+    }
+
+    void validateInput(String question) {
         if (question == null || question.isBlank()) {
             throw new IllegalArgumentException("해석할 질문이 필요합니다.");
         }
@@ -106,25 +112,34 @@ public final class QueryPrompt {
         if (containsIndividualLookupIntent(question)) {
             throw new IllegalArgumentException("개인 대상 조회 요청은 지원하지 않습니다.");
         }
+    }
+
+    Prepared prepareChecked(String question) {
         String normalized = QueryQuestion.normalizeInput(LEADING_CONVERSATIONAL_PREFIX.matcher(question).replaceFirst(""));
         List<String> registeredPlaces = placesByLength();
         String outsideKnownFields = outsideKnownFields(normalized, registeredPlaces);
-        if (!containsOnlySupportedQueryTerms(outsideKnownFields)) {
+        Vocabulary vocabulary = queryVocabulary(outsideKnownFields);
+        if (vocabulary == Vocabulary.UNSUPPORTED) {
             throw new IllegalArgumentException(
                     "지원 범위 밖 표현이 포함되어 요청을 전송하지 않았습니다. 장소·시각과 조회할 집계 항목만 입력해 주세요.");
         }
         QueryQuestion verified = new QueryQuestion(normalized, registeredPlaces);
-        if (verified.hasFloorRange() || verified.hasShortSnapshot()) {
+        verified.checkMissingField();
+        if (vocabulary == Vocabulary.STANDARD && (verified.hasFloorRange() || verified.hasShortSnapshot())) {
             return new Prepared(null, verified);
         }
-        if (!SUPPORTED_AGGREGATE_INTENT.matcher(normalized).find()) {
+        if (!verified.hasFloorRange() && !SUPPORTED_AGGREGATE_INTENT.matcher(normalized).find()) {
             throw new IllegalArgumentException("캠퍼스 혼잡도·이동 인원·시점 비교·현재 선택 결과 질문만 지원합니다.");
         }
         String prompt = "CampusFlow 질문을 조회 조건 JSON 객체 하나로 변환하세요. "
                 + "JSON 이외의 설명이나 코드 블록은 출력하지 마세요. "
                 + "허용 필드: query_type, day, time, comparison_day, comparison_time, "
-                + "use_screen_time, comparison_use_screen_time, building_id, floor, targets, metric. "
-                + "query_type 허용값은 building_count, floor_snapshot, snapshot_rank, compare, current_summary 다섯 개입니다. "
+                + "use_screen_time, comparison_use_screen_time, building_id, floor, targets, metric, end_time. "
+                + "query_type 허용값은 building_count, floor_snapshot, snapshot_rank, compare, current_summary, time_range입니다. "
+                + "같은 요일에서 연속된 시간 구간의 집계를 물으면 time_range와 day, time(시작), end_time(종료)을 쓰세요. "
+                + "time_range의 targets는 [\"floor\"]입니다. 특정 층이 명시되면 floor는 필수이며, "
+                + "건물 전체인 경우에만 floor를 생략하고 metric=count를 쓰세요. "
+                + "end_time은 time_range에서만 쓰세요. 각각의 시점을 비교하는 질문은 time_range가 아닙니다. "
                 + "건물에 사람이 얼마나 모였는지 묻는 단일 시점 질문은 building_count, targets=[\"floor\"], metric=count입니다. "
                 + "층·계단·보행로 중 어느 곳이 가장 혼잡한지나 순위를 물을 때 snapshot_rank를 쓰세요. "
                 + "특정 층은 floor_snapshot과 targets=[\"floor\"]로 지정하고 floor에는 '5층' 같은 층 표기를 쓰세요. "
@@ -164,6 +179,9 @@ public final class QueryPrompt {
                 + "{\"query_type\":\"building_count\",\"building_id\":\"예시관\",\"day\":\"화\",\"time\":\"11:00\",\"targets\":[\"floor\"],\"metric\":\"count\"}. "
                 + "'예시관에서 제일 북적이는 층이 어디야?' → "
                 + "{\"query_type\":\"snapshot_rank\",\"building_id\":\"예시관\",\"use_screen_time\":true,\"targets\":[\"floor\"],\"metric\":\"occupancy_ratio\"}. "
+                + "'수요일 10시부터 11시까지 예시관 5층 혼잡도를 훑어봐' → "
+                + "{\"query_type\":\"time_range\",\"building_id\":\"예시관\",\"floor\":\"5층\",\"day\":\"수\","
+                + "\"time\":\"10:00\",\"end_time\":\"11:00\",\"targets\":[\"floor\"],\"metric\":\"occupancy_ratio\"}. "
                 + "예시 장소와 시각을 실제 질문에 복사하지 마세요. "
                 + "지원되지 않는 요청은 비슷한 기능으로 바꾸지 말고 확인이 필요하다고 답하세요. "
                 + "실제 현재 시각 값은 제공되지 않으므로 이를 임의로 채우지 마세요. "
@@ -185,7 +203,7 @@ public final class QueryPrompt {
             this.question = question;
         }
 
-        public boolean hasFloorRange() { return question.hasFloorRange(); }
+        public boolean hasFloorRange() { return text == null && question.hasFloorRange(); }
         public boolean hasShortSnapshot() { return question.hasShortSnapshot(); }
 
         public String getText() {
@@ -246,24 +264,29 @@ public final class QueryPrompt {
     }
 
     /** 외부로 보낼 질문에는 등록 장소·시점·층과 지원 집계 어휘만 허용한다. */
-    private boolean containsOnlySupportedQueryTerms(String outsideKnownFields) {
+    private Vocabulary queryVocabulary(String outsideKnownFields) {
         Matcher tokens = QUERY_TOKEN.matcher(outsideKnownFields);
         int cursor = 0;
+        Vocabulary vocabulary = Vocabulary.STANDARD;
         while (tokens.find()) {
             if (!QUERY_SEPARATOR.matcher(outsideKnownFields.substring(cursor, tokens.start())).matches()) {
-                return false;
+                return Vocabulary.UNSUPPORTED;
             }
             String token = tokens.group().toLowerCase(Locale.ROOT);
-            if (token.matches("\\d+") || !SUPPORTED_QUERY_WORD.matcher(token).matches()) {
-                return false;
+            if (!SUPPORTED_QUERY_WORD.matcher(token).matches()) {
+                if (!MODEL_QUERY_WORD.matcher(token).matches()) return Vocabulary.UNSUPPORTED;
+                vocabulary = Vocabulary.MODEL_EXPRESSION;
             }
             cursor = tokens.end();
         }
-        return QUERY_SEPARATOR.matcher(outsideKnownFields.substring(cursor)).matches();
+        return QUERY_SEPARATOR.matcher(outsideKnownFields.substring(cursor)).matches()
+                ? vocabulary : Vocabulary.UNSUPPORTED;
     }
 
+    private enum Vocabulary { STANDARD, MODEL_EXPRESSION, UNSUPPORTED }
+
     /** 장소 이름 안의 일부 문자열이 먼저 치환되지 않도록 긴 이름부터 반환한다. */
-    private List<String> placesByLength() {
+    List<String> placesByLength() {
         List<String> names = new java.util.ArrayList<String>(placeNames());
         names.sort((first, second) -> Integer.compare(second.length(), first.length()));
         return names;

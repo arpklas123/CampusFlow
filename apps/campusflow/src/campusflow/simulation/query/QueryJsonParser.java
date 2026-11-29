@@ -23,10 +23,32 @@ public final class QueryJsonParser {
     }
 
     QueryCondition parse(String json, boolean questionUsesScreenTime) {
+        return parse(read(json), questionUsesScreenTime);
+    }
+
+    QueryRequest parseRequest(String json, boolean questionUsesScreenTime) {
+        Map<String, Object> values = read(json);
+        if (!"time_range".equals(values.get("query_type"))) {
+            return QueryRequest.single(parse(values, questionUsesScreenTime));
+        }
+        int end = time(values, "end_time", true);
+        values.remove("end_time");
+        values.put("query_type", values.containsKey("floor") ? "floor_snapshot" : "building_count");
+        QueryCondition start = parse(values, false);
+        if (start.usesScreenTime() || end <= start.getTimeMinutes()) {
+            throw new IllegalArgumentException("같은 요일의 시작 시각과 종료 시각을 지정해 주세요.");
+        }
+        return QueryRequest.range(start, end);
+    }
+
+    private Map<String, Object> read(String json) {
         if (json == null || json.length() > MAX_LENGTH) {
             throw new IllegalArgumentException("조회 조건 JSON 길이가 올바르지 않습니다.");
         }
-        Map<String, Object> values = new Reader(json).readObject();
+        return new Reader(json).readObject();
+    }
+
+    private QueryCondition parse(Map<String, Object> values, boolean questionUsesScreenTime) {
         for (String key : values.keySet()) {
             if (!FIELDS.contains(key)) throw new IllegalArgumentException("허용되지 않은 조회 조건 필드입니다: " + key);
         }
