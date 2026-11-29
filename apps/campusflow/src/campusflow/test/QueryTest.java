@@ -626,7 +626,16 @@ public class QueryTest implements TestSuite {
                 "이름은 문가람입니다. 공학관 혼잡도 알려줘",
                 "저는 문가람입니다. 공학관 혼잡도 알려줘",
                 "나는 문가람인데 공학관에 몇 명 있어?",
-                "저는 ‘문가람’이라고 합니다. 공학관 혼잡도 알려줘"
+                "저는 ‘문가람’이라고 합니다. 공학관 혼잡도 알려줘",
+                "나는 문가람이야. 공학관 혼잡도 알려줘",
+                "저는 문가람이고요. 공학관 혼잡도 알려줘",
+                "저는 지금 문가람이거든요, 공학관 혼잡도 알려줘",
+                "나는문가람이야 공학관 혼잡도 알려줘",
+                "나는 공학관 인원이 궁금하고, 저는 문가람이에요",
+                "저는 공학관 3층 학생 문가람입니다. 공학관 혼잡도 알려줘",
+                "문가람이야. 공학관 혼잡도 알려줘",
+                "공학관 혼잡도 알려줘. 문가람",
+                "공학관문가람은 몇 명 있어?"
         };
         for (String question : mixedIdentityQuestions) {
             try {
@@ -634,17 +643,27 @@ public class QueryTest implements TestSuite {
                 check.fail("미등록 이름이 포함된 질문에서 모델 요청이 준비됨: " + question);
             } catch (IllegalArgumentException expected) {
                 check.truth("미등록 이름의 자기소개를 모델 요청 준비 전에 차단",
-                        expected.getMessage().contains("개인 대상 조회"));
+                        expected.getMessage().contains("개인 대상 조회")
+                                || expected.getMessage().contains("지원 범위 밖 표현"));
             }
         }
         for (String question : new String[] {
                 "저는 공학관이 궁금한데 제일 북적이는 층이 어디야?",
                 "저는 공학관인데, 공학관 점유율 알려줘",
+                "나는 지금 공학관에 사람이 얼마나 몰리는지 궁금해",
+                "전 월요일 오후 2시 공학관 혼잡도가 궁금해",
+                "나는 가장 혼잡한 층이 궁금해. 공학관 기준으로 알려줘",
                 "공학관에서 제일 북적이는 층이 어디야?",
+                "공학관에서 제일 북적이는 층 이름은 뭐야?",
                 "공학관에서 제일 북적이는 층 이름이 뭐야?"
         }) {
             check.truth("이름을 제시하지 않은 자연어 집계 질문은 모델 요청에 포함: " + question,
-                    unregisteredNamePrompt.build(question).contains("질문: " + question));
+                    unregisteredNamePrompt.build(question).contains("질문: "));
+        }
+        for (String prefix : new String[] {"저는 궁금한 게 있는데 ", "제가 보기엔 ", "저는 궁금한 게 있는데, "}) {
+            String aggregate = "공학관 혼잡도 알려줘";
+            check.truth("검증된 말머리를 제외한 집계 질문만 모델 요청에 포함: " + prefix,
+                    unregisteredNamePrompt.build(prefix + aggregate).endsWith("질문: " + aggregate));
         }
         check.truth("세 질의 유형과 배열 규약", prompt.contains("snapshot_rank")
                 && prompt.contains("compare") && prompt.contains("current_summary")

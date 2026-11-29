@@ -83,10 +83,7 @@ final class QueryQuestion {
         String remaining = text;
         String foundPlace = null;
         for (String name : registeredPlaces) {
-            Pattern alias = Pattern.compile("(?<![\\p{L}\\p{N}])" + Pattern.quote(name)
-                    + "(?=(?:(?:에서|에)(?:는|도|만)?|은|는|이|가|의|을|를)?(?:$|[\\s\\p{P}])"
-                    + "|\\d{1,2}(?:\\s*[시층]|:\\d{1,2}(?!\\d))|[월화수목금토일]요일)");
-            Matcher match = alias.matcher(remaining);
+            Matcher match = registeredPlacePattern(name).matcher(remaining);
             if (!match.find()) continue;
             if (foundPlace != null) {
                 throw new IllegalArgumentException("확인 필요: 조회할 장소 하나를 지정해 주세요.");
@@ -170,6 +167,12 @@ final class QueryQuestion {
                 && points.size() > 1 && explicitTimes != points.size()) {
             throw new IllegalArgumentException("확인 필요: 여러 시점을 조회할 때는 요일과 시각을 직접 적어 주세요.");
         }
+    }
+
+    static Pattern registeredPlacePattern(String name) {
+        return Pattern.compile("(?<![\\p{L}\\p{N}])" + Pattern.quote(name)
+                + "(?=(?:(?:에서|에)(?:는|도|만)?|은|는|이|가|의|을|를|인데|이고)?(?:$|[\\s\\p{P}])"
+                + "|\\d{1,2}(?:\\s*[시층]|:\\d{1,2}(?!\\d))|[월화수목금토일]요일)");
     }
 
     private void readTimes(String text) {
