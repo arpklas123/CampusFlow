@@ -86,6 +86,51 @@ public final class QueryFlow {
         return new ChatAnswer(summary, evidence, peak.getQuery(), null, row);
     }
 
+    /** 건물과 시각만 입력한 집계 질문을 조회한다. */
+    public ChatAnswer answerShortSnapshot(QueryPrompt.Prepared prompt, QueryScreenContext screen) throws InterruptedException {
+        if (!prompt.hasShortSnapshot()) throw new IllegalArgumentException("장소와 시각을 입력해 주세요.");
+        QueryQuestion question = prompt.question;
+        List<QueryCondition> conditions = question.shortSnapshotConditions(service.getDayStartMinutes(), service.getDayEndMinutes());
+        if (conditions.size() == 1) return snapshotAnswer(validator.validate(conditions.get(0), screen));
+        boolean comparing = question.hasMultiTimeComparison();
+        boolean showDayPerRow = comparing || question.hasMultipleWeekdays();
+        StringBuilder summary = new StringBuilder();
+        QueryEvidenceRow previous = null;
+        for (int i = 0; i < conditions.size(); i++) {
+            if (Thread.currentThread().isInterrupted()) throw new InterruptedException();
+            ValidatedQuery query = validator.validate(conditions.get(i), screen);
+            String time = Schedule.formatTime(query.getTimeMinutes());
+            String dayAndTime = query.getDay() + "요일 " + time;
+            QueryEvidenceRow row;
+            try {
+                row = service.query(query).getFloorRows().get(0);
+            } catch (IllegalArgumentException invalidTime) {
+                throw new IllegalArgumentException(dayAndTime + " · " + invalidTime.getMessage(), invalidTime);
+            }
+            if (summary.length() == 0) {
+                summary.append(query.getPlaceDisplayName()).append(' ').append(row.getDisplayName()).append(" · ");
+                if (comparing) summary.append("시뮬레이션 비교 (입력 순서)");
+                else if (showDayPerRow) summary.append("시뮬레이션 조회 (입력 순서)");
+                else summary.append(query.getDay()).append("요일 시뮬레이션");
+            }
+            summary.append('\n').append(showDayPerRow ? dayAndTime : time);
+            if (question.wasInterpretedAsAfternoon(i, query.getTimeMinutes())) summary.append(" (오후로 해석)");
+            summary.append(" · ").append(row.getCount()).append("명");
+            if (row.isRatioAvailable()) {
+                summary.append(String.format(Locale.ROOT, " · 점유율 %.1f%%", row.getRatio() * 100.0));
+            }
+            if (comparing && previous != null) {
+                QueryComparisonRow change = new QueryComparisonRow(previous, row);
+                summary.append(String.format(Locale.ROOT, " · 직전 표시 시점 대비 %+d명", change.getCountDifference()));
+                if (previous.isRatioAvailable() && row.isRatioAvailable()) {
+                    summary.append(String.format(Locale.ROOT, ", %+.1f%%p", change.getRatioDifference() * 100.0));
+                }
+            }
+            previous = row;
+        }
+        return new ChatAnswer(summary.toString(), "");
+    }
+
     /** 앱 채팅은 사용자 문장에서 확인한 조건도 모델 응답과 대조한다. */
     public ChatAnswer answerForChat(String conditionJson, QueryScreenContext screen, QueryPrompt.Prepared prompt) {
         String clarification = clarificationMessage(conditionJson);
@@ -102,12 +147,7 @@ public final class QueryFlow {
                         formatter.formatComparison(result), result.getFirst().getQuery(),
                         result.getSecond().getQuery());
             }
-            QueryResult result = service.query(query);
-            boolean emptyRank = isEmptyRank(result);
-            QueryEvidenceRow lead = emptyRank ? null : leadEvidence(result);
-            String summary = emptyRank ? emptyRankSummary(query) : formatSnapshotSummary(result, lead);
-            return new ChatAnswer(summary, formatter.format(result),
-                    result.getQuery(), null, lead);
+            return snapshotAnswer(query);
         } catch (IllegalArgumentException invalidCondition) {
             String message = invalidCondition.getMessage();
             String question = clarificationMessage(message);
@@ -122,6 +162,14 @@ public final class QueryFlow {
             }
             return new ChatAnswer("조회 조건을 확인해 주세요: " + message, "");
         }
+    }
+
+    private ChatAnswer snapshotAnswer(ValidatedQuery query) {
+        QueryResult result = service.query(query);
+        boolean emptyRank = isEmptyRank(result);
+        QueryEvidenceRow lead = emptyRank ? null : leadEvidence(result);
+        String summary = emptyRank ? emptyRankSummary(query) : formatSnapshotSummary(result, lead);
+        return new ChatAnswer(summary, formatter.format(result), result.getQuery(), null, lead);
     }
 
     private boolean isEmptyRank(QueryResult result) {
@@ -198,7 +246,9 @@ public final class QueryFlow {
         String time = query.getDay() + "요일 " + Schedule.formatTime(query.getTimeMinutes());
         if (row == null) return query.getPlaceDisplayName() + "의 " + time + " 조회 결과가 없습니다.";
         if (query.getType() == QueryCondition.Type.BUILDING_COUNT) {
-            return time + " 기준 " + query.getPlaceDisplayName() + " 전체 재실 인원은 " + row.getCount() + "명입니다.";
+            String headcount = time + " 기준 " + query.getPlaceDisplayName() + " 전체 재실 인원은 " + row.getCount() + "명입니다.";
+            if (!row.isRatioAvailable()) return headcount + " 정원 정보가 없어 점유율은 계산할 수 없습니다.";
+            return headcount + String.format(Locale.ROOT, " 점유율은 %.1f%%입니다.", row.getRatio() * 100.0);
         }
         if (row.isWalk()) {
             return query.getPlaceDisplayName() + " " + row.getDisplayName() + "의 " + time

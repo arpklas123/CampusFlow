@@ -66,8 +66,8 @@ public final class QueryJsonParser {
         }
         String building = string(values, "building_id", type != QueryCondition.Type.CURRENT_SUMMARY);
         String floor = string(values, "floor", type == QueryCondition.Type.FLOOR_SNAPSHOT);
-        if (floor != null && type != QueryCondition.Type.FLOOR_SNAPSHOT) {
-            throw new IllegalArgumentException("층 지정은 단일 층 조회에서만 사용할 수 있습니다.");
+        if (floor != null && type != QueryCondition.Type.FLOOR_SNAPSHOT && type != QueryCondition.Type.COMPARE) {
+            throw new IllegalArgumentException("층 지정은 단일 층 조회와 두 시점 비교에 사용할 수 있습니다.");
         }
         String metric = string(values, "metric", true);
         QueryCondition.Metric parsedMetric;

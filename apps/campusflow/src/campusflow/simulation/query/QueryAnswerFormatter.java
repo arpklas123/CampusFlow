@@ -50,16 +50,18 @@ public final class QueryAnswerFormatter {
 
         int compared = increased + decreased + unchanged;
         boolean walkChanged = hasWalkChange(result.getWalkRows());
+        String place = first.getSelectedFloor() == null ? first.getPlaceDisplayName()
+                : first.getPlaceDisplayName() + " " + first.getSelectedFloor().getDisplayLabel();
         if (compared == 0 && unavailable > 0 && !walkChanged) {
-            return first.getPlaceDisplayName() + "은 정원 정보가 없어 " + firstTime + "과 "
+            return place + "은 정원 정보가 없어 " + firstTime + "과 "
                     + secondTime + "의 점유율을 비교할 수 없습니다.";
         }
         if ((compared == 0 || (increased == 0 && decreased == 0)) && !walkChanged) {
             if (unavailable > 0) {
-                return first.getPlaceDisplayName() + "은 확인 가능한 대상에서 변화가 없었습니다. "
+                return place + "은 확인 가능한 대상에서 변화가 없었습니다. "
                         + "정원 미정 대상 " + unavailable + "곳은 점유율을 비교할 수 없습니다.";
             }
-            return first.getPlaceDisplayName() + "은 " + firstTime + "과 " + secondTime
+            return place + "은 " + firstTime + "과 " + secondTime
                     + " 사이에 비교 기준상 변화가 없었습니다.";
         }
         if (hasWalk && hasNonWalk) {

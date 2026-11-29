@@ -15,39 +15,77 @@ import java.util.regex.Pattern;
 /** 사용자 문장에 명시된 조건을 모델 응답과 독립적으로 읽고 대조한다. */
 final class QueryQuestion {
     private static final Pattern TIME = Pattern.compile(
-            "(?<day>[월화수목금토일])(?:요일|(?=\\s+(?:오전|오후|\\d)))"
-                    + "|(?:(?<period>오전|오후)\\s*)?(?<hour>\\d{1,2})(?::(?<colon>\\d{2})|\\s*시(?:\\s*(?<minute>\\d{1,2})\\s*분)?)"
+            "(?<![\\p{L}\\p{N}])(?<day>[월화수목금토일])(?:요일|(?=$|[\\s\\p{P}]))"
+                    + "|(?:(?<period>오전|오후)\\s*)?(?<hour>\\d{1,2})(?::(?<colon>\\d{1,2})(?!\\d)|\\s*시(?:\\s*(?<minute>\\d{1,2})\\s*분)?)"
                     + "|(?<named>정오|자정)|(?<screen>지금|현재(?:\\s*화면)?)");
     private static final Pattern FLOOR = Pattern.compile("(?<![0-9])(?:지하\\s*|[Bb])?\\d{1,2}\\s*층");
+    private static final Pattern SHORT_REMAINDER = Pattern.compile("(?:[\\s\\p{P}]|와|과)*");
+    private static final Pattern LIST_METRIC = Pattern.compile(
+            "(?:(?:건물\\s*)?전체\\s*)?(?:혼잡도|점유율|인원)(?:을|를)?(?:\\s*알려줘)?");
+    private static final Pattern JOINED_WEEKDAY = Pattern.compile(
+            "(?<=시|분|:\\d{1,2})(?=[월화수목금토일](?:요일|$|[\\s\\p{P}]))");
+    private static final Pattern BARE_HOURS = Pattern.compile(
+            "(?<![\\p{L}\\p{N}:])((?:\\d{1,2}\\s*[,·/]\\s*)+\\d{1,2})(?:\\s*시)?(?![\\p{L}\\p{N}:])");
+    private static final Pattern BARE_RANGE_START = Pattern.compile(
+            "(?<![\\p{L}\\p{N}:])(\\d{1,2})(?=\\s*[~–-]\\s*\\d{1,2}(?:\\s*시|:\\d{1,2}(?!\\d)))");
+    private static final Pattern BARE_RANGE_END = Pattern.compile(
+            "((?:\\d{1,2}:\\d{1,2}|\\d{1,2}\\s*시)\\s*[~–-]\\s*\\d{1,2})(?![\\d:]|\\s*[시분])");
     private static final Pattern COUNT = Pattern.compile("몇\\s*명|인원|사람\\s*수");
     private static final Pattern RANK = Pattern.compile("가장|제일|순위|상위");
     private static final Pattern RATIO = Pattern.compile("점유율|혼잡");
     private static final Pattern COMPARE = Pattern.compile("비교|차이|변화|보다|증가|감소|중\\s*언제");
+    private static final Pattern COMPACT_COMPARISON = Pattern.compile("비교(?:해(?:\\s*(?:줘|주세요))?)?");
     private static final Pattern RANGE_CONNECTOR = Pattern.compile(
             "\\s*(?:에서|부터|[~–-])\\s*(?:[월화수목금토일](?:요일)?\\s*)?");
     private static final Pattern SELECTION = Pattern.compile("선택(?:한|된|\\s*결과|\\s*대상)");
     private static final Pattern RELATIVE = Pattern.compile("(?:내일|어제|오늘)|\\d+\\s*분\\s*(?:뒤|후|전)");
+    private static final Pattern CALENDAR_DATE = Pattern.compile("(?:\\d{4}\\s*년|\\d{1,2}\\s*월\\s*\\d{1,2}\\s*일)");
 
     private final String place;
     private final String floor;
     private final QueryCondition.Type type;
     private final QueryCondition.Metric metric;
+    private final boolean shortSnapshot;
+    private final boolean multiTimeComparison;
     private final Set<QueryCondition.Target> targets = EnumSet.noneOf(QueryCondition.Target.class);
     private final List<TimePoint> points = new ArrayList<TimePoint>();
-    private boolean explicitDay;
+    private int explicitDays;
     private boolean missingDay;
+    private boolean unpairedDay;
     private boolean rangeConnector;
+
+    static String normalizeInput(String question) {
+        String text = Normalizer.normalize(question, Normalizer.Form.NFKC);
+        text = JOINED_WEEKDAY.matcher(text).replaceAll(" ");
+        text = BARE_RANGE_START.matcher(text).replaceAll("$1시");
+        text = BARE_RANGE_END.matcher(text).replaceAll("$1시");
+        Matcher hours = BARE_HOURS.matcher(text);
+        StringBuilder result = new StringBuilder();
+        while (hours.find()) {
+            StringBuilder times = new StringBuilder();
+            for (String hour : hours.group(1).split("\\s*[,·/]\\s*")) {
+                if (times.length() > 0) times.append(", ");
+                times.append(hour).append('시');
+            }
+            hours.appendReplacement(result, Matcher.quoteReplacement(times.toString()));
+        }
+        return hours.appendTail(result).toString();
+    }
 
     QueryQuestion(String question, List<String> registeredPlaces) {
         String text = Normalizer.normalize(question, Normalizer.Form.NFKC);
         if (RELATIVE.matcher(text).find()) {
             throw new IllegalArgumentException("확인 필요: 조회할 장소와 요일·시각을 명시해 주세요.");
         }
+        if (CALENDAR_DATE.matcher(text).find()) {
+            throw new IllegalArgumentException("확인 필요: 시뮬레이션은 요일과 시각으로 조회합니다. 달력 날짜를 빼고 입력해 주세요.");
+        }
         String remaining = text;
         String foundPlace = null;
         for (String name : registeredPlaces) {
             Pattern alias = Pattern.compile("(?<![\\p{L}\\p{N}])" + Pattern.quote(name)
-                    + "(?=(?:(?:에서|에)(?:는|도|만)?|은|는|이|가|의|을|를)?(?:$|[\\s\\p{P}]))");
+                    + "(?=(?:(?:에서|에)(?:는|도|만)?|은|는|이|가|의|을|를)?(?:$|[\\s\\p{P}])"
+                    + "|\\d{1,2}(?:\\s*[시층]|:\\d{1,2}(?!\\d))|[월화수목금토일]요일)");
             Matcher match = alias.matcher(remaining);
             if (!match.find()) continue;
             if (foundPlace != null) {
@@ -58,7 +96,8 @@ final class QueryQuestion {
         }
         place = foundPlace;
 
-        Matcher floorMatch = FLOOR.matcher(TIME.matcher(remaining).replaceAll(" "));
+        String withoutTime = TIME.matcher(remaining).replaceAll(" ");
+        Matcher floorMatch = FLOOR.matcher(withoutTime);
         floor = floorMatch.find() ? floorMatch.group().replaceAll("\\s+", "") : null;
         if (floor != null && floorMatch.find()) {
             throw new IllegalArgumentException("확인 필요: 조회할 층 하나를 지정해 주세요.");
@@ -72,15 +111,30 @@ final class QueryQuestion {
         boolean ranking = RANK.matcher(remaining).find();
         readTimes(remaining);
         int explicitTimes = explicitTimeCount();
+        String withoutFloor = FLOOR.matcher(withoutTime).replaceAll(" ");
+        String shortRemainder = withoutFloor;
+        if (explicitTimes > 1 || targets.isEmpty()) {
+            shortRemainder = LIST_METRIC.matcher(shortRemainder).replaceAll(" ");
+        }
+        boolean compareRequested = COMPARE.matcher(remaining).find();
+        boolean singleFloor = floor != null && !withoutFloor.contains("층")
+                && targets.equals(EnumSet.of(QueryCondition.Target.FLOOR));
+        boolean buildingComparison = targets.isEmpty() && explicitTimes >= 2
+                && SHORT_REMAINDER.matcher(COMPACT_COMPARISON.matcher(shortRemainder).replaceAll(" ")).matches();
+        boolean floorComparison = singleFloor && explicitTimes > 2;
+        multiTimeComparison = place != null && !ranking && (buildingComparison || floorComparison)
+                && !rangeConnector && compareRequested && explicitTimes == points.size();
+        shortSnapshot = multiTimeComparison || (place != null && !points.isEmpty() && !rangeConnector
+                && SHORT_REMAINDER.matcher(shortRemainder).matches());
         if (rangeConnector) {
-            type = QueryCondition.Type.FLOOR_SNAPSHOT;
-        } else if (COMPARE.matcher(remaining).find() || explicitTimes > 1) {
+            type = floor == null ? QueryCondition.Type.BUILDING_COUNT : QueryCondition.Type.FLOOR_SNAPSHOT;
+        } else if (!shortSnapshot && (compareRequested || explicitTimes > 1)) {
             type = QueryCondition.Type.COMPARE;
         } else if (SELECTION.matcher(remaining).find()) {
             type = QueryCondition.Type.CURRENT_SUMMARY;
         } else if (floor != null) {
             type = QueryCondition.Type.FLOOR_SNAPSHOT;
-        } else if (!ranking && targets.isEmpty() && countRequested) {
+        } else if (shortSnapshot || !ranking && targets.isEmpty() && countRequested) {
             type = QueryCondition.Type.BUILDING_COUNT;
         } else if (ranking || place != null && (ratioRequested || !targets.isEmpty())) {
             type = QueryCondition.Type.SNAPSHOT_RANK;
@@ -90,68 +144,120 @@ final class QueryQuestion {
         metric = targets.contains(QueryCondition.Target.WALK) || countRequested && !ratioRequested
                 ? QueryCondition.Metric.COUNT : ratioRequested && !countRequested
                 ? QueryCondition.Metric.OCCUPANCY_RATIO : null;
-        if (missingDay || (explicitDay && explicitTimes == 0)) {
+        if (missingDay || (explicitDays > 0 && explicitTimes == 0)) {
             String missing = explicitTimes == 0 ? "시각" : "요일";
             throw new IllegalArgumentException("확인 필요: 조회할 " + missing + "을 알려주세요.");
+        }
+        if (!rangeConnector && explicitDays > 1 && unpairedDay) {
+            throw new IllegalArgumentException("확인 필요: 시각이 빠진 요일에도 조회할 시각을 적어 주세요.");
+        }
+        if (floor != null && withoutFloor.contains("층") && (ranking || rangeConnector || compareRequested || explicitTimes > 1)) {
+            throw new IllegalArgumentException("확인 필요: 조회할 층을 하나만 지정해 주세요. "
+                    + "가장 혼잡한 층을 찾으려면 층 번호를 빼고 시점 하나를 적어 주세요.");
         }
         if (type == QueryCondition.Type.COMPARE && points.size() != 2) {
             throw new IllegalArgumentException("확인 필요: 비교할 두 시점의 요일과 시각을 알려주세요.");
         }
-        if (rangeConnector) validateFloorRange();
+        if (rangeConnector) {
+            validateFloorRange();
+            if (compareRequested) {
+                throw new IllegalArgumentException("확인 필요: 비교할 시각들을 각각 적어 주세요. "
+                        + "시간 구간으로 조회하면 평균과 최대를 표시합니다.");
+            }
+        }
+        if (shortSnapshot && explicitDays > 1 && explicitDays != explicitTimes) {
+            throw new IllegalArgumentException("확인 필요: 여러 요일을 조회할 때는 각 시각 앞에 요일을 적어 주세요.");
+        }
+        if (shortSnapshot && !multiTimeComparison
+                && points.size() > 1 && explicitTimes != points.size()) {
+            throw new IllegalArgumentException("확인 필요: 여러 시점을 조회할 때는 요일과 시각을 직접 적어 주세요.");
+        }
     }
 
     private void readTimes(String text) {
         String day = null;
         Matcher matcher = TIME.matcher(text);
         String onlyDay = null;
-        int dayCount = 0;
         while (matcher.find()) {
             if (matcher.group("day") != null) {
                 onlyDay = matcher.group("day");
-                dayCount++;
+                explicitDays++;
             }
         }
-        if (dayCount == 1) day = onlyDay;
+        if (explicitDays == 1) day = onlyDay;
         matcher.reset();
         int previousTimeEnd = -1;
+        boolean dayNeedsTime = false;
         while (matcher.find()) {
             if (matcher.group("day") != null) {
+                if (dayNeedsTime) unpairedDay = true;
                 day = matcher.group("day");
-                explicitDay = true;
+                dayNeedsTime = true;
             } else if (matcher.group("screen") != null) {
                 if (points.isEmpty() || !points.get(points.size() - 1).screen()) {
-                    points.add(new TimePoint(null, -1, true));
+                    points.add(new TimePoint(null, -1, true, false));
                 }
             } else {
                 if (day == null) missingDay = true;
                 if (previousTimeEnd >= 0 && RANGE_CONNECTOR.matcher(text.substring(previousTimeEnd, matcher.start())).matches()) {
                     rangeConnector = true;
                 }
-                points.add(new TimePoint(day, minutes(matcher), false));
+                boolean unqualifiedHour = matcher.group("hour") != null
+                        && matcher.group("period") == null && matcher.group("colon") == null;
+                points.add(new TimePoint(day, minutes(matcher), false, unqualifiedHour));
+                dayNeedsTime = false;
                 previousTimeEnd = matcher.end();
             }
         }
+        unpairedDay |= dayNeedsTime;
     }
 
     private void validateFloorRange() {
-        if (points.size() != 2 || explicitTimeCount() != 2 || !points.get(0).day().equals(points.get(1).day())) {
+        if (points.size() != 2 || explicitTimeCount() != 2
+                || (explicitDays > 1 && unpairedDay) || !points.get(0).day().equals(points.get(1).day())) {
             throw new IllegalArgumentException("같은 요일의 시작 시각과 종료 시각을 지정해 주세요.");
         }
         if (points.get(0).minutes() >= points.get(1).minutes()) {
             throw new IllegalArgumentException("종료 시각은 시작 시각보다 늦어야 합니다.");
         }
-        if (place == null || floor == null || targets.size() != 1 || !targets.contains(QueryCondition.Target.FLOOR)) {
-            throw new IllegalArgumentException("시간 구간을 조회할 건물과 층을 하나씩 지정해 주세요.");
+        if (place == null || (floor == null ? !targets.isEmpty()
+                : !targets.equals(EnumSet.of(QueryCondition.Target.FLOOR)))) {
+            throw new IllegalArgumentException("시간 구간을 조회할 건물 또는 건물 내 특정 층을 지정해 주세요.");
         }
     }
 
     boolean hasFloorRange() { return rangeConnector; }
 
+    boolean hasShortSnapshot() { return shortSnapshot; }
+
+    boolean hasMultiTimeComparison() { return multiTimeComparison; }
+
+    boolean hasMultipleWeekdays() { return explicitDays > 1; }
+
+    List<QueryCondition> shortSnapshotConditions(int start, int end) {
+        List<QueryCondition> queries = new ArrayList<QueryCondition>();
+        for (TimePoint time : points) {
+            int minute = time.minutes();
+            if (multiTimeComparison && floor != null && time.unqualifiedHour() && minute > 0 && minute < 12 * 60
+                    && minute < start && minute + 12 * 60 >= start && minute + 12 * 60 <= end) {
+                minute += 12 * 60;
+            }
+            queries.add(new QueryCondition(type, time.day(), minute, time.screen(), null, -1, false,
+                    place, java.util.Collections.singletonList(QueryCondition.Target.FLOOR),
+                    floor == null ? QueryCondition.Metric.COUNT : QueryCondition.Metric.OCCUPANCY_RATIO, floor));
+        }
+        return queries;
+    }
+
+    boolean wasInterpretedAsAfternoon(int index, int minute) { return points.get(index).minutes() != minute; }
+
     QueryCondition floorRangeStart() {
         TimePoint start = points.get(0);
-        return new QueryCondition(QueryCondition.Type.FLOOR_SNAPSHOT, start.day(), start.minutes(), false,
+        QueryCondition.Metric rangeMetric = floor == null ? QueryCondition.Metric.COUNT
+                : metric == null ? QueryCondition.Metric.OCCUPANCY_RATIO : metric;
+        return new QueryCondition(type, start.day(), start.minutes(), false,
                 null, -1, false, place, java.util.Collections.singletonList(QueryCondition.Target.FLOOR),
-                metric == null ? QueryCondition.Metric.OCCUPANCY_RATIO : metric, floor);
+                rangeMetric, floor);
     }
 
     int floorRangeEnd() { return points.get(1).minutes(); }
@@ -208,6 +314,7 @@ final class QueryQuestion {
                 || (metric != null && result.getMetric() != metric)
                 || (!targets.isEmpty() && (targets.size() != result.getTargets().size()
                 || !targets.containsAll(result.getTargets())))
+                || (type == QueryCondition.Type.COMPARE && floor == null && selected != null)
                 || (floor != null && validator.resolveFloor(building, floor) != selected)) {
             throw new IllegalArgumentException("확인 필요: 질문의 장소·대상·지표와 해석한 조회 조건이 다릅니다.");
         }
@@ -228,5 +335,5 @@ final class QueryQuestion {
         if (!matches) throw new IllegalArgumentException("확인 필요: 질문의 요일·시각 또는 비교 순서가 해석 결과와 다릅니다.");
     }
 
-    private record TimePoint(String day, int minutes, boolean screen) {}
+    private record TimePoint(String day, int minutes, boolean screen, boolean unqualifiedHour) {}
 }
