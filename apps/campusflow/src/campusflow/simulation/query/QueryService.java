@@ -147,7 +147,8 @@ public final class QueryService {
     private List<QueryEvidenceRow> floorRows(ValidatedQuery query, SimulationSnapshot snapshot) {
         List<QueryEvidenceRow> rows = new ArrayList<QueryEvidenceRow>();
         for (Floor floor : query.getBuilding().getFloors()) {
-            if (query.getType() == QueryCondition.Type.CURRENT_SUMMARY && floor != query.getSelectedFloor()) continue;
+            if (query.getType() == QueryCondition.Type.CURRENT_SUMMARY
+                    && query.getSelectedFloor() != null && floor != query.getSelectedFloor()) continue;
             int count = snapshot.getOccupancy().getFloorCount(floor);
             int capacity = floor.getCapacity();
             boolean available = capacity > 0;
@@ -163,7 +164,8 @@ public final class QueryService {
     private List<QueryEvidenceRow> stairRows(ValidatedQuery query, SimulationSnapshot snapshot) {
         List<QueryEvidenceRow> rows = new ArrayList<QueryEvidenceRow>();
         for (Link link : collectStairs(query.getBuilding())) {
-            if (query.getType() == QueryCondition.Type.CURRENT_SUMMARY && link != query.getSelectedLink()) continue;
+            if (query.getType() == QueryCondition.Type.CURRENT_SUMMARY
+                    && query.getSelectedLink() != null && link != query.getSelectedLink()) continue;
             int count = snapshot.getOccupancy().getLinkCount(link);
             int capacity = link.getCapacity();
             boolean available = capacity > 0;

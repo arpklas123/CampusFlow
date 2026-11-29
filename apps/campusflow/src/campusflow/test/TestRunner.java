@@ -45,6 +45,7 @@ public class TestRunner {
         suites.add(new ElevatorGroupTest());
         suites.add(new CampusGroupElevatorTest());
         suites.add(new DormDisplayNameTest());
+        suites.add(new SunmoonChatTest());
         suites.add(new QueryTest());
 
         int totalChecks = 0;
