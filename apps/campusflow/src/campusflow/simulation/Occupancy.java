@@ -27,7 +27,7 @@ public class Occupancy {
         queuedLinks.put(link, (old == null ? 0 : old) + count);
     }
 
-    /** 호기 전체의 동시 이용 수요. 평균 대기 모델이므로 실제 객실 탑승 인원이 아니다. */
+    /** 호기 간선 인원 합계. 평균 대기 모드에서는 이용 수요, 사건 운행 모드에서는 실제 모델 탑승이다. */
     public int getElevatorDemand(Elevator elevator) {
         return elevatorCount(linkCounts, elevator);
     }

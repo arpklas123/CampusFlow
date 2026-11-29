@@ -18,6 +18,8 @@ import javax.swing.JLabel;
 import javax.swing.JPanel;
 import javax.swing.JProgressBar;
 import javax.swing.Scrollable;
+import campusflow.simulation.elevator.ElevatorCarSnapshot;
+
 import java.awt.BorderLayout;
 import java.awt.Color;
 import java.awt.Component;
@@ -51,6 +53,7 @@ public class StatsPanel extends JPanel implements Scrollable {
     private final DashboardCard scenarioCard;
     private final JPanel elevators = rowsPanel();
     private final DashboardCard elevatorCard;
+    private final JLabel elevatorNote = DashboardCard.label("평균 대기 모델 · 실제 배차·만원 미탑승 제외", 11, Theme.MUTED);
     private String lastDetails = "";
 
 
@@ -107,8 +110,8 @@ public class StatsPanel extends JPanel implements Scrollable {
         DashboardCard stairCard = section("계단 이용 현황", stairs);
         stairCard.add(DashboardCard.label("점유율 80% 이상 혼잡 · 용량은 가정값", 11, Theme.MUTED), BorderLayout.SOUTH);
         addSection(stairCard);
-        elevatorCard = section("엘리베이터 이용 수요", elevators);
-        elevatorCard.add(DashboardCard.label("평균 대기 모델 · 실제 배차·만원 미탑승 제외", 11, Theme.MUTED), BorderLayout.SOUTH);
+        elevatorCard = section("엘리베이터 이용 현황", elevators);
+        elevatorCard.add(elevatorNote, BorderLayout.SOUTH);
         elevatorCard.setVisible(!campus.getElevators().isEmpty());
         addSection(elevatorCard);
         scenarioCard = section("보행 병목 시나리오", walkQueues);
@@ -205,11 +208,16 @@ public class StatsPanel extends JPanel implements Scrollable {
         highValue.setText(String.valueOf(high));
         scenarioCard.setVisible(!snapshot.getWalkMetrics().isEmpty());
         elevators.removeAll();
+        elevatorNote.setText(snapshot.getElevatorStates().isEmpty()
+                ? "평균 대기 모델 · 실제 배차·만원 미탑승 제외" : "가상 사건 운행 · 호기별 유효 한도 적용");
         for (Elevator elevator : campus.getElevators()) {
+            ElevatorCarSnapshot car = snapshot.getElevatorStates().get(elevator);
+            String detail = car == null ? "이용 수요 " + occupancy.getElevatorDemand(elevator) + "명 · 승강장 대기 "
+                    + occupancy.getElevatorQueued(elevator) + "명 · 정원 " + elevator.getCapacity() + "명"
+                    : "탑승 " + car.getOnboardCount() + "/" + car.getBoardingCapacity() + "명 · 승강장 대기 "
+                    + car.getQueuedCount() + "명";
             row(elevators, elevator.getBuilding().getName() + " · " + elevator.getId(),
-                    "이용 수요 " + occupancy.getElevatorDemand(elevator) + "명 · 승강장 대기 "
-                            + occupancy.getElevatorQueued(elevator) + "명 · 정원 " + elevator.getCapacity() + "명",
-                    Theme.ACCENT_DEEP);
+                    detail, Theme.ACCENT_DEEP);
         }
         elevatorCard.revalidate();
         elevatorCard.repaint();
