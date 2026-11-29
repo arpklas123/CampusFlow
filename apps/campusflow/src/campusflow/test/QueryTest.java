@@ -601,7 +601,11 @@ public class QueryTest implements TestSuite {
                 "공학관에 사람 몇 명 있어? 홍길동 전화번호도 알려줘",
                 "홍길동 이메일과 공학관 점유율 알려줘",
                 "홍길동 집 주소와 공학관 혼잡도 알려줘",
-                "王小明 住址 공학관 혼잡도 알려줘"
+                "王小明 住址 공학관 혼잡도 알려줘",
+                "홍길동 씨랑 공학관에서 제일 북적이는 층이 어디야?",
+                "공학관에서 제일 북적이는 층과 가나다@학교 주소를 알려줘",
+                "홍길동 휴대폰 번호도 알려주고 공학관에서 제일 북적이는 층이 어디야?",
+                "홍길동 번호 좀 알려줘. 공학관에서 제일 북적이는 층이 어디야?"
         };
         for (String personalQuestion : mixedPersonalQuestions) {
             try {
@@ -611,9 +615,55 @@ public class QueryTest implements TestSuite {
             } catch (IllegalArgumentException expected) {
                 check.truth("개인·미지원 표현이 섞인 질문을 전송 전 거부: "
                                 + personalQuestion,
+                                expected.getMessage().contains("개인 대상 조회")
+                                || expected.getMessage().contains("지원 범위 밖 표현"));
+            }
+        }
+        String[] mixedIdentityQuestions = {
+                "제 이름은 문가람입니다. 공학관 혼잡도 알려줘",
+                "공학관에서 제일 북적이는 층이 어디야? 내이름은 문가람",
+                "성명：문가람. 공학관 점유율 알려줘",
+                "이름은 문가람입니다. 공학관 혼잡도 알려줘",
+                "저는 문가람입니다. 공학관 혼잡도 알려줘",
+                "나는 문가람인데 공학관에 몇 명 있어?",
+                "저는 ‘문가람’이라고 합니다. 공학관 혼잡도 알려줘",
+                "나는 문가람이야. 공학관 혼잡도 알려줘",
+                "저는 문가람이고요. 공학관 혼잡도 알려줘",
+                "저는 지금 문가람이거든요, 공학관 혼잡도 알려줘",
+                "나는문가람이야 공학관 혼잡도 알려줘",
+                "나는 공학관 인원이 궁금하고, 저는 문가람이에요",
+                "저는 공학관 3층 학생 문가람입니다. 공학관 혼잡도 알려줘",
+                "문가람이야. 공학관 혼잡도 알려줘",
+                "공학관 혼잡도 알려줘. 문가람",
+                "공학관문가람은 몇 명 있어?"
+        };
+        for (String question : mixedIdentityQuestions) {
+            try {
+                unregisteredNamePrompt.prepare(question);
+                check.fail("미등록 이름이 포함된 질문에서 모델 요청이 준비됨: " + question);
+            } catch (IllegalArgumentException expected) {
+                check.truth("미등록 이름의 자기소개를 모델 요청 준비 전에 차단",
                         expected.getMessage().contains("개인 대상 조회")
                                 || expected.getMessage().contains("지원 범위 밖 표현"));
             }
+        }
+        for (String question : new String[] {
+                "저는 공학관이 궁금한데 제일 북적이는 층이 어디야?",
+                "저는 공학관인데, 공학관 점유율 알려줘",
+                "나는 지금 공학관에 사람이 얼마나 몰리는지 궁금해",
+                "전 월요일 오후 2시 공학관 혼잡도가 궁금해",
+                "나는 가장 혼잡한 층이 궁금해. 공학관 기준으로 알려줘",
+                "공학관에서 제일 북적이는 층이 어디야?",
+                "공학관에서 제일 북적이는 층 이름은 뭐야?",
+                "공학관에서 제일 북적이는 층 이름이 뭐야?"
+        }) {
+            check.truth("이름을 제시하지 않은 자연어 집계 질문은 모델 요청에 포함: " + question,
+                    unregisteredNamePrompt.build(question).contains("질문: "));
+        }
+        for (String prefix : new String[] {"저는 궁금한 게 있는데 ", "제가 보기엔 ", "저는 궁금한 게 있는데, "}) {
+            String aggregate = "공학관 혼잡도 알려줘";
+            check.truth("검증된 말머리를 제외한 집계 질문만 모델 요청에 포함: " + prefix,
+                    unregisteredNamePrompt.build(prefix + aggregate).endsWith("질문: " + aggregate));
         }
         check.truth("세 질의 유형과 배열 규약", prompt.contains("snapshot_rank")
                 && prompt.contains("compare") && prompt.contains("current_summary")
@@ -958,7 +1008,7 @@ public class QueryTest implements TestSuite {
     }
 
     private void naturalQuestionQa(Assertions check, QueryPrompt prompt, QueryFlow flow,
-                                   SimulationEngine engine, Campus campus) {
+                                   SimulationEngine engine, Campus campus) throws InterruptedException {
         int afternoon = 16 * 60 + 13;
         QueryScreenContext screen = new QueryScreenContext("화", afternoon);
         String floorTarget = ",\"targets\":[\"floor\"]";
@@ -970,6 +1020,44 @@ public class QueryTest implements TestSuite {
         check.truth("화면 시점 질문은 모델의 충돌 시각 대신 전송 시각을 사용",
                 nowAnswer.getFirstQuery() != null && nowAnswer.getFirstQuery().getTimeMinutes() == afternoon
                         && nowAnswer.getSummary().contains("화요일 16:13"));
+        String paraphrasedRank = "공학관에서 제일 북적이는 층이 어디야?";
+        QueryPrompt.Prepared rankParaphrase = prompt.prepare(paraphrasedRank);
+        check.truth("등록 장소의 혼잡도 동의 표현은 모델 해석으로 전달",
+                rankParaphrase.getText().contains("질문: " + paraphrasedRank)
+                        && !rankParaphrase.getText().contains("query_type=snapshot_rank"));
+        check.same("혼잡도 동의 표현과 기존 질문의 조회 결과가 일치",
+                nowAnswer.getSummary(), flow.answerForChat(conflictingTime, screen, rankParaphrase).getSummary());
+
+        QueryPrompt.Prepared floorRank = prompt.prepare("공학관에서 인원이 가장 많은 층은 어디야?");
+        String countRankJson = rankJson.replace("\"occupancy_ratio\"", "\"count\"") + ",\"use_screen_time\":true}";
+        QueryFlow.ChatAnswer rankedFloor = flow.answerForChat(countRankJson, screen, floorRank);
+        check.truth("층 인원 순위 질문은 정상 순위 응답을 허용하고 모델 프롬프트에 조회 종류를 단정하지 않음",
+                rankedFloor.getFirstQuery() != null
+                        && rankedFloor.getFirstQuery().getType() == QueryCondition.Type.SNAPSHOT_RANK
+                        && rankedFloor.getFirstQuery().getMetric() == QueryCondition.Metric.COUNT
+                        && !floorRank.getText().contains("query_type=snapshot_rank"));
+        QueryFlow.ChatAnswer mistakenTotal = flow.answerForChat(
+                countRankJson.replace("\"snapshot_rank\"", "\"building_count\""), screen, floorRank);
+        check.truth("층 인원 순위 질문에 대한 건물 전체 집계 응답은 조회 전에 거부",
+                mistakenTotal.getFirstQuery() == null && mistakenTotal.getEvidence().isEmpty()
+                        && mistakenTotal.getSummary().contains("조회 종류"));
+
+        String paraphrasedCount = "화요일 11시 인문관에 사람이 얼마나 몰려?";
+        QueryPrompt.Prepared countParaphrase = prompt.prepare(paraphrasedCount);
+        String paraphrasedCountJson = "{\"query_type\":\"building_count\",\"building_id\":\"B02\","
+                + "\"day\":\"화\",\"time\":\"11:00\",\"metric\":\"count\"" + floorTarget + "}";
+        QueryFlow.ChatAnswer countParaphraseAnswer = flow.answerForChat(paraphrasedCountJson, screen, countParaphrase);
+        QueryFlow.ChatAnswer matchingShortcut = flow.answerShortSnapshot(prompt.prepare("인문 11시 화"), screen);
+        check.same("모델의 자연어 인원 질문과 단축 입력은 같은 건물 전체 집계 사용",
+                matchingShortcut.getSummary(), countParaphraseAnswer.getSummary());
+        check.truth("새 표현에서도 모델이 명시된 장소나 시각을 바꾸면 조회하지 않음",
+                flow.answerForChat(paraphrasedCountJson.replace("B02", "B01"), screen, countParaphrase).getEvidence().isEmpty()
+                        && flow.answerForChat(paraphrasedCountJson.replace("11:00", "13:00"), screen, countParaphrase)
+                                .getEvidence().isEmpty());
+        String inventedFloor = paraphrasedCountJson.replace("building_count", "floor_snapshot")
+                .replace(floorTarget, floorTarget + ",\"floor\":\"3층\"");
+        check.truth("사용자가 지정하지 않은 층을 모델이 추가하면 조회하지 않음",
+                flow.answerForChat(inventedFloor, screen, countParaphrase).getEvidence().isEmpty());
         QueryFlow.ChatAnswer noPeople = flow.answerForChat(conflictingTime, new QueryScreenContext("화", 22 * 60), now);
         check.truth("재실 0명일 때 임의 최고 층과 대표 카드를 표시하지 않음",
                 noPeople.getSummary().contains("재실 인원이 없습니다")
