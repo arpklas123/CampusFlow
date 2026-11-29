@@ -1,5 +1,9 @@
 # CampusFlow 현재 아키텍처
 
+## 계단·엘리베이터 선택 API (2026-11-29)
+
+`ModeChoicePlanner`는 한 그룹에 대해 보행·계단 경로와 WALK 접근/한 번 승차/WALK 이탈 경로를 생성하고 명시적 예상 비용으로 선택한다. `ModeChoiceJourneyPlan`은 선택 기록과 기존 `CampusJourneyPlan`을 만들어 `CampusElevatorSimulation`에 전달한다. 경로 탐색은 선택 전용이며 기존 `RouteFinder`의 평균 대기 경로와 캐시를 변경하지 않는다. 고정 예상 대기/방향 가중치와 실제 사건 시간을 분리하며 임의 조회·동시 호출에 공유 가변 상태를 사용하지 않는다. Main/GUI·복수 그룹·보행 병목은 아직 미통합이다. 계약·예시는 [선택 모델](../models/ELEVATOR_MODE_CHOICE.md)을 따른다. 현재 러너는 23묶음이며 아래 과거 기준 표와 구분한다.
+
 ## C920 두 대의 3차원 출입 측정 검토
 
 2026-11-15 후속: Grounding DINO tiny의 문 후보 검출과 영상 윤곽·스테레오 기하 검사·운영자 승인 경로를 추가했다. 초기 설정용이며 Pi 라이브 추론과 분리된다. [자동 문 설정](../../../vision/docs/AUTO_DOOR.md)을 따른다. 생성 이미지 기능 시험은 확인했으나 실제 문 탐지 정확도는 여전히 미검증이다.

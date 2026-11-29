@@ -17,3 +17,5 @@ docs/                전체 목차·출처 원본·공통 결함/검증 이력
 결과 연계는 파일/API/DB 계약으로 다룬다. 현재 Java는 CSV 입력이며 비전은 SQLite 원장까지 구현됐다. 비전의 송신기·서버 수집 API·MySQL 테이블과 Java 자동 조회는 미구현이다. 기존 PostgreSQL CSV 적재는 별도 보조 도구의 이력/기능으로 유지한다.
 
 루트 [자료 출처](data/SOURCES.md)와 [품질 기록](quality/DEFECTS.md)은 하나의 원본이다. 앱별 README에서 이 공통 기록으로 연결한다. 과거 경로와 수치는 아카이브 작성 시점의 기록일 수 있다.
+
+2026-11-29 Java 선택 정책: [계단·엘베 선택 모델](../apps/campusflow/docs/models/ELEVATOR_MODE_CHOICE.md)은 후보 경로 → 명시적 비용 비교 → 고정 `CampusJourneyPlan` → 기존 한 그룹 사건 운행을 연결하는 별도 API다. 선택용 가중치/예상 시간과 실제 운행 시간을 구분한다. 복수 그룹·보행 병목·Main/GUI 통합은 후속이며 비전·DB 경계는 바꾸지 않는다.
