@@ -1,5 +1,7 @@
 # CampusFlow 현재 아키텍처
 
+2026-11-30 후속: [초 단위 Swing 재생](../models/ELEVATOR_SECONDS_PLAYBACK.md)은 SimulationEngine.snapshotAtSeconds → EventCampusSimulation → 학생/보행/칸의 동일 시각 조회를 사용한다. GUI 초 커서와 System.nanoTime 경과시간×배속은 계산 사건을 변경하지 않으며 위치만 실제 이동 구간에서 연속 계산한다. 기본 평균 대기 모드/분 단위 추이·Export는 유지한다. 현재 러너는30묶음이다.
+
 2026-11-29 후속: [Main·GUI·Export 연결](../models/ELEVATOR_APP_TIMELINE.md)은 `--elevator-events`에서 ElevatorEventLoader/AreaLoader → SimulationEngine/EventCampusSimulation → CampusJourneyPlanner → CampusElevatorSimulation의 주간 사건 기록을 기존 Occupancy·WalkMetrics와 불변 호기 상태로 변환한다. 층/통계 화면은 실제 모델 탑승과 유효 한도를 표시한다. 기본 실행은 유지하며 현재 러너는29묶음이다. 아래 이전 단계의 미연결/테스트 수는 당시 기준이다.
 
 2026-11-29 [객실 면적 제한](../models/ELEVATOR_AREA_LIMIT.md): 불변 면적 프로필을 실행 설정에 선택적으로 연결하고 단일 코어/그룹 배차가 같은 유효 한도를 쓴다. 스냅샷은 등록 정원/유효 한도/면적 점유율을 구분한다. [학교 호기별 입력](../models/SCHOOL_ELEVATOR_AREA_SCENARIO.md)은 io의 CSV 로더 → model의 불변 프로필 맵 → simulation의 명시적 변환으로 연결한다. 재게시 파생 면적/1인0.21㎡ 가정/사용자 선택 순간 상한80%이며 실측/기본값이 아니다. 현재 러너는 28묶음이다. Main/GUI 연결은 후속이다.

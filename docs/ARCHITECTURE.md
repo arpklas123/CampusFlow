@@ -1,5 +1,7 @@
 # 모노레포 아키텍처
 
+2026-11-30 후속: [엘베 칸의 초 단위 Swing 재생](../apps/campusflow/docs/models/ELEVATOR_SECONDS_PLAYBACK.md)은 기존 사건 기록을 같은 double 초로 조회해 학생/보행/칸을 표시한다. 초 커서는 GUI에만 두고 읽기 전용 엔진/분 추이 경계를 유지한다. HTML·DB·비전 연결은 변경하지 않는다.
+
 2026-11-29 후속: [Java 앱 연결](../apps/campusflow/docs/models/ELEVATOR_APP_TIMELINE.md)은 `--elevator-events`에서 명시적 호기별 운행/면적 입력과 기존 시간표를 Main·GUI·Export에 연결한다. io → model → 사건 엔진 → 기존 스냅샷 경계를 유지하며 생성 시 요일별 기록을 동결한다. 기본 평균 대기 실행은 유지한다. 아래 미연결 기록은 이전 단계 기준이며 DB/비전 경계는 바꾸지 않는다.
 
 2026-11-29 [객실 면적 제한](../apps/campusflow/docs/models/ELEVATOR_AREA_LIMIT.md)은 Java 실행 설정의 선택적 불변 입력이다. 등록 사양과 유효 탑승 한도를 구분해 코어/배차/스냅샷에 일관되게 적용한다. [학교 호기별 시나리오](../apps/campusflow/docs/models/SCHOOL_ELEVATOR_AREA_SCENARIO.md)는 재게시 치수/파생 면적·명시적 1인 면적·사용자 선택 순간 상한80%를 각 호기에 연결한다. io → model 입력과 simulation 변환 경계를 지키며 Main/GUI·Export는 후속이다.

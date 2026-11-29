@@ -140,6 +140,8 @@ java -cp out campusflow.Verify [엘리베이터 설정 CSV]
 
 사건 운행은 첫 인자 `--elevator-events`로 선택하며 뒤에 운행·면적 시나리오 위치 인자를 추가합니다. [실행 인자와 상태/출력 계약](../models/ELEVATOR_APP_TIMELINE.md)을 따릅니다. 기본 인자 형식은 유지합니다.
 
+사건 모드의 초 단위 Swing 조회와 CSV 시각은 [초 단위 계약](../models/ELEVATOR_SECONDS_PLAYBACK.md)을 따릅니다. CSV의 time과 파일명은 HH:mm:ss.SSS이며 기본 모드의 HH:mm과20열/행 유형은 유지합니다. Export JSON 프레임은 계속 분 단위입니다.
+
 ## 결과 출력
 
 CSV는 `reports/result_{요일}_{HH-mm}.csv`이며 현재 헤더는 다음 **20열**이다.

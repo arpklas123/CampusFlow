@@ -100,6 +100,8 @@ public class CampusFlowFrame extends JFrame {
     private final Timer minimumSizeTimer;
     private String currentDay;
     private int currentMinutes;
+    private double currentSeconds;
+    private long lastPlaybackNanos;
     private String mode = "map";
     private String detailOrigin = "floor";
     private int speedIndex = 5;
@@ -137,10 +139,15 @@ public class CampusFlowFrame extends JFrame {
         this.speedButton = new RoundedButton(speedText(), false);
         this.backButton = new RoundedButton("← 전체 건물", false);
 
-        this.timer = new Timer((int) Math.round(200.0 / SPEEDS[speedIndex]), new ActionListener() {
+        this.timer = new Timer(engine.usesElevatorEvents() ? 100 : (int) Math.round(200.0 / SPEEDS[speedIndex]), new ActionListener() {
             @Override
             public void actionPerformed(ActionEvent event) {
-                step(STEP_MINUTES);
+                if (CampusFlowFrame.this.engine.usesElevatorEvents()) {
+                    long now = System.nanoTime();
+                    double elapsed = (now - lastPlaybackNanos) / 1000000000.0;
+                    lastPlaybackNanos = now;
+                    stepSeconds(elapsed * SPEEDS[speedIndex]);
+                } else step(STEP_MINUTES);
             }
         });
 
@@ -213,8 +220,12 @@ public class CampusFlowFrame extends JFrame {
         int requestedMinutes = now.getHour() * 60 + now.getMinute();
         currentMinutes = Math.max(engine.getDayStartMinutes(),
                 Math.min(engine.getDayEndMinutes(), requestedMinutes));
+        currentSeconds = engine.usesElevatorEvents() ? Math.max(engine.getDayStartMinutes() * 60.0,
+                Math.min(engine.getDayEndMinutes() * 60.0, requestedMinutes * 60.0 + now.getSecond())) : currentMinutes * 60.0;
         String notice = day > Days.all().size() ? "일요일 데이터 없음 · 월요일로 대체했습니다. " : "";
-        if (currentMinutes != requestedMinutes) {
+        boolean outside = engine.usesElevatorEvents() ? currentSeconds != requestedMinutes * 60.0 + now.getSecond()
+                : currentMinutes != requestedMinutes;
+        if (outside) {
             notice += "조회 가능 범위 밖이므로 "
                     + (requestedMinutes < engine.getDayStartMinutes() ? "시작" : "종료")
                     + " 시각으로 이동했습니다. ";
@@ -303,8 +314,9 @@ public class CampusFlowFrame extends JFrame {
         actions.setOpaque(false);
         int elevatorCount = engine.getCampus().getElevators().size();
         JLabel elevatorStatus = DashboardCard.label(elevatorCount == 0 ? "엘리베이터 미적용"
-                : "엘리베이터 " + elevatorCount + "대 · 평균 대기", 11, Theme.MUTED);
+                : "엘리베이터 " + elevatorCount + (engine.usesElevatorEvents() ? "대 · 가상 사건 운행" : "대 · 평균 대기"), 11, Theme.MUTED);
         elevatorStatus.setToolTipText(elevatorCount == 0 ? "정차 층과 시간 설정을 확정한 호기부터 적용합니다."
+                : engine.usesElevatorEvents() ? "호기별 면적 한도·실제 모델 탑승과 초 단위 운행을 표시합니다."
                 : "호기별 정원은 참고값이며 실제 배차와 만원 미탑승은 계산하지 않습니다.");
         actions.add(elevatorStatus);
         clockLabel.setFont(Theme.mono(Font.PLAIN, 13f));
@@ -340,18 +352,19 @@ public class CampusFlowFrame extends JFrame {
         JPanel buttons = new JPanel(new FlowLayout(FlowLayout.RIGHT, 6, 0));
         buttons.setOpaque(false);
         JButton previous = new RoundedButton("-", false);
-        previous.setToolTipText("이전 1분으로 이동");
-        previous.getAccessibleContext().setAccessibleName("이전 1분으로 이동");
+        String unit = engine.usesElevatorEvents() ? "1초로" : "1분으로";
+        previous.setToolTipText("이전 " + unit + " 이동");
+        previous.getAccessibleContext().setAccessibleName("이전 " + unit + " 이동");
         previous.addActionListener(new ActionListener() {
             @Override
-            public void actionPerformed(ActionEvent event) { setPlaying(false); step(-STEP_MINUTES); }
+            public void actionPerformed(ActionEvent event) { setPlaying(false); if (engine.usesElevatorEvents()) stepSeconds(-1); else step(-STEP_MINUTES); }
         });
         JButton next = new RoundedButton("+", false);
-        next.setToolTipText("다음 1분으로 이동");
-        next.getAccessibleContext().setAccessibleName("다음 1분으로 이동");
+        next.setToolTipText("다음 " + unit + " 이동");
+        next.getAccessibleContext().setAccessibleName("다음 " + unit + " 이동");
         next.addActionListener(new ActionListener() {
             @Override
-            public void actionPerformed(ActionEvent event) { setPlaying(false); step(STEP_MINUTES); }
+            public void actionPerformed(ActionEvent event) { setPlaying(false); if (engine.usesElevatorEvents()) stepSeconds(1); else step(STEP_MINUTES); }
         });
         buttons.add(previous);
         buttons.add(playButton);
@@ -441,6 +454,7 @@ public class CampusFlowFrame extends JFrame {
                     setPlaying(false);
                     startupNoticeLabel.setVisible(false);
                     currentMinutes = minutes;
+                    currentSeconds = minutes * 60.0;
                     refresh();
                 }
             });
@@ -471,7 +485,8 @@ public class CampusFlowFrame extends JFrame {
             public void actionPerformed(ActionEvent event) {
                 speedIndex = (speedIndex + 1) % SPEEDS.length;
                 speedButton.setText(speedText());
-                timer.setDelay((int) Math.round(200.0 / SPEEDS[speedIndex]));
+                if (!engine.usesElevatorEvents()) timer.setDelay((int) Math.round(200.0 / SPEEDS[speedIndex]));
+                lastPlaybackNanos = System.nanoTime();
             }
         });
         backButton.addActionListener(new ActionListener() {
@@ -504,6 +519,7 @@ public class CampusFlowFrame extends JFrame {
                 setPlaying(false);
                 startupNoticeLabel.setVisible(false);
                 currentMinutes = minutes;
+                currentSeconds = minutes * 60.0;
                 refresh();
             }
         });
@@ -528,6 +544,7 @@ public class CampusFlowFrame extends JFrame {
     private void setDay(String day) {
         startupNoticeLabel.setVisible(false);
         currentDay = day;
+        lastPlaybackNanos = System.nanoTime();
         for (Map.Entry<String, ViewButton> entry : dayButtons.entrySet()) {
             entry.getValue().setActive(entry.getKey().equals(day));
         }
@@ -538,6 +555,7 @@ public class CampusFlowFrame extends JFrame {
 
     private void setPlaying(boolean playing) {
         if (playing) {
+            lastPlaybackNanos = System.nanoTime();
             timer.start();
         } else {
             timer.stop();
@@ -561,20 +579,39 @@ public class CampusFlowFrame extends JFrame {
         refresh();
     }
 
+    /** 끝 정각을 한 번 표시한 뒤 요일을 넘기며 초과분은 넘겨받지 않는다. */
+    private void stepSeconds(double seconds) {
+        startupNoticeLabel.setVisible(false);
+        double start = engine.getDayStartMinutes() * 60.0, end = engine.getDayEndMinutes() * 60.0;
+        if (seconds > 0 && currentSeconds >= end) {
+            currentSeconds = start;
+            setDay(Days.next(currentDay));
+        } else if (seconds < 0 && currentSeconds <= start) {
+            currentSeconds = end;
+            setDay(Days.previous(currentDay));
+        } else {
+            currentSeconds = Math.max(start, Math.min(end, currentSeconds + seconds));
+            refresh();
+        }
+    }
+
     private void refresh() {
-        snapshot = engine.snapshotAt(currentDay, currentMinutes);
+        if (engine.usesElevatorEvents()) currentMinutes = (int) Math.floor(currentSeconds / 60);
+        snapshot = engine.usesElevatorEvents() ? engine.snapshotAtSeconds(currentDay, currentSeconds)
+                : engine.snapshotAt(currentDay, currentMinutes);
 
         dayLabel.setText(currentDay);
-        timeLabel.setText(Schedule.formatTime(currentMinutes));
+        timeLabel.setText(snapshot.getClockText());
         phaseLabel.setText(snapshot.getMovingCount() > 0 ? "쉬는시간 이동"
                 : (snapshot.getInClassCount() > 0 ? "수업 중" : ""));
 
         mapPanel.setSnapshot(snapshot);
         floorPanel.setSnapshot(snapshot);
         statsPanel.update(snapshot);
-        timelinePanel.setCurrentMinutes(currentMinutes);
+        if (engine.usesElevatorEvents()) timelinePanel.setCurrentSeconds(currentSeconds);
+        else timelinePanel.setCurrentMinutes(currentMinutes);
         for (Map.Entry<Integer, ViewButton> entry : hourButtons.entrySet()) {
-            entry.getValue().setActive(entry.getKey().intValue() * 60 == currentMinutes);
+            entry.getValue().setActive(entry.getKey().intValue() * 60 == currentMinutes && (!engine.usesElevatorEvents() || currentSeconds == currentMinutes * 60.0));
         }
         updateBackButton();
     }

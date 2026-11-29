@@ -1,5 +1,11 @@
 # CampusFlow 구현과 데이터의 자료 출처
 
+## 엘베 칸 초 단위 Swing 재생의 표현 규칙 (2026-11-30)
+
+**프로젝트 구현/표시 정책.** 자료명: 엘베 칸 초 단위 조회·재생 계약. 작성: CampusFlow 프로젝트, 기준/확인일2026-11-30. 원본은 [구현 계약](../../apps/campusflow/docs/models/ELEVATOR_SECONDS_PLAYBACK.md), 적용은 SimulationEngine/EventCampusSimulation/SimulationSnapshot·CampusFlowFrame/TimelinePanel/FloorStackPanel·CSV ReportGenerator다. 새 외부 문헌/수치·의존성을 추가하지 않고 기존 단일 호기의 실제 이동/승하차 기록을 같은 double 초로 읽는다. 인원은 보간하지 않으며 칸 위치만 기록의 이동 시간·기존 층고 가정을 사용한다.
+
+100ms 표시 요청·단조 경과시간×배속·초 단위 커서/분 추이·밀리초 CSV·등록층 레일/문 단계 도식은 UI/출력 계약이며 학교 실측값이 아니다. 1배는 실제1초당 시뮬레이션1초다. 동봉 가상 그룹/문4+4초·1인승하차0초/선택 비용·호기별 면적80%의 근거 상태는 아래 기록과 같고 이번 작업에서 보정/승격하지 않는다. 레일을 실제 승강로 길이/대기 공간으로 해석하지 않는다. 화면 갱신률이나 모든 짧은 단계의 노출을 보증하지 않는다. 별도 연구 worktree의 출처 대조·통합 보류는 유지한다.
+
 ## 앱 사건 운행 연결의 가상 입력 (2026-11-29)
 
 **사용자 요청/프로젝트 임시가정.** 자료명: CampusFlow 앱 연결용 가상 사건 시나리오. 작성: 프로젝트 구현, 기준/확인일2026-11-29. 보관 원본은 [elevator_event_scenario.csv](../../apps/campusflow/data/elevator_event_scenario.csv), 적용은 ElevatorEventLoader/ElevatorEventProfile·EventCampusSimulation·Main/Export·층/통계 화면이며 [계약](../../apps/campusflow/docs/models/ELEVATOR_APP_TIMELINE.md)을 따른다. 새 외부 자료·문헌 수치·의존성은 추가하지 않았다. 기존 아래 사건 운행/선택/공통 시간축 개념과 호기별 면적 출처를 재사용한다.
