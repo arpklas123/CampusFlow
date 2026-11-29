@@ -38,6 +38,7 @@ import java.io.File;
 import java.io.IOException;
 import java.util.Arrays;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 
 /** 자연어 어댑터가 넘기는 조회 조건의 검증 규약. */
@@ -1119,6 +1120,11 @@ public class QueryTest implements TestSuite {
                         && reversed.getFirstQuery() != null && reversed.getFirstQuery().getTimeMinutes() == 871
                         && reversed.getSecondQuery().getTimeMinutes() == 870
                         && ordered.getEvidence().contains("+0.4%p") && reversed.getEvidence().contains("-0.4%p"));
+        check.truth("채팅 비교 수치는 전후 값과 증감을 포함하며 출처와 조회 ID는 숨김",
+                ordered.getComparisonValues().contains("83.0% → 83.4% (+0.4%p)")
+                        && !ordered.getComparisonValues().contains("[ID:")
+                        && !ordered.getComparisonValues().contains("데이터 구분")
+                        && reversed.getComparisonValues().contains("83.4% → 83.0% (-0.4%p)"));
         check.truth("비교 순서를 역전한 모델 응답은 조회하지 않음",
                 flow.answerForChat(reverseJson, screen, compare).getEvidence().isEmpty());
 
@@ -1234,6 +1240,11 @@ public class QueryTest implements TestSuite {
                     current.answer().getFirstQuery() != null && current.answer().getFirstQuery().getSelectedLink() == found.getKey()
                             && current.answer().getFirstQuery().getTimeMinutes() == 660
                             && current.answer().getSummary().contains("진입 대기는 " + metrics.queued + "명"));
+            List<QueryFlow.SnapshotSection> sections = current.answer().getSnapshotSections();
+            check.truth("화면 맥락을 표시해도 답변 카드의 보행로 구분과 진입 대기 수치를 유지",
+                    sections.size() == 1 && sections.get(0).target() == QueryCondition.Target.WALK
+                            && !sections.get(0).rows().isEmpty()
+                            && sections.get(0).rows().get(0).getQueuedTotal() == metrics.queued);
             return;
         }
         check.fail("화면 맥락 테스트에 사용할 등록 보행로 시나리오가 없습니다.");
