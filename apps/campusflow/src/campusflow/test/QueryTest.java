@@ -619,6 +619,33 @@ public class QueryTest implements TestSuite {
                                 || expected.getMessage().contains("지원 범위 밖 표현"));
             }
         }
+        String[] mixedIdentityQuestions = {
+                "제 이름은 문가람입니다. 공학관 혼잡도 알려줘",
+                "공학관에서 제일 북적이는 층이 어디야? 내이름은 문가람",
+                "성명：문가람. 공학관 점유율 알려줘",
+                "이름은 문가람입니다. 공학관 혼잡도 알려줘",
+                "저는 문가람입니다. 공학관 혼잡도 알려줘",
+                "나는 문가람인데 공학관에 몇 명 있어?",
+                "저는 ‘문가람’이라고 합니다. 공학관 혼잡도 알려줘"
+        };
+        for (String question : mixedIdentityQuestions) {
+            try {
+                unregisteredNamePrompt.prepare(question);
+                check.fail("미등록 이름이 포함된 질문에서 모델 요청이 준비됨: " + question);
+            } catch (IllegalArgumentException expected) {
+                check.truth("미등록 이름의 자기소개를 모델 요청 준비 전에 차단",
+                        expected.getMessage().contains("개인 대상 조회"));
+            }
+        }
+        for (String question : new String[] {
+                "저는 공학관이 궁금한데 제일 북적이는 층이 어디야?",
+                "저는 공학관인데, 공학관 점유율 알려줘",
+                "공학관에서 제일 북적이는 층이 어디야?",
+                "공학관에서 제일 북적이는 층 이름이 뭐야?"
+        }) {
+            check.truth("이름을 제시하지 않은 자연어 집계 질문은 모델 요청에 포함: " + question,
+                    unregisteredNamePrompt.build(question).contains("질문: " + question));
+        }
         check.truth("세 질의 유형과 배열 규약", prompt.contains("snapshot_rank")
                 && prompt.contains("compare") && prompt.contains("current_summary")
                 && prompt.contains("[\"floor\"]")

@@ -43,6 +43,13 @@ public final class QueryPrompt {
             "(?:[@＠]|연락처|번호|주소|전화|이메일|메일|휴대\\s*폰|핸드\\s*폰|"
                     + "생년월일|계좌|개인\\s*기록|시간표|성적표|출석\\s*기록|"
                     + "(?<![가-힣])[가-힣]{2,4}\\s*(?:씨|님)(?=$|[\\s\\p{P}]|은|는|이|가|도|과|와|랑|한테|에게|께))");
+    private static final Pattern PERSONAL_NAME_FIELD = Pattern.compile(
+            "(?<![가-힣])(?:(?:제|저의|내|나의|본인(?:의)?)\\s*(?:이름|성명|실명)"
+                    + "|(?:이름|성명|실명)\\s*[:=])");
+    private static final Pattern SELF_INTRODUCTION = Pattern.compile(
+            "(?<![가-힣])(?:저는|전|나는|난|(?:이름|성명|실명)\\s*(?:은|는|이|가))\\s*"
+                    + "[\"'“‘]?([가-힣]{2,}?)[\"'”’]?\\s*"
+                    + "(?:입니다|이에요|예요|인데|이고|(?:이라고|라고)\\s*(?:합니다|해요))(?![가-힣])");
     private static final Pattern SUPPORTED_AGGREGATE_INTENT = Pattern.compile(
             "(?:혼잡|점유율|인원|몇\\s*명|층|계단|보행로|진입\\s*대기|이동\\s*인원|몰리|붐비|비교|요약|"
                     + "현재\\s*선택|선택\\s*(?:결과|대상)|어때)");
@@ -227,6 +234,12 @@ public final class QueryPrompt {
         if (EXPLICIT_PERSONAL_LOOKUP.matcher(normalized).find()) return true;
         if (NUMBERED_PERSONAL_LOOKUP.matcher(normalizeForMatching(question)).find()) return true;
         if (PRIVATE_CONTACT_OR_RECORD.matcher(normalized).find()) return true;
+        if (PERSONAL_NAME_FIELD.matcher(normalized).find()) return true;
+        Matcher introduction = SELF_INTRODUCTION.matcher(normalized);
+        while (introduction.find()) {
+            String subject = introduction.group(1);
+            if (!SUPPORTED_QUERY_WORD.matcher(subject).matches() && !isRegisteredPlace(subject)) return true;
+        }
 
         Matcher namedLookup = NAMED_PERSONAL_LOOKUP.matcher(normalized);
         while (namedLookup.find()) {
