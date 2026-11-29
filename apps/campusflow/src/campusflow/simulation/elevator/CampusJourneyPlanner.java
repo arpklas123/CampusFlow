@@ -94,7 +94,8 @@ public final class CampusJourneyPlanner {
                     legs.add(SegmentedJourneyPlan.Leg.walk(enter, path(exit, enter, student.getWalkingSpeed(), true, paths)));
                     vertical(legs, enter, to, student.getWalkingSpeed(), paths);
                 }
-                double departure = Math.max(previousEnd, schedule.getStartMinutes() * 60.0 - departureLeadSeconds);
+                double departure = Math.max(network.getStartSeconds(),
+                        Math.max(previousEnd, schedule.getStartMinutes() * 60.0 - departureLeadSeconds));
                 visits.add(new SegmentedJourneyPlan.Visit(departure, legs));
                 from = to; previousEnd = schedule.getEndMinutes() * 60.0;
             }

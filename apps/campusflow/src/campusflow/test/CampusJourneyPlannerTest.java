@@ -71,6 +71,15 @@ public final class CampusJourneyPlannerTest implements TestSuite {
         try { PedestrianPathFinder.find(paths.campus, new Floor("A1", paths.a, "1", 10, 1), paths.a3, 1, 1, 1, false); }
         catch (IllegalArgumentException expected) { rejected = true; }
         check.truth("탐색의 미등록 객체 거부", rejected);
+        Fixture lateStart = new Fixture(100);
+        SegmentedJourneyPlan latePlan = lateStart.planner(Collections.<Building, Floor>emptyMap())
+                .createPlans(Arrays.asList(lateStart.student()), "월", 60).get(0);
+        check.near("늦은 실행 시작: 첫 계획 출발", 100, latePlan.getPlan().getVisits().get(0).getPlannedDepartureSeconds(), 0);
+        check.near("늦은 실행 시작: 후속 계획 출발도 시작 이후", 100, latePlan.getPlan().getVisits().get(1).getPlannedDepartureSeconds(), 0);
+        CampusElevatorSimulation lateSim = new CampusElevatorSimulation(lateStart.network, "월", Arrays.asList(latePlan.getPlan()));
+        check.near("늦은 시작의 실제 첫 도착", 149, lateSim.getJourneys().get("S").get(0).getArrivalSeconds(), 0);
+        check.near("실제 도착으로 후속 출발 지연", 149, lateSim.getJourneys().get("S").get(1).getDepartureSeconds(), 0);
+        check.near("후속 실제 도착도 완료", 198, lateSim.getJourneys().get("S").get(1).getArrivalSeconds(), 0);
     }
     private static final class Fixture {
         final Campus campus = new Campus();
@@ -82,20 +91,23 @@ public final class CampusJourneyPlannerTest implements TestSuite {
         final ElevatorNetwork network;
         final ModeChoicePlanner slow, fast;
         Fixture() {
+            this(0);
+        }
+        Fixture(double start) {
             campus.addBuilding(a); campus.addBuilding(b);
             for (Floor floor : Arrays.asList(a1, a3, b1, b3)) campus.addFloor(floor);
             campus.addLink(new Link(LinkType.STAIR, a1, a3, 40, 1)); campus.addLink(bStair);
             campus.addLink(new Link(LinkType.WALK, a1, b1, 5, 0));
-            ElevatorGroup one = group("A-slow", 1), two = group("Z-fast", 2);
+            ElevatorGroup one = group("A-slow", 1, start), two = group("Z-fast", 2, start);
             network = new ElevatorNetwork(campus, Arrays.asList(two, one), "합성 그룹");
             slow = new ModeChoicePlanner(one, new ModeChoiceSettings(1, 1, 0, one.getMembers().get(0), "검사"));
             fast = new ModeChoicePlanner(two, new ModeChoiceSettings(1, 1, 0, two.getMembers().get(0), "검사"));
         }
-        ElevatorGroup group(String id, double speed) {
+        ElevatorGroup group(String id, double speed, double start) {
             Elevator elevator = new Elevator(id, Arrays.asList(a1, a3), 1, speed, 4, 30, 8, "합성 사양");
             campus.addElevator(elevator);
             return new ElevatorGroup(campus, id, Arrays.asList(new ElevatorGroup.Member(elevator,
-                    new ElevatorRunSettings(a3, 0, 0, 0, 0, 0, "0 서비스 검사"))), "합성 그룹");
+                    new ElevatorRunSettings(a3, start, 0, 0, 0, 0, "0 서비스 검사"))), "합성 그룹");
         }
         CampusJourneyPlanner planner(Map<Building, Floor> entries) {
             return new CampusJourneyPlanner(network, Arrays.asList(fast, slow), entries, "검증용 자동 계획");
