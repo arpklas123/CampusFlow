@@ -9,6 +9,7 @@ import campusflow.model.Elevator;
 import campusflow.simulation.CongestionAnalyzer;
 import campusflow.simulation.Occupancy;
 import campusflow.simulation.SimulationSnapshot;
+import campusflow.simulation.elevator.ElevatorCarSnapshot;
 
 import javax.swing.JPanel;
 import java.awt.BasicStroke;
@@ -91,7 +92,9 @@ public class FloorStackPanel extends JPanel {
     }
 
     public void setSnapshot(SimulationSnapshot snapshot) {
+        boolean wasEvents = this.snapshot != null && !this.snapshot.getElevatorStates().isEmpty();
         this.snapshot = snapshot;
+        if (wasEvents != (snapshot != null && !snapshot.getElevatorStates().isEmpty())) updateContentHeight();
         repaint();
     }
 
@@ -166,7 +169,11 @@ public class FloorStackPanel extends JPanel {
         for (Elevator elevator : campus.getElevators()) {
             if (elevator.getBuilding() == building) count++;
         }
-        return count == 0 ? 0 : count * 62 + 24;
+        return count == 0 ? 0 : count * elevatorRowHeight() + 24;
+    }
+
+    private int elevatorRowHeight() {
+        return snapshot != null && !snapshot.getElevatorStates().isEmpty() ? 88 : 62;
     }
 
     private void drawElevators(Graphics2D g, Building building, Occupancy occupancy, int x, int y, int width) {
@@ -175,24 +182,84 @@ public class FloorStackPanel extends JPanel {
             if (elevator.getBuilding() != building) continue;
             shown = true;
             int queued = occupancy.getElevatorQueued(elevator);
+            ElevatorCarSnapshot car = snapshot.getElevatorStates().get(elevator);
             g.setColor(queued > 0 ? Theme.MEDIUM_WASH : Theme.SUNKEN);
-            g.fillRoundRect(x + 8, y + 2, width - 16, 58, 6, 6);
+            g.fillRoundRect(x + 8, y + 2, width - 16, elevatorRowHeight() - 4, 6, 6);
             g.setFont(Theme.sans(Font.PLAIN, 10f));
             g.setColor(queued > 0 ? Theme.INK : Theme.MUTED);
-            g.drawString("승강기 " + elevator.getId() + (queued > 0 ? " · 대기 발생" : " · 대기 없음"), x + 12, y + 14);
+            String location = car == null ? "" : car.getFloor() != null ? car.getFloor().getDisplayLabel()
+                    : "→ " + car.getTargetFloor().getDisplayLabel();
+            String state = car == null ? (queued > 0 ? "대기 발생" : "대기 없음") : carState(car) + direction(car) + " " + location;
+            g.drawString("승강기 " + elevator.getId() + " · " + state, x + 12, y + 14);
             drawElevatorBar(g, "대기", queued, Theme.MEDIUM, x, y + 20, width);
-            drawElevatorBar(g, "수요", occupancy.getElevatorDemand(elevator), Theme.ACCENT, x, y + 38, width);
-            y += 62;
+            if (car == null) drawElevatorBar(g, "수요", occupancy.getElevatorDemand(elevator), Theme.ACCENT, x, y + 38, width);
+            else drawElevatorBar(g, "탑승", car.getOnboardCount(), Theme.ACCENT, x, y + 38, width,
+                    car.getBoardingCapacity(), car.getOnboardCount() + "/" + car.getBoardingCapacity() + "명");
+            if (car != null) drawCarPosition(g, elevator, car, x, y + 68, width);
+            y += elevatorRowHeight();
         }
         if (shown) {
             g.setFont(Theme.sans(Font.PLAIN, 9f));
             g.setColor(Theme.MUTED);
-            g.drawString("막대 20명 기준 · 객실 점유율 아님", x + 12, y + 14);
+            g.drawString(snapshot.getElevatorStates().isEmpty() ? "막대 20명 기준 · 객실 점유율 아님"
+                    : "가상 운행 · 탑승 막대는 호기별 유효 한도 기준", x + 12, y + 14);
         }
+    }
+
+    private String carState(ElevatorCarSnapshot car) {
+        switch (car.getPhase()) {
+            case MOVING: return "이동";
+            case OPENING: return "문 여는 중";
+            case UNLOADING: return "하차";
+            case BOARDING: return "승차";
+            case CLOSING: return "문 닫는 중";
+            default: return "정차";
+        }
+    }
+
+    private String direction(ElevatorCarSnapshot car) {
+        return car.getDirection() == ElevatorCarSnapshot.Direction.UP ? " ↑"
+                : car.getDirection() == ElevatorCarSnapshot.Direction.DOWN ? " ↓" : "";
+    }
+
+    /** 위치만 연속 좌표를 사용하며 탑승 수/문 단계는 사건 기록 그대로 표시한다. */
+    private void drawCarPosition(Graphics2D g, Elevator elevator, ElevatorCarSnapshot car,
+                                 int x, int y, int width) {
+        List<Floor> stops = elevator.getStops();
+        Floor bottom = stops.get(0), top = bottom;
+        for (Floor floor : stops) {
+            if (Elevator.level(floor) < Elevator.level(bottom)) bottom = floor;
+            if (Elevator.level(floor) > Elevator.level(top)) top = floor;
+        }
+        double low = Elevator.level(bottom), span = Math.max(1, Elevator.level(top) - low);
+        int left = x + 48, right = x + width - 48;
+        g.setFont(Theme.sans(Font.PLAIN, 9f));
+        g.setColor(Theme.MUTED);
+        g.drawString(bottom.getDisplayLabel(), x + 12, y + 4);
+        String last = top.getDisplayLabel();
+        g.drawString(last, x + width - 12 - g.getFontMetrics().stringWidth(last), y + 4);
+        g.setColor(Theme.RULE);
+        g.drawLine(left, y, right, y);
+        for (Floor floor : stops) {
+            int at = left + (int) Math.round((right - left) * (Elevator.level(floor) - low) / span);
+            g.fillOval(at - 2, y - 2, 4, 4);
+        }
+        int at = left + (int) Math.round((right - left) * Math.max(0, Math.min(1, (car.getPositionLevel() - low) / span)));
+        g.setColor(Theme.ACCENT);
+        g.fillRoundRect(at - 6, y - 7, 12, 14, 3, 3);
+        g.setColor(Color.WHITE);
+        boolean open = car.getPhase() == ElevatorCarSnapshot.Phase.BOARDING || car.getPhase() == ElevatorCarSnapshot.Phase.UNLOADING;
+        g.drawLine(at - (open ? 3 : 0), y - 4, at - (open ? 3 : 0), y + 4);
+        if (open) g.drawLine(at + 3, y - 4, at + 3, y + 4);
     }
 
     private void drawElevatorBar(Graphics2D g, String label, int count, Color color,
                                  int x, int y, int width) {
+        drawElevatorBar(g, label, count, color, x, y, width, 20, count + "명");
+    }
+
+    private void drawElevatorBar(Graphics2D g, String label, int count, Color color,
+                                 int x, int y, int width, int scale, String value) {
         int barX = x + 42;
         int barWidth = Math.max(10, width - 102);
         g.setFont(Theme.sans(Font.PLAIN, 10f));
@@ -202,9 +269,8 @@ public class FloorStackPanel extends JPanel {
         g.fillRoundRect(barX, y + 1, barWidth, 10, 3, 3);
         if (count > 0) {
             g.setColor(color);
-            g.fillRoundRect(barX, y + 1, Math.max(3, (int) Math.round(barWidth * Math.min(1.0, count / 20.0))), 10, 3, 3);
+            g.fillRoundRect(barX, y + 1, Math.max(3, (int) Math.round(barWidth * Math.min(1.0, count / (double) scale))), 10, 3, 3);
         }
-        String value = count + "명";
         g.setColor(count > 0 ? Theme.INK : Theme.FAINT);
         g.drawString(value, x + width - 12 - g.getFontMetrics().stringWidth(value), y + 10);
     }

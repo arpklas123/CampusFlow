@@ -2,6 +2,9 @@ package campusflow;
 
 import campusflow.gui.CampusFlowFrame;
 import campusflow.io.DataLoader;
+import campusflow.io.ApplicationOptions;
+import campusflow.io.ElevatorAreaLoader;
+import campusflow.io.ElevatorEventLoader;
 import campusflow.io.EnvFile;
 import campusflow.io.MySqlDataLoader;
 import campusflow.io.WalkScenarioLoader;
@@ -23,34 +26,33 @@ import java.io.File;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.util.Arrays;
+import java.util.ArrayList;
+import java.util.List;
 
 public class Main {
     public static void main(String[] args) {
-        // 경로는 apps/campusflow에서 실행할 때를 기준으로 한다.
-        boolean checkDatabase = args.length > 0 && "--db-check".equals(args[0]);
-        boolean useDatabase = checkDatabase || args.length > 0 && "--db".equals(args[0]);
-        File dataDirectory = new File(!useDatabase && args.length > 0 ? args[0] : DataLoader.DEFAULT_DIRECTORY);
-        File scenarioFile = new File(args.length > 1 ? args[1] : WalkScenarioLoader.DEFAULT_FILE);
-        File elevatorFile = new File(args.length > 2 ? args[2] : ElevatorLoader.DEFAULT_FILE);
+        final ApplicationOptions options;
+        try { options = ApplicationOptions.parse(args); }
+        catch (IllegalArgumentException invalid) {
+            reportFailure(invalid, false, Arrays.asList(args).contains("--db-check"));
+            return;
+        }
+        boolean checkDatabase = options.checksDatabase();
+        boolean useDatabase = options.usesDatabase();
+        File dataDirectory = options.getDataDirectory();
 
         try {
             long started = System.currentTimeMillis();
             File layoutDirectory = new File(DataLoader.LAYOUT_DIRECTORY);
-            Path[] projectSettings = {
-                layoutDirectory.toPath().resolve("campus_places.csv"),
-                layoutDirectory.toPath().resolve("campus_walks.csv"),
-                layoutDirectory.toPath().resolve("dorm_display_names.csv"),
-                scenarioFile.toPath(), elevatorFile.toPath()
-            };
-            String settingsVersion = useDatabase ? MySqlDataLoader.settingsVersion(projectSettings) : "";
+            String settingsVersion = useDatabase ? settingsVersion(options, layoutDirectory) : "";
             MySqlDataLoader.Snapshot database = useDatabase
                     ? new MySqlDataLoader().load(EnvFile.resolve(Path.of("../..").toAbsolutePath().normalize()), layoutDirectory)
                     : null;
             final CampusData data = database == null ? new DataLoader().load(dataDirectory) : database.campusData();
-            final SimulationEngine engine = engine(data, scenarioFile, elevatorFile);
+            final SimulationEngine engine = createEngine(data, options);
             final QueryDataContext context = database == null ? QueryDataContext.localCsv()
                     : QueryDataContext.mysqlSnapshot(data.getCampus(), database.version(), settingsVersion, database.linkIds());
-            if (useDatabase && !settingsVersion.equals(MySqlDataLoader.settingsVersion(projectSettings))) {
+            if (useDatabase && !settingsVersion.equals(settingsVersion(options, layoutDirectory))) {
                 throw new IOException("로딩 도중 프로젝트 지도·시나리오 CSV가 변경되었습니다. 다시 실행하세요.");
             }
             System.out.println((useDatabase ? "MySQL 읽기 전용" : "로컬 CSV") + " 데이터 로딩 완료 "
@@ -65,7 +67,7 @@ public class Main {
                 System.out.println("DB 기본 입력 버전: " + context.getDbDatasetId());
                 System.out.println("프로젝트 설정 CSV 버전: " + context.getSettingsId());
                 CampusData csv = new DataLoader().load(dataDirectory);
-                SimulationEngine csvEngine = engine(csv, scenarioFile, elevatorFile);
+                SimulationEngine csvEngine = createEngine(csv, options);
                 boolean matches = compare(engine, csvEngine);
                 matches = compareChat(data, engine, context, csv, csvEngine) && matches;
                 if (!matches) System.exit(2);
@@ -76,24 +78,46 @@ public class Main {
                 public void run() { new CampusFlowFrame(engine, data.getLayout(), context).setVisible(true); }
             });
         } catch (Exception failure) {
-            String message = failure.getMessage();
-            if (useDatabase && !(failure instanceof IOException)) {
-                message = "DB 기본 데이터 또는 프로젝트 설정이 시뮬레이터 모델과 일치하지 않습니다.";
-            }
-            final String notice = "CampusFlow 실행 중 오류가 발생했습니다.\n" + message;
-            System.err.println(notice);
-            if (checkDatabase) System.exit(1);
-            SwingUtilities.invokeLater(new Runnable() {
-                @Override
-                public void run() { JOptionPane.showMessageDialog(null, notice, "오류", JOptionPane.ERROR_MESSAGE); }
-            });
+            reportFailure(failure, useDatabase, checkDatabase);
         }
     }
 
-    private static SimulationEngine engine(CampusData data, File scenarioFile, File elevatorFile) throws IOException {
-        new ElevatorLoader().load(elevatorFile, data.getCampus());
-        return new SimulationEngine(data.getCampus(), data.getStudents(),
-                new WalkScenarioLoader().load(scenarioFile, data.getCampus()));
+    private static void reportFailure(Exception failure, boolean useDatabase, boolean checkDatabase) {
+        String message = failure.getMessage();
+        if (useDatabase && !(failure instanceof IOException)) {
+            message = "DB 기본 데이터 또는 프로젝트 설정이 시뮬레이터 모델과 일치하지 않습니다.";
+        }
+        final String notice = "CampusFlow 실행 중 오류가 발생했습니다.\n" + message;
+        System.err.println(notice);
+        if (checkDatabase) { System.exit(1); return; }
+        SwingUtilities.invokeLater(new Runnable() {
+            @Override
+            public void run() { JOptionPane.showMessageDialog(null, notice, "오류", JOptionPane.ERROR_MESSAGE); }
+        });
+    }
+
+    /** CSV/DB로 읽은 동일한 기본 모델에 같은 운행 옵션을 적용한다. */
+    public static SimulationEngine createEngine(CampusData data, ApplicationOptions options) throws IOException {
+        new ElevatorLoader().load(options.getElevatorScenario(), data.getCampus());
+        campusflow.model.WalkScenario walk = new WalkScenarioLoader().load(options.getWalkScenario(), data.getCampus());
+        if (options.usesElevatorEvents()) return new SimulationEngine(data.getCampus(), data.getStudents(), walk,
+                new ElevatorEventLoader().load(options.getEventScenario(), data.getCampus()),
+                new ElevatorAreaLoader().load(options.getAreaScenario(), data.getCampus()));
+        return new SimulationEngine(data.getCampus(), data.getStudents(), walk);
+    }
+
+    /** 읽기 전용 DB 조회의 근거에 모드와 실제 적용하는 운영 CSV를 함께 기록한다. */
+    public static String settingsVersion(ApplicationOptions options, File layoutDirectory) throws IOException {
+        List<Path> settings = new ArrayList<Path>(Arrays.asList(
+                layoutDirectory.toPath().resolve("campus_places.csv"),
+                layoutDirectory.toPath().resolve("campus_walks.csv"),
+                layoutDirectory.toPath().resolve("dorm_display_names.csv"),
+                options.getWalkScenario().toPath(), options.getElevatorScenario().toPath()));
+        if (options.usesElevatorEvents()) {
+            settings.add(options.getEventScenario().toPath());
+            settings.add(options.getAreaScenario().toPath());
+        }
+        return options.getSimulationMode() + "-" + MySqlDataLoader.settingsVersion(settings.toArray(new Path[0]));
     }
 
     private static boolean compare(SimulationEngine database, SimulationEngine csv) {
