@@ -34,6 +34,9 @@ final class QueryQuestion {
     private static final Pattern BARE_RANGE_END = Pattern.compile(
             "((?:\\d{1,2}:\\d{1,2}|\\d{1,2}\\s*시)\\s*[~–-]\\s*\\d{1,2})(?![\\d:]|\\s*[시분])");
     private static final Pattern COUNT = Pattern.compile("몇\\s*명|인원|사람\\s*수");
+    private static final Pattern FLOOR_COUNT_QUESTION = Pattern.compile(
+            "\\s*(?:에(?:는|도)?\\s*)?(?:몇\\s*명|인원(?:\\s*수)?|사람\\s*수)"
+                    + "(?:이|은|는|을|를)?\\s*(?:있어|있어요|있나요|있습니까|이야|알려줘|알려주세요)?[\\s?!.,]*");
     private static final Pattern METRIC_REPLY = Pattern.compile(
             "\\s*(인원(?:\\s*수)?|사람\\s*수|점유율|혼잡도)(?:으로|로|이요|요)?[\\s.!?]*");
     private static final Pattern MISSING_METRIC_REQUEST = Pattern.compile(
@@ -131,6 +134,8 @@ final class QueryQuestion {
         boolean compareRequested = COMPARE.matcher(remaining).find();
         boolean singleFloor = floor != null && !withoutFloor.contains("층")
                 && targets.equals(EnumSet.of(QueryCondition.Target.FLOOR));
+        boolean directFloorCount = place != null && singleFloor && !rangeConnector && points.size() <= 1
+                && FLOOR_COUNT_QUESTION.matcher(withoutFloor).matches();
         buildingTotalComparison = !rangeConnector && targets.isEmpty()
                 && (compareRequested || points.size() > 1) && BUILDING_TOTAL.matcher(remaining).find();
         boolean buildingComparison = targets.isEmpty() && explicitTimes >= 2
@@ -139,7 +144,8 @@ final class QueryQuestion {
         multiTimeComparison = place != null && !rangeConnector
                 && (buildingTotalComparison && points.size() >= 2
                 || !ranking && (buildingComparison || floorComparison) && compareRequested && explicitTimes == points.size());
-        shortSnapshot = multiTimeComparison || (!buildingTotalComparison && place != null && !points.isEmpty() && !rangeConnector
+        shortSnapshot = directFloorCount || multiTimeComparison
+                || (!buildingTotalComparison && place != null && !points.isEmpty() && !rangeConnector
                 && SHORT_REMAINDER.matcher(shortRemainder).matches());
         if (rangeConnector) {
             type = floor == null ? QueryCondition.Type.BUILDING_COUNT : QueryCondition.Type.FLOOR_SNAPSHOT;
@@ -343,7 +349,10 @@ final class QueryQuestion {
 
     List<QueryCondition> shortSnapshotConditions(int start, int end) {
         List<QueryCondition> queries = new ArrayList<QueryCondition>();
-        for (TimePoint time : points) {
+        List<TimePoint> requestedTimes = points.isEmpty() ? List.of(new TimePoint(null, -1, true, false)) : points;
+        QueryCondition.Metric snapshotMetric = floor == null ? QueryCondition.Metric.COUNT
+                : metric == null ? QueryCondition.Metric.OCCUPANCY_RATIO : metric;
+        for (TimePoint time : requestedTimes) {
             int minute = time.minutes();
             if (multiTimeComparison && floor != null && time.unqualifiedHour() && minute > 0 && minute < 12 * 60
                     && minute < start && minute + 12 * 60 >= start && minute + 12 * 60 <= end) {
@@ -351,7 +360,7 @@ final class QueryQuestion {
             }
             queries.add(new QueryCondition(type, time.day(), minute, time.screen(), null, -1, false,
                     place, java.util.Collections.singletonList(QueryCondition.Target.FLOOR),
-                    floor == null ? QueryCondition.Metric.COUNT : QueryCondition.Metric.OCCUPANCY_RATIO, floor));
+                    snapshotMetric, floor));
         }
         return queries;
     }

@@ -1157,6 +1157,21 @@ public class QueryTest implements TestSuite {
         };
         QueryScreenContext screen = new QueryScreenContext("목", 16 * 60);
         QueryConversation empty = new QueryConversation();
+        QueryScreenContext suggestionScreen = new QueryScreenContext("월", 10 * 60 + 36);
+        QueryFlow.ChatAnswer floorSuggestion = empty
+                .answer("본관 3층 지금 몇 명 있어?", suggestionScreen, prompt, flow, noNetwork).answer();
+        ValidatedQuery suggestedQuery = floorSuggestion.getFirstQuery();
+        check.truth("본관 3층 추천 질문은 모델 없이 화면 시점의 단일 층 재실 인원 조회",
+                suggestedQuery != null && suggestedQuery.getType() == QueryCondition.Type.FLOOR_SNAPSHOT
+                        && suggestedQuery.getMetric() == QueryCondition.Metric.COUNT
+                        && suggestedQuery.getPlaceDisplayName().equals("본관") && suggestedQuery.getSelectedFloor().getLevel() == 3
+                        && suggestedQuery.getDay().equals("월") && suggestedQuery.getTimeMinutes() == 636
+                        && floorSuggestion.getLeadEvidence().getCount() == engine.snapshotAt("월", 636)
+                                .getOccupancy().getFloorCount(suggestedQuery.getSelectedFloor()));
+        check.same("특정 층 인원 질문에서 시각을 생략해도 동일한 화면 시점 적용", floorSuggestion.getSummary(),
+                empty.answer("본관 3층에 몇 명 있나요?", suggestionScreen, prompt, flow, noNetwork).answer().getSummary());
+        check.same("다른 화면을 보더라도 명시한 단일 층 조회 시점 적용", floorSuggestion.getSummary(),
+                empty.answer("월요일 10:36 본관 3층 인원 알려줘", screen, prompt, flow, noNetwork).answer().getSummary());
         QueryConversation.Turn first = empty.answer("월요일 14:30 공학관 인원", screen, prompt, flow, noNetwork);
         QueryConversation.Turn followed = first.conversation().answer("그럼 인문관은?", screen, prompt, flow, noNetwork);
         ValidatedQuery query = followed.answer().getFirstQuery();
