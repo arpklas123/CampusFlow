@@ -77,7 +77,7 @@ java -cp out campusflow.Verify
 - 시각은 자정 기준 분이며 변환은 `Schedule`을 쓴다. 커서는 GUI에만 있고 하루 끝 정각을 포함한다. 제거된 엔진 커서 API를 되살리지 않는다.
 - 수업 중·출발 전·이동 중·도착 후 대기·미계상의 다섯 상태를 유지한다. 출발 시각은 실제 소요 시간에서 역산하고 분산은 학번으로 결정한다.
 - 층 정원 0과 보도 용량 0은 정상 값이다. 보도 용량 0은 미정이며 병목 판정에서 제외한다. 100% 초과 층 점유율을 임의로 제한하지 않는다.
-- Swing 변경은 EDT에서 한다. 하루 추이는 배경에서 계산하고 `pendingSeries`로 동일 요일 중복을 막는다. 성공·실패 모두 진행 상태를 해제한다.
+- Swing 변경은 EDT에서 한다. 챗봇 API 호출과 질의 조회는 백그라운드에서 실행하고, 성공·실패·취소 모두 진행 상태를 해제한다.
 - `paintComponent`에서 `setPreferredSize`나 `revalidate`를 호출하지 않는다. 크기와 선택 변경 때 높이를 갱신한다.
 - CSV 오류는 파일명·행 번호를 포함해 보고한다. JSON 문자열은 `Json.quote`로 인용하며 CSV 이스케이프를 재사용하지 않는다.
 
@@ -85,7 +85,7 @@ java -cp out campusflow.Verify
 
 - `data/generated/` CSV는 `tools/extract.py` 산출물이다. 손으로 고치지 않는다. 합성 엑셀은 `data/simulation_source/`의 원천 CSV에서 재생성할 수 있다.
 - `data/campus_places.csv`, `data/campus_walks.csv`, `data/dorms.csv`는 수기 자료다. 축척은 1px = 1.1063m이며 현재 장소 78곳, 경로 노드 115개, 생성 CSV 간선 127개(계단 37·보도 90; 기본 승강기 적용 후 실행 그래프 314개), 학생 8,826명이다.
-- Java 앱과 `tools/extract.py`는 외부 의존성이 없다. 선택적 원천 데이터 시뮬레이터와 합성 엑셀 생성기는 `requirements-simulation.txt`의 Python 패키지를 사용한다. xlsx는 `tools/peek_xlsx.py`로 확인한다.
+- Java 컴파일·CSV 실행과 `tools/extract.py`는 외부 의존성이 없다. 선택적 MySQL 실행에는 사용자가 지정한 Connector/J JAR을 런타임에 사용한다. 선택적 원천 데이터 시뮬레이터와 합성 엑셀 생성기는 `requirements-simulation.txt`의 Python 패키지를 사용한다. xlsx는 `tools/peek_xlsx.py`로 확인한다.
 - 목업은 엔진의 `campusflow.Export` 결과를 표시한다. `docs/mockup.html`을 직접 수정하지 않고 `tools/mockup_template.html`과 생성 도구를 사용한다.
 - 결함 1~9는 해소 기록이 있다. 보행로 형상·용량, 계단 용량 해석, 생활관별 출발지 배분 보정, 통학생 배분은 별도의 결정 대기 사항이며 임의로 확정하지 않는다. 엘리베이터 평균 대기는 구현됐으며 실제 배차·만원 미탑승은 후속 범위다.
 

@@ -60,6 +60,7 @@ public class CampusMapPanel extends JPanel {
     };
     private final List<WalkSegment> walkSegments = new ArrayList<WalkSegment>();
     private WalkSegment selectedWalk;
+    private Building selectedBuilding;
 
     private static class WalkSegment {
         private final CampusLayout.Walk walk;
@@ -114,6 +115,7 @@ public class CampusMapPanel extends JPanel {
                 if (hit != null && buildingListener != null) {
                     buildingListener.onBuildingSelected(hit);
                 } else {
+                    selectedBuilding = null;
                     selectedWalk = findWalkAt(event.getX(), event.getY());
                     repaint();
                 }
@@ -123,6 +125,36 @@ public class CampusMapPanel extends JPanel {
 
     public void setBuildingListener(BuildingListener listener) {
         this.buildingListener = listener;
+    }
+
+    Link getSelectedWalkLink() {
+        return selectedWalk == null ? null : selectedWalk.link;
+    }
+
+    Building getSelectedBuilding() { return selectedBuilding; }
+
+    boolean canHighlight(Building building) {
+        return building.isLecture() && layout.findByBuilding(building.getName()) != null;
+    }
+
+    void highlightBuilding(Building building) {
+        selectedBuilding = building;
+        selectedWalk = null;
+        repaint();
+    }
+
+    void setSelectedWalkLink(Link link) {
+        selectedBuilding = null;
+        selectedWalk = null;
+        if (link != null) {
+            for (WalkSegment segment : walkSegments) {
+                if (segment.link == link) {
+                    selectedWalk = segment;
+                    break;
+                }
+            }
+        }
+        repaint();
     }
 
     public void setSnapshot(SimulationSnapshot snapshot) {
@@ -459,7 +491,6 @@ public class CampusMapPanel extends JPanel {
             int r = radiusOf(building);
             int count = occupancy.getBuildingCount(building);
             CongestionLevel level = analyzer.analyzeBuilding(building, occupancy);
-
             Integer inside = flows.get(building.getName() + "|" + building.getName());
             if (inside != null && inside > 0) {
                 int glow = r + 4 + Math.min(10, inside / 6);
@@ -473,7 +504,7 @@ public class CampusMapPanel extends JPanel {
             g.setColor(new Color(255, 255, 255, 140));
             g.setStroke(new BasicStroke(3f));
             g.drawOval(x - r + 4, y - r + 4, r * 2 - 8, r * 2 - 8);
-            g.setColor(Theme.PANEL);
+            g.setColor(building == selectedBuilding ? Theme.ACCENT : Theme.PANEL);
             g.setStroke(new BasicStroke(3f));
             g.drawOval(x - r, y - r, r * 2, r * 2);
 

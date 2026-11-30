@@ -12,7 +12,7 @@ import java.util.Set;
 
 /** 조회 엔진의 기본 입력과 프로젝트 설정 출처를 함께 기록한다. */
 public final class QueryDataContext {
-    public enum Kind { TEST_FIXTURE, LOCAL_CSV, PROJECT_DATA }
+    public enum Kind { TEST_FIXTURE, LOCAL_CSV, PROJECT_DATA, MYSQL_SNAPSHOT }
 
     private final Kind kind;
     private final String dbDatasetId;
@@ -39,6 +39,17 @@ public final class QueryDataContext {
     /** 선언된 데이터 버전과 간선 ID 대응을 확인한다. 실제 DB 로딩 증명은 별도다. */
     public static QueryDataContext projectData(Campus campus, String dbDatasetId, String settingsId,
                                                Map<Link, String> linkIds) {
+        return databaseData(Kind.PROJECT_DATA, campus, dbDatasetId, settingsId, linkIds);
+    }
+
+    /** 읽기 전용 로더가 읽은 실제 테이블 스냅샷과 프로젝트 설정의 식별자. */
+    public static QueryDataContext mysqlSnapshot(Campus campus, String dbDatasetId, String settingsId,
+                                                 Map<Link, String> linkIds) {
+        return databaseData(Kind.MYSQL_SNAPSHOT, campus, dbDatasetId, settingsId, linkIds);
+    }
+
+    private static QueryDataContext databaseData(Kind kind, Campus campus, String dbDatasetId, String settingsId,
+                                                  Map<Link, String> linkIds) {
         if (campus == null || blank(dbDatasetId) || blank(settingsId) || linkIds == null) {
             throw new IllegalArgumentException("DB 입력·프로젝트 설정의 출처가 필요합니다.");
         }
@@ -53,12 +64,15 @@ public final class QueryDataContext {
         if (linkIds.size() != ids.size()) {
             throw new IllegalArgumentException("등록되지 않은 간선 ID 대응이 있습니다.");
         }
-        return new QueryDataContext(Kind.PROJECT_DATA, dbDatasetId, settingsId, linkIds);
+        return new QueryDataContext(kind, dbDatasetId, settingsId, linkIds);
     }
 
     private static boolean blank(String value) { return value == null || value.trim().isEmpty(); }
 
     public Kind getKind() { return kind; }
+    boolean supportsQueries() {
+        return kind == Kind.TEST_FIXTURE || kind == Kind.LOCAL_CSV || kind == Kind.MYSQL_SNAPSHOT;
+    }
     public String getDbDatasetId() { return dbDatasetId; }
     public String getSettingsId() { return settingsId; }
     public String getLinkId(Link link) { return linkIds.get(link); }

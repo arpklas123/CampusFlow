@@ -1,10 +1,12 @@
 package campusflow.io;
 
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -13,11 +15,15 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionStage;
+import java.util.concurrent.Flow;
 
 /** 선문대 안내서의 Chat Completions 형식으로 메시지를 보내는 독립 접속 도구. */
 public final class SunmoonChat {
     private static final int MAX_PROMPT_LENGTH = 8000;
     private static final int MAX_RESPONSE_LENGTH = 262144;
+    private static final int MAX_RESPONSE_BYTES = MAX_RESPONSE_LENGTH * 4;
     private static final int MAX_JSON_DEPTH = 32;
     private final Path repositoryRoot;
     private final HttpClient client;
@@ -40,7 +46,8 @@ public final class SunmoonChat {
         URI endpoint = endpoint(required(settings, "LLM_API_BASE_URL"));
         String requestJson = "{\"model\":" + Json.quote(model)
                 + ",\"messages\":[{\"role\":\"user\",\"content\":" + Json.quote(prompt)
-                + "}],\"max_tokens\":256,\"stream\":false}";
+                + "}],\"max_tokens\":256,\"stream\":false,"
+                + "\"chat_template_kwargs\":{\"enable_thinking\":false}}";
         HttpRequest request = HttpRequest.newBuilder()
                 .uri(endpoint)
                 .timeout(Duration.ofSeconds(120))
@@ -48,13 +55,81 @@ public final class SunmoonChat {
                 .header("Content-Type", "application/json")
                 .POST(HttpRequest.BodyPublishers.ofString(requestJson, StandardCharsets.UTF_8))
                 .build();
-        HttpResponse<String> response = client.send(request,
-                HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
-        int status = response.statusCode();
+        HttpResponse<String> response = client.send(request, boundedResponseBodyHandler());
+        requireSuccessfulStatus(response.statusCode());
+        return responseContent(response.body());
+    }
+
+    /** 본문 수신 중 UTF-8 최대 바이트를 제한해 과대 응답 전체를 메모리에 적재하지 않는다. */
+    private static HttpResponse.BodyHandler<String> boundedResponseBodyHandler() {
+        return responseInfo -> new LimitedResponseBodySubscriber(
+                responseInfo.headers().firstValueAsLong("Content-Length").orElse(-1L));
+    }
+
+    private static final class LimitedResponseBodySubscriber
+            implements HttpResponse.BodySubscriber<String>, Flow.Subscriber<List<ByteBuffer>> {
+        private final CompletableFuture<String> body = new CompletableFuture<String>();
+        private final ByteArrayOutputStream received = new ByteArrayOutputStream();
+        private Flow.Subscription subscription;
+        private int receivedBytes;
+
+        LimitedResponseBodySubscriber(long contentLength) {
+            if (contentLength > MAX_RESPONSE_BYTES) body.completeExceptionally(responseTooLarge());
+        }
+
+        @Override
+        public CompletionStage<String> getBody() { return body; }
+
+        @Override
+        public void onSubscribe(Flow.Subscription value) {
+            if (subscription != null) {
+                value.cancel();
+                return;
+            }
+            subscription = value;
+            if (body.isDone()) value.cancel();
+            else value.request(1);
+        }
+
+        @Override
+        public void onNext(List<ByteBuffer> buffers) {
+            if (body.isDone()) return;
+            for (ByteBuffer buffer : buffers) {
+                int length = buffer.remaining();
+                if (length > MAX_RESPONSE_BYTES - receivedBytes) {
+                    subscription.cancel();
+                    body.completeExceptionally(responseTooLarge());
+                    return;
+                }
+                byte[] chunk = new byte[length];
+                buffer.get(chunk);
+                received.write(chunk, 0, chunk.length);
+                receivedBytes += length;
+            }
+            subscription.request(1);
+        }
+
+        @Override
+        public void onError(Throwable failure) { body.completeExceptionally(failure); }
+
+        @Override
+        public void onComplete() {
+            if (body.isDone()) return;
+            String text = new String(received.toByteArray(), StandardCharsets.UTF_8);
+            if (text.length() > MAX_RESPONSE_LENGTH) body.completeExceptionally(responseTooLarge());
+            else body.complete(text);
+        }
+
+        private static IOException responseTooLarge() {
+            return new IOException("LLM API 응답 길이가 올바르지 않습니다.");
+        }
+    }
+
+    /** 성공 상태 코드만 통과시키고 HTTP 오류 본문은 노출하지 않는다. */
+    public static void requireSuccessfulStatus(int status) throws IOException {
         if (status < 200 || status >= 300) {
             throw new IOException("LLM API 요청 실패: HTTP " + status);
         }
-        return responseContent(response.body());
     }
 
     /** 안내서처럼 직접 실행할 때만 고정된 짧은 질문으로 접속을 확인한다. */
@@ -70,7 +145,7 @@ public final class SunmoonChat {
 
     /** .env.example을 설정값으로 쓰지 않고 루트 .env의 필요한 항목만 읽는다. */
     private Map<String, String> readSettings() throws IOException {
-        Path file = repositoryRoot.resolve(".env");
+        Path file = EnvFile.resolve(repositoryRoot);
         if (!Files.isRegularFile(repositoryRoot.resolve(".env.example"))) {
             throw new IllegalStateException("저장소 루트 경로가 올바르지 않습니다.");
         }
@@ -120,7 +195,7 @@ public final class SunmoonChat {
     }
 
     /** API 응답의 바깥 JSON에서 choices[0].message.content 문자열을 꺼낸다. */
-    private static String responseContent(String body) throws IOException {
+    public static String responseContent(String body) throws IOException {
         if (body == null || body.length() > MAX_RESPONSE_LENGTH) {
             throw new IOException("LLM API 응답 길이가 올바르지 않습니다.");
         }
@@ -249,7 +324,7 @@ public final class SunmoonChat {
             return (char) value;
         }
 
-        private String number() {
+        private JsonNumber number() {
             int start = index;
             if (peek('-')) index++;
             if (peek('0')) index++;
@@ -268,7 +343,7 @@ public final class SunmoonChat {
                 if (!digit()) throw invalid();
                 while (digit()) index++;
             }
-            return text.substring(start, index);
+            return new JsonNumber(text.substring(start, index));
         }
 
         private boolean literal(String expected) {
@@ -295,5 +370,13 @@ public final class SunmoonChat {
         }
 
         private IllegalArgumentException invalid() { return new IllegalArgumentException("잘못된 JSON"); }
+    }
+
+    /** JSON 숫자를 문자열 본문과 구분해 content 형식 검증을 정확히 한다. */
+    private static final class JsonNumber {
+        @SuppressWarnings("unused")
+        private final String value;
+
+        JsonNumber(String value) { this.value = value; }
     }
 }

@@ -37,6 +37,8 @@ import java.util.Collections;
  * 쉬는시간마다 층이 텅 비었다가 정각에 갑자기 차오른다.
  */
 public class SimulationEngine {
+    private static final int DEFAULT_DAY_START_MINUTES = 9 * 60;
+
     /** 다음 수업 전 이동을 시작할 수 있는 가장 이른 시점(분). 쉬는시간 길이에 맞춘 값이다. */
     private static final int MOVE_WINDOW_MINUTES = 10;
 
@@ -107,11 +109,10 @@ public class SimulationEngine {
         }
         // 수업이 하나도 없으면 09:00~18:00으로 둔다.
         //
-        // 하루 시작은 가장 이른 수업에서 이동 창만큼 당긴 시각이었다. 그런데 통근이
-        // 창보다 오래 걸리는 학생은 그보다 일찍 나서므로, 그 출발이 화면과 집계
-        // 바깥에서 일어나 버린다. 가장 오래 걸리는 등교만큼 더 당긴다.
+        // 09:00부터 조회할 수 있게 하고, 등교가 그 전에 시작되는 데이터는 범위를 더 앞당긴다.
         int lead = Math.max(MOVE_WINDOW_MINUTES, longestCommuteMinutes());
-        int start = earliest == Integer.MAX_VALUE ? 9 * 60 : earliest - lead;
+        int start = earliest == Integer.MAX_VALUE ? DEFAULT_DAY_START_MINUTES
+                : Math.min(DEFAULT_DAY_START_MINUTES, earliest - lead);
         int end = latest == Integer.MIN_VALUE ? 18 * 60 : latest;
         queuedSimulation = scenario == null && !hasElevators ? null : new QueuedSimulation(this, scenario);
         this.dayStartMinutes = queuedSimulation == null ? start : Math.min(start, queuedSimulation.start());
@@ -336,7 +337,7 @@ public class SimulationEngine {
         throw new IllegalArgumentException("초기화하지 않은 학생 보행 속도입니다: " + speed);
     }
 
-    /** 데이터에서 계산한 하루 시작 시각. 상수로 박지 않는다. */
+    /** 기본 시작은 09:00이며 등교·이동 데이터가 더 이르면 그 시각까지 포함한다. */
     public int getDayStartMinutes() {
         return dayStartMinutes;
     }

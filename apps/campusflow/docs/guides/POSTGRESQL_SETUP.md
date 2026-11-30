@@ -160,9 +160,9 @@ DB_USER=campusflow_team2
 DB_PASSWORD="<본인에게_발급된_비밀번호>"
 ```
 
-현재 develop의 Java GUI는 CSV 입력을 사용한다. `CsvIngest`는 PG* 환경변수로 PostgreSQL에 적재하고, 이 DB_* 변수와 `.env`를 자동으로 읽는 기능은 구현돼 있지 않다. 이 파일은 접속 정보 보관용이다. DBeaver에는 접속 설정을 직접 입력한다.
+Java GUI의 기본 실행은 CSV 입력을 사용한다. `run.bat --db`는 이 파일에서 DB_* 설정을 읽어 MySQL의 기본 데이터를 조회한다. `CsvIngest`는 별도 PostgreSQL 적재 도구이며 기존 PG* 환경변수를 사용한다.
 
-저장소 `.gitignore`에는 `.env`가 등록돼 있다. 실제 값은 Git·이슈·PR에 포함하지 않는다. 향후 DB 직접 조회와 dotenv 로딩을 구현할 때 이 변수명과 따옴표 처리 방식을 함께 결정한다.
+저장소 `.gitignore`에는 `.env`가 등록돼 있다. 실제 값은 Git·이슈·PR에 포함하지 않는다. 접속 정보는 팀원별 조회 계정을 사용하며 비밀번호를 감싼 한 쌍의 따옴표는 설정 로딩 시 제거한다. [MySQL 실행 방법](../../README.md#mysql-읽기-전용-실행)
 
 ## 오류와 운영 점검
 

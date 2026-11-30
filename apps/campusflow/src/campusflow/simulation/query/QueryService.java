@@ -9,6 +9,7 @@ import campusflow.model.Link;
 import campusflow.model.LinkType;
 import campusflow.model.Schedule;
 import campusflow.simulation.CongestionAnalyzer;
+import campusflow.simulation.Occupancy;
 import campusflow.simulation.SimulationEngine;
 import campusflow.simulation.SimulationSnapshot;
 
@@ -61,6 +62,35 @@ public final class QueryService {
                 point.getWalkRows(), dataContext, point.getQueryId());
     }
 
+    /** 시작과 종료 시각을 포함해 매분 같은 건물 또는 층의 재실 인원을 집계한다. */
+    FloorRange floorRange(ValidatedQuery start, int end) throws InterruptedException {
+        requireKnownDataOrigin();
+        checkTimeRange(start.getTimeMinutes());
+        checkTimeRange(end);
+        int minimum = Integer.MAX_VALUE;
+        int maximum = -1;
+        int peakTime = start.getTimeMinutes();
+        long total = 0;
+        for (int minute = start.getTimeMinutes(); minute <= end; minute++) {
+            if (Thread.currentThread().isInterrupted()) throw new InterruptedException();
+            Occupancy occupancy = engine.snapshotAt(start.getDay(), minute).getOccupancy();
+            int count = start.getSelectedFloor() == null ? occupancy.getBuildingCount(start.getBuilding())
+                    : occupancy.getFloorCount(start.getSelectedFloor());
+            minimum = Math.min(minimum, count);
+            total += count;
+            if (count > maximum) {
+                maximum = count;
+                peakTime = minute;
+            }
+        }
+        ValidatedQuery peak = new ValidatedQuery(start.getType(), start.getDay(), peakTime, null, -1,
+                start.getBuilding(), start.getTargets(), start.getMetric(), start.getSelectedFloor(), null,
+                start.getPlaceDisplayName());
+        return new FloorRange(query(peak), minimum, (double) total / (end - start.getTimeMinutes() + 1));
+    }
+
+    record FloorRange(QueryResult peak, int minimum, double average) {}
+
     /** 두 검증 시점의 결과와 대상별 증감을 만든다. */
     public QueryComparisonResult compare(ValidatedQuery query) {
         requireKnownDataOrigin();
@@ -78,11 +108,7 @@ public final class QueryService {
 
     /** 엔진의 하루 범위를 확인한 뒤 한 시점의 층·계단 수치를 조회한다. */
     private QueryResult queryAt(ValidatedQuery query, String day, int minutes, String queryId) {
-        if (minutes < engine.getDayStartMinutes() || minutes > engine.getDayEndMinutes()) {
-            throw new IllegalArgumentException("조회 시각은 "
-                    + Schedule.formatTime(engine.getDayStartMinutes()) + "부터 "
-                    + Schedule.formatTime(engine.getDayEndMinutes()) + " 사이여야 합니다.");
-        }
+        checkTimeRange(minutes);
         SimulationSnapshot snapshot = engine.snapshotAt(day, minutes);
         List<QueryEvidenceRow> floors = new ArrayList<QueryEvidenceRow>();
         List<QueryEvidenceRow> stairs = new ArrayList<QueryEvidenceRow>();
@@ -97,9 +123,21 @@ public final class QueryService {
             walks.addAll(walkRows(query, snapshot));
         }
         ValidatedQuery point = new ValidatedQuery(QueryCondition.Type.SNAPSHOT_RANK, day, minutes,
-                null, -1, query.getBuilding(), query.getTargets(), query.getMetric(), null, null,
+                null, -1, query.getBuilding(), query.getTargets(), query.getMetric(), query.getSelectedFloor(), null,
                 query.getPlaceDisplayName());
         return new QueryResult(point, snapshot, floors, stairs, walks, dataContext, queryId);
+    }
+
+    int getDayStartMinutes() { return engine.getDayStartMinutes(); }
+
+    int getDayEndMinutes() { return engine.getDayEndMinutes(); }
+
+    private void checkTimeRange(int minutes) {
+        if (minutes < engine.getDayStartMinutes() || minutes > engine.getDayEndMinutes()) {
+            throw new IllegalArgumentException("조회 시각은 "
+                    + Schedule.formatTime(engine.getDayStartMinutes()) + "부터 "
+                    + Schedule.formatTime(engine.getDayEndMinutes()) + " 사이여야 합니다.");
+        }
     }
 
     /** 입력 출처나 설정 대응이 없는 엔진을 챗봇 답변의 근거로 사용하지 않는다. */
@@ -107,8 +145,7 @@ public final class QueryService {
         if (dataContext == null) {
             throw new IllegalStateException("조회 데이터 출처가 확인되지 않아 답변을 만들 수 없습니다.");
         }
-        if (dataContext.getKind() != QueryDataContext.Kind.TEST_FIXTURE
-                && dataContext.getKind() != QueryDataContext.Kind.LOCAL_CSV) {
+        if (!dataContext.supportsQueries()) {
             throw new IllegalStateException("실제 DB 입력과 CSV 설정의 대응 검증 전에는 답변을 만들 수 없습니다.");
         }
     }
@@ -146,8 +183,16 @@ public final class QueryService {
     /** 층 인원과 기존 혼잡도 판정을 근거 행으로 옮긴다. */
     private List<QueryEvidenceRow> floorRows(ValidatedQuery query, SimulationSnapshot snapshot) {
         List<QueryEvidenceRow> rows = new ArrayList<QueryEvidenceRow>();
+        if (query.getType() == QueryCondition.Type.BUILDING_COUNT) {
+            Building building = query.getBuilding();
+            rows.add(new QueryEvidenceRow(building.getId(), "건물 전체",
+                    snapshot.getOccupancy().getBuildingCount(building), building.getCapacity(),
+                    building.getCapacity() > 0, analyzer.getBuildingRatio(building, snapshot.getOccupancy()),
+                    analyzer.analyzeBuilding(building, snapshot.getOccupancy()), 0));
+            return rows;
+        }
         for (Floor floor : query.getBuilding().getFloors()) {
-            if (query.getType() == QueryCondition.Type.CURRENT_SUMMARY && floor != query.getSelectedFloor()) continue;
+            if (query.getSelectedFloor() != null && floor != query.getSelectedFloor()) continue;
             int count = snapshot.getOccupancy().getFloorCount(floor);
             int capacity = floor.getCapacity();
             boolean available = capacity > 0;
@@ -156,14 +201,16 @@ public final class QueryService {
             rows.add(new QueryEvidenceRow(floor.getId(), floor.getDisplayLabel(), count, capacity,
                     available, ratio, level, 0));
         }
-        return query.getType() == QueryCondition.Type.CURRENT_SUMMARY ? rows : rank(rows, query.getMetric());
+        return query.getType() == QueryCondition.Type.SNAPSHOT_RANK || query.getType() == QueryCondition.Type.COMPARE
+                ? rank(rows, query.getMetric()) : rows;
     }
 
     /** 해당 건물의 계단 간선만 집계하고 보행로·승강기는 제외한다. */
     private List<QueryEvidenceRow> stairRows(ValidatedQuery query, SimulationSnapshot snapshot) {
         List<QueryEvidenceRow> rows = new ArrayList<QueryEvidenceRow>();
         for (Link link : collectStairs(query.getBuilding())) {
-            if (query.getType() == QueryCondition.Type.CURRENT_SUMMARY && link != query.getSelectedLink()) continue;
+            if (query.getType() == QueryCondition.Type.CURRENT_SUMMARY
+                    && query.getSelectedLink() != null && link != query.getSelectedLink()) continue;
             int count = snapshot.getOccupancy().getLinkCount(link);
             int capacity = link.getCapacity();
             boolean available = capacity > 0;
@@ -212,8 +259,8 @@ public final class QueryService {
     }
 
     private String linkId(Link link) {
-        return dataContext.getKind() == QueryDataContext.Kind.PROJECT_DATA
-                ? dataContext.getLinkId(link) : "ENGINE-LINK-" + campus.getLinks().indexOf(link);
+        String databaseId = dataContext.getLinkId(link);
+        return databaseId == null ? "ENGINE-LINK-" + campus.getLinks().indexOf(link) : databaseId;
     }
 
     /** 점유율 내림차순과 공동 순위를 적용하고 용량 미정은 순위에서 제외한다. */
