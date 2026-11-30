@@ -9,19 +9,20 @@ import java.util.Map;
 import java.util.HashSet;
 import java.util.Set;
 
-/** 호출 도착 때만 미완료 요청/정원, 거리, ID 순으로 배정하는 가상 기준 정책. ETA 최적화가 아니다. */
+/** 호출 도착 때만 미완료 요청/유효 탑승 한도, 거리, ID 순으로 배정하는 가상 정책. ETA 최적화가 아니다. */
 public final class GroupElevatorSimulation {
     public static final class Candidate {
         private final Elevator elevator;
-        private final int outstanding;
+        private final int outstanding, boardingCapacity;
         private final double positionLevel, directTravelSeconds;
-        Candidate(Elevator elevator, int outstanding, double positionLevel, double directTravelSeconds) {
-            this.elevator = elevator; this.outstanding = outstanding;
+        Candidate(Elevator elevator, int boardingCapacity, int outstanding, double positionLevel, double directTravelSeconds) {
+            this.elevator = elevator; this.outstanding = outstanding; this.boardingCapacity = boardingCapacity;
             this.positionLevel = positionLevel; this.directTravelSeconds = directTravelSeconds;
         }
         public Elevator getElevator() { return elevator; }
         /** 이 호출을 배정하기 직전의 배정 후 미하차 인원. 객실 점유율과 다르다. */
         public int getOutstandingCount() { return outstanding; }
+        public int getBoardingCapacity() { return boardingCapacity; }
         public double getPositionLevel() { return positionLevel; }
         /** 문·기존 정차·방향을 무시한 직접 주행 시간. 실제 픽업 ETA가 아니다. */
         public double getDirectTravelSeconds() { return directTravelSeconds; }
@@ -66,6 +67,8 @@ public final class GroupElevatorSimulation {
     private final Map<String, SingleCarSimulation> cars;
     private final List<Assignment> assignments;
     private final Map<String, Assignment> assignmentsById;
+    private final long predictionCount, predictionEvents;
+    private final int maxPredictionEvents;
 
     public GroupElevatorSimulation(ElevatorGroup group, ElevatorDemand demand) {
         this(prepared(group, demand));
@@ -83,7 +86,12 @@ public final class GroupElevatorSimulation {
     }
 
     GroupElevatorSimulation(Session session) {
-        session.timeline.run();
+        this(session, true);
+    }
+
+    /** 공통 큐 실행 뒤에는 다른 그룹을 재실행하지 않고 결과만 동결한다. */
+    GroupElevatorSimulation(Session session, boolean execute) {
+        if (execute) session.timeline.run();
         Map<String, SingleCarSimulation> completed = new LinkedHashMap<String, SingleCarSimulation>();
         for (LiveCar car : session.live) {
             Elevator elevator = car.member.getElevator();
@@ -101,6 +109,8 @@ public final class GroupElevatorSimulation {
         cars = Collections.unmodifiableMap(completed);
         assignments = Collections.unmodifiableList(results);
         assignmentsById = Collections.unmodifiableMap(byId);
+        predictionCount = session.predictionCount; predictionEvents = session.predictionEvents;
+        maxPredictionEvents = session.maxPredictionEvents;
     }
 
     interface Completion { void arrived(Elevator elevator, ElevatorRide ride); }
@@ -112,11 +122,44 @@ public final class GroupElevatorSimulation {
         private final List<LiveCar> live = new ArrayList<LiveCar>();
         private final List<Decision> decisions = new ArrayList<Decision>();
         private final Set<String> submitted = new HashSet<String>();
+        private long predictionCount, predictionEvents;
+        private int maxPredictionEvents;
         Session(ElevatorGroup group) {
+            this(group, new SingleCarSimulation.Timeline(group.getMembers().get(0).getSettings().getStartSeconds()));
+        }
+        Session(ElevatorGroup group, SingleCarSimulation.Timeline timeline) {
             this.group = group;
-            timeline = new SingleCarSimulation.Timeline(group.getMembers().get(0).getSettings().getStartSeconds());
+            this.timeline = timeline;
             ElevatorDemand empty = new ElevatorDemand(group.getCampus(), Collections.<ElevatorRequest>emptyList());
             for (ElevatorGroup.Member member : group.getMembers()) live.add(new LiveCar(member, empty, timeline));
+        }
+        ElevatorEtaEstimate estimate(double now, ElevatorRequest hypothetical) {
+            if (!Double.isFinite(now) || hypothetical.getRequestedSeconds() < now) {
+                throw new IllegalArgumentException("관측 이후의 가상 호출이 필요합니다.");
+            }
+            final Session shadow = new Session(group, new SingleCarSimulation.Timeline(now));
+            int unknown = 0;
+            for (int i = 0; i < live.size(); i++) {
+                LiveCar source = live.get(i);
+                final LiveCar target = shadow.live.get(i);
+                unknown += source.builder.copyObservedTo(target.builder, now, new SingleCarSimulation.Completion() {
+                    public void arrived(ElevatorRide ride) { target.outstanding--; }
+                });
+                target.outstanding = target.builder.waiting.size() + target.builder.riders.size();
+            }
+            final ElevatorRide[] result = new ElevatorRide[1];
+            final Elevator[] assigned = new Elevator[1];
+            shadow.submit(hypothetical, new Completion() {
+                public void arrived(Elevator elevator, ElevatorRide ride) { assigned[0] = elevator; result[0] = ride; }
+            });
+            int events = 0;
+            while (result[0] == null) {
+                if (events == 20000) throw new IllegalStateException("엘베 예측 사건 상한20000을 넘었습니다.");
+                if (!shadow.timeline.runOne()) throw new IllegalStateException("엘베 예측에서 승차/하차를 완료하지 못했습니다.");
+                events++;
+            }
+            predictionCount++; predictionEvents += events; maxPredictionEvents = Math.max(maxPredictionEvents, events);
+            return new ElevatorEtaEstimate(assigned[0], now, result[0], unknown, events);
         }
         void submit(final ElevatorRequest request, final Completion completion) {
             ElevatorGroup.Member first = group.getMembers().get(0);
@@ -157,7 +200,7 @@ public final class GroupElevatorSimulation {
             if (!Double.isFinite(distance) || (distance == 0 && position != Elevator.level(call.getOrigin()))) {
                 throw new IllegalArgumentException("배차 후보의 직접 주행 시간을 표현할 수 없습니다.");
             }
-            Candidate candidate = new Candidate(elevator, car.outstanding, position, distance);
+            Candidate candidate = new Candidate(elevator, car.builder.boardingCapacity, car.outstanding, position, distance);
             candidates.add(candidate);
             if (best == null || compare(candidate, best) < 0) { best = candidate; selected = car; }
         }
@@ -165,15 +208,19 @@ public final class GroupElevatorSimulation {
     }
 
     private static int compare(Candidate a, Candidate b) {
-        // 정원으로 나눈 미완료 요청량을 부동소수점 반올림 없이 비교한다.
-        int load = Long.compare((long) a.outstanding * b.elevator.getCapacity(),
-                (long) b.outstanding * a.elevator.getCapacity());
+        // 실제 승차에 사용하는 유효 한도로 나눈 미완료 요청량을 반올림 없이 비교한다.
+        int load = Long.compare((long) a.outstanding * b.boardingCapacity,
+                (long) b.outstanding * a.boardingCapacity);
         if (load != 0) return load;
         int distance = Double.compare(a.directTravelSeconds, b.directTravelSeconds);
         return distance == 0 ? a.elevator.getId().compareTo(b.elevator.getId()) : distance;
     }
 
     public ElevatorGroup getGroup() { return group; }
+    /** 탈락한 정차층 조합의 예측 호출까지 포함한 생성 중 연산 계측. */
+    public long getPredictionCount() { return predictionCount; }
+    public long getPredictionEventCount() { return predictionEvents; }
+    public int getMaxPredictionEvents() { return maxPredictionEvents; }
     public Map<String, SingleCarSimulation> getCars() { return cars; }
     public List<Assignment> getAssignments() { return assignments; }
     public Assignment getAssignment(String requestId) {

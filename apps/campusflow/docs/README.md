@@ -7,7 +7,8 @@
 | 현재 설계와 레이어 | [아키텍처](architecture/ARCHITECTURE.md) |
 | 요구사항과 LLM 계획 | [요구사항](requirements/REQUIREMENTS.md), [자연어 질의응답 계획](requirements/LLM_QA_USAGE_PLAN.md) |
 | 입력·출력 데이터 | [데이터](data/DATA.md), [합성 원천](../data/simulation_source/README.md) |
-| 보행·승강기 모델 | [병목](models/BOTTLENECK_MODEL.md), [보행망](models/WALK_NETWORK.md), [평균 대기 승강기](models/ELEVATOR_MODEL.md), [운행 모델 구현 계약](models/ELEVATOR_OPERATION_PLAN.md), [단일 호기 코어](models/SINGLE_CAR_ELEVATOR_MODEL.md), [캠퍼스 시간축](models/CAMPUS_ELEVATOR_TIMELINE.md), [그룹 배차 기준](models/ELEVATOR_GROUP_DISPATCH.md) |
+| 보행·승강기 모델 | [병목](models/BOTTLENECK_MODEL.md), [보행망](models/WALK_NETWORK.md), [평균 대기 승강기](models/ELEVATOR_MODEL.md), [운행 모델 구현 계약](models/ELEVATOR_OPERATION_PLAN.md), [단일 호기 코어](models/SINGLE_CAR_ELEVATOR_MODEL.md), [캠퍼스 시간축](models/CAMPUS_ELEVATOR_TIMELINE.md), [그룹 배차 기준](models/ELEVATOR_GROUP_DISPATCH.md), [계단·엘베 선택](models/ELEVATOR_MODE_CHOICE.md), [복수 그룹·구간 계획](models/MULTI_GROUP_ELEVATOR_MODEL.md), [학교 이동 계획 자동 생성](models/CAMPUS_JOURNEY_PLANNER.md), [보행·엘베 공통 시간축](models/WALK_ELEVATOR_TIMELINE.md), [객실 면적 제한](models/ELEVATOR_AREA_LIMIT.md), [학교 호기별 면적 시나리오](models/SCHOOL_ELEVATOR_AREA_SCENARIO.md), [Main·화면·Export 연결](models/ELEVATOR_APP_TIMELINE.md), [엘베 칸 초 단위 재생](models/ELEVATOR_SECONDS_PLAYBACK.md), [현재 상태 ETA·도착 시 선택](models/ELEVATOR_LIVE_CHOICE.md) |
+| 챗봇·사건 운행 통합 | [시작 옵션·질의 시각·검증 범위](models/ELEVATOR_CHAT_INTEGRATION.md) |
 | 화면 자료 | [엔진 기반 목업](mockup.html), [설계 화면](design-spec.html) |
 | 조사·보고서·과거 기록 | [승강기 조사](research/ELEVATOR_RESEARCH.md), [승강기 시뮬레이션 참고 조사](research/ELEVATOR_SIMULATION_REFERENCES.md), [이동·승강기 연산 아키텍처](research/elevator-architecture/index.html), [보고서 폴더](report/), [아카이브](archive/README.md) |
 | 공용 DB 접속·운영 | [MySQL 관리자](guides/POSTGRESQL_SETUP.md), [MySQL 팀원](guides/POSTGRESQL_TEAM_GUIDE.md), [파이프라인](../pipeline/README.md) |

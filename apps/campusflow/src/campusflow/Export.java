@@ -5,6 +5,9 @@ import campusflow.io.Json;
 import campusflow.io.DataLoader;
 import campusflow.io.WalkScenarioLoader;
 import campusflow.io.ElevatorLoader;
+import campusflow.io.ElevatorAreaLoader;
+import campusflow.io.ElevatorEventLoader;
+import campusflow.simulation.elevator.ElevatorCarSnapshot;
 import campusflow.simulation.WalkMetrics;
 import campusflow.io.DataLoader.CampusData;
 import campusflow.model.Building;
@@ -45,14 +48,20 @@ public class Export {
     private static final String DEFAULT_OUTPUT = "build/simdata.json";
 
     public static void main(String[] args) throws IOException {
-        File output = new File(args.length > 0 ? args[0] : DEFAULT_OUTPUT);
+        boolean events = args.length > 0 && "--elevator-events".equals(args[0]);
+        int offset = events ? 1 : 0;
+        File output = new File(args.length > offset ? args[offset] : DEFAULT_OUTPUT);
         CampusData data = new DataLoader().load(new File(DataLoader.DEFAULT_DIRECTORY));
         Campus campus = data.getCampus();
-        new ElevatorLoader().load(new File(args.length > 2 ? args[2]
+        new ElevatorLoader().load(new File(args.length > offset + 2 ? args[offset + 2]
                 : ElevatorLoader.DEFAULT_FILE), campus);
-        SimulationEngine engine = new SimulationEngine(campus, data.getStudents(),
-                new WalkScenarioLoader().load(new File(args.length > 1 ? args[1]
-                        : WalkScenarioLoader.DEFAULT_FILE), campus));
+        campusflow.model.WalkScenario scenario = new WalkScenarioLoader().load(new File(args.length > offset + 1 ? args[offset + 1]
+                        : WalkScenarioLoader.DEFAULT_FILE), campus);
+        SimulationEngine engine = events ? new SimulationEngine(campus, data.getStudents(), scenario,
+                new ElevatorEventLoader().load(new File(args.length > offset + 3 ? args[offset + 3]
+                        : ElevatorEventLoader.DEFAULT_FILE), campus),
+                new ElevatorAreaLoader().load(new File(args.length > offset + 4 ? args[offset + 4]
+                        : "data/elevator_area_scenario.csv"), campus)) : new SimulationEngine(campus, data.getStudents(), scenario);
 
         List<Floor> floors = campus.getFloors();
         List<Link> links = campus.getLinks();
@@ -244,11 +253,33 @@ public class Export {
             StringBuilder stat = new StringBuilder();
             StringBuilder walk = new StringBuilder();
             StringBuilder elevatorFrames = new StringBuilder();
+            StringBuilder carFrames = new StringBuilder();
             int[] previousFloorCounts = null;
 
             for (int minute = engine.getDayStartMinutes(); minute <= engine.getDayEndMinutes(); minute++) {
                 SimulationSnapshot snapshot = engine.snapshotAt(day, minute);
                 Occupancy occupancy = snapshot.getOccupancy();
+                if (!snapshot.getElevatorStates().isEmpty()) {
+                    if (carFrames.length() > 0) carFrames.append(",");
+                    carFrames.append(Json.quote(String.valueOf(minute))).append(":{");
+                    boolean firstCar = true;
+                    for (Map.Entry<Elevator, ElevatorCarSnapshot> entry : snapshot.getElevatorStates().entrySet()) {
+                        if (!firstCar) carFrames.append(",");
+                        firstCar = false;
+                        ElevatorCarSnapshot car = entry.getValue();
+                        carFrames.append(Json.quote(entry.getKey().getId())).append(":{")
+                                .append("\"level\":").append(car.getPositionLevel())
+                                .append(",\"phase\":").append(Json.quote(car.getPhase().name()))
+                                .append(",\"direction\":").append(Json.quote(car.getDirection().name()))
+                                .append(",\"onboard\":").append(car.getOnboardCount())
+                                .append(",\"queued\":").append(car.getQueuedCount())
+                                .append(",\"ratedCapacity\":").append(car.getRatedCapacity())
+                                .append(",\"boardingCapacity\":").append(car.getBoardingCapacity())
+                                .append(",\"areaOccupancy\":").append(Double.isFinite(car.getAreaOccupancyRatio())
+                                        ? String.valueOf(car.getAreaOccupancyRatio()) : "null").append("}");
+                    }
+                    carFrames.append("}");
+                }
                 StringBuilder elevatorFrame = new StringBuilder();
                 for (Elevator elevator : campus.getElevators()) {
                     int demand = occupancy.getElevatorDemand(elevator);
@@ -344,6 +375,7 @@ public class Export {
             json.append(",\"stat\":{").append(stat).append("}");
             json.append(",\"walk\":{").append(walk).append("}");
             json.append(",\"elevator\":{").append(elevatorFrames).append("}");
+            if (carFrames.length() > 0) json.append(",\"cars\":{").append(carFrames).append("}");
             json.append("}");
         }
         json.append("}");

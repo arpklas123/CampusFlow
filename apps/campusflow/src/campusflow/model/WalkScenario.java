@@ -39,6 +39,7 @@ public final class WalkScenario {
     }
 
     public Profile get(Link link) { return profiles.get(link); }
+    public Map<Link, Profile> getProfiles() { return profiles; }
     public double getWindowMinutes() { return windowMinutes; }
     public String getName() { return name; }
 }
