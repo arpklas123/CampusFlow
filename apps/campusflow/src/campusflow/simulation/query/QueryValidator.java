@@ -118,6 +118,12 @@ public final class QueryValidator {
                 condition.getTargets(), condition.getMetric(), selectedFloor, selectedLink, placeDisplayName);
     }
 
+    java.util.List<String> semanticBuildings() {
+        java.util.List<String> names = new java.util.ArrayList<String>();
+        for (Building building : campus.getBuildings()) if (building.isLecture()) names.add(building.getName());
+        return java.util.List.copyOf(names);
+    }
+
     private String screenDay(QueryScreenContext screen) {
         if (screen == null) throw new IllegalArgumentException("현재 화면 시점이 필요합니다.");
         return screen.getDay();

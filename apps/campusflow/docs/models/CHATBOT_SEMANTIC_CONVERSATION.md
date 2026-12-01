@@ -32,8 +32,9 @@ SwingWorker / QueryConversation.answerSemantic
 
 | operation | 의미와 조건 | Java의 내부 변환 |
 | --- | --- | --- |
-| count | 건물 인원. place, at | BUILDING_COUNT, targets=floor, metric=count |
-| floor | 특정 층. place, floor, at, metric | FLOOR_SNAPSHOT, targets=floor |
+| count | 건물 인원. place, at; 특정 floor 동반 시 층 조회 | BUILDING_COUNT 또는 FLOOR_SNAPSHOT, targets=floor |
+| building_rank | 등록 강의동 전체의 인원/점유율 1위. at, 선택 metric 또는 criterion | 앱이 전체 등록 강의동 조건 구성, 단일 스냅샷에서 정렬 |
+| floor | 특정 층. place, floor, at, 선택 metric(기본 count) | FLOOR_SNAPSHOT, targets=floor |
 | most_people | 인원이 가장 많은 층/간선. place, at, 선택 subjects | SNAPSHOT_RANK, metric=count |
 | highest_occupancy | 점유율이 가장 높은 층/계단. place, at, 선택 subjects | SNAPSHOT_RANK, metric=occupancy_ratio |
 | compare | 동일 건물/층 두 시점. place, 선택 floor/metric, points 2개 | COMPARE, comparison_day/time 구성 |
@@ -44,7 +45,7 @@ SwingWorker / QueryConversation.answerSemantic
 
 place는 등록 이름/별칭 또는 @screen/@previous다. Java의 기존 등록 장소 검증기를 통해 객체로 연결한다. 카탈로그는 모든 등록 장소명과 별칭을 중복 제거한 목록으로 제공하며 ID 객체/중복 설명을 전송하지 않는다. 후보를 일부만 골라 누락시키는 검색 단계는 이번에 도입하지 않았다.
 
-subjects는 순위 기능에만 허용하며 기본 floor, 명시적으로 요구한 경우 stair/walk를 포함한다. 순위의 metric은 기능 의미로 확정하므로 모델이 추가한 metric은 거부한다. floor의 metric은 반드시 count/occupancy_ratio 중 하나이며, 다른 조회의 생략 metric은 count다. 건물 전체/보행로는 기존 count 제한을 유지한다. 전교 건물 순위·복수 건물 비교·엘베 전용 조회·추천/원인 진단·문장으로 직접 화면 이동은 추가하지 않았다.
+subjects는 순위 기능에만 허용하며 기본 floor, 명시적으로 요구한 경우 stair/walk를 포함한다. most_people/highest_occupancy의 metric은 기능 의미로 확정하므로 모델이 추가한 metric은 거부한다. building_rank는 metric=count/occupancy_ratio 또는 criterion=people/occupancy를 허용하며 둘을 쓰면 일치해야 한다. floor를 포함한 비순위 조회의 생략 metric은 count이며, 명시 metric은 count/occupancy_ratio 중 하나여야 한다. 점유율 요청/문맥을 이어받으려면 모델이 occupancy_ratio를 명시한다. 내부 조회 파서의 필수 metric 검사는 유지하며 의미 어댑터에서 기본값을 채운다. 건물 전체/보행로는 기존 count 제한을 유지한다. 복수 건물 직접 비교·엘베 전용 조회·추천/원인 진단·문장으로 직접 화면 이동은 추가하지 않았다.
 
 ## 시간 참조와 상태
 
@@ -62,7 +63,7 @@ at/points의 한 시점은 다음 중 하나다.
 {"basis":"screen","offset_days":1,"clock":"reference"}
 ```
 
-screen/pending/previous 문자열은 요일·시각을 모두 참조한다. 객체의 basis도 이 세 값이며 clock=reference는 그 기준 시각이다. 명시 clock은 HH:mm이다. day와 offset_days는 동시에 쓰지 않는다. 명시 day와 basis를 함께 쓰면 요일은 명시 day, reference clock은 기준 화면에서 확정한다. basis가 없다면 명시 day/clock이 모두 필요하다. 시점을 모르는 경우 Java가 임의로 채우지 않고 형식 보정/확인을 거친다.
+screen/pending/previous 문자열은 요일·시각을 모두 참조한다. 객체의 basis도 이 세 값이며 clock=reference는 그 기준 시각이다. 명시 clock은 HH:mm이다. day와 offset_days는 동시에 쓰지 않는다. 명시 day와 basis를 함께 쓰면 요일은 명시 day, reference clock은 기준 화면에서 확정한다. basis가 있으면 생략 clock은 해당 기준 시각으로 확정한다. basis가 없다면 명시 day/clock이 모두 필요하다. 시점을 모르는 경우 Java가 임의로 채우지 않고 형식 보정/확인을 거친다.
 
 오늘/내일/어제/모레/그제는 모델이 화면 기준 offset_days=0/1/-1/2/-2로 표현하고 Java가 월~일의 7일 순서로 확정한다. 정수 offset은 -6~6만 허용한다. 일요일을 토요일 다음 월요일로 건너뛰거나 0명으로 표시하지 않는다. 일요일이면 코드가 전용 미지원 안내를 반환한다. 실제 달력 날짜/주차별 변화는 지원하지 않는다.
 
@@ -110,7 +111,7 @@ CSV/기본 평균 엔진·고정 화면의 공개 집계12문장, 최대24호출
 {"action":"revise","changes":{"operation":"most_people"}}
 ```
 
-changes는 place/floor/at/metric/subjects/points/day/window를 허용한다. 순위 기능끼리의 기준 변경은 operation=most_people|highest_occupancy 또는 의미상 같은 criterion=people|occupancy로 표현할 수 있다. 두 표현이 함께 오면 반드시 일치해야 한다. 다른 조회 종류로 바꾸려면 execute로 새 조회를 구성한다. 순위에 내부 metric을 임의 추가하는 규칙은 여전히 거부한다. 이전 조회가 없으면 추측하지 않고 안내한다.
+changes는 place/floor/at/metric/subjects/points/day/window를 허용한다. 순위 기능끼리의 기준 변경은 operation=most_people|highest_occupancy 또는 의미상 같은 criterion=people|occupancy로 표현할 수 있다. 두 표현이 함께 오면 반드시 일치해야 한다. 단일 시점 count/floor/most_people/highest_occupancy/building_rank 사이의 전환을 changes.operation으로 허용한다. count에 changes.floor를 추가하면 floor로 전환한다. 장소·요일·시각을 보존하고 새 기능에 맞지 않는 이전 floor/metric/subjects는 해제한다. 순위 지표는 기능이 결정하며 순위에서 특정 층으로 전환하면 이전 순위 지표를 보존한다. changes에 새로 명시한 floor/metric 모순은 숨기지 않고 거부한다. 그 외 조회 종류로 바꾸려면 execute로 새 조회를 구성한다. 순위에 내부 metric을 임의 추가하는 규칙은 여전히 거부한다. 이전 조회가 없으면 추측하지 않고 안내한다.
 
 검증된 이전 의미 상태를 복사해 변경을 적용하고 기존 어댑터/실행 검증을 재사용한다. at/window 객체에서 일부 필드만 바꾸면 다른 필드는 유지한다. at에 basis/offset_days가 명시되면 기준을 지정한 전체 참조로 처리한다. 실패한 정정은 확정 상태를 변경하지 않는다. 기존 pending 보존/초기화 정책은 유지한다.
 
@@ -130,3 +131,39 @@ changes는 place/floor/at/metric/subjects/points/day/window를 허용한다. 순
 selection의 확정 상태는 읽기용 place/floor/at를 포함하므로 새 selection 입력 규격으로 재파싱하지 않는다. 정정에서는 metric/at만 허용하고, 원래 화면의 등록된 건물·층·간선 객체를 보존한 새 QueryScreenContext로 기존 선택 조회 검증을 다시 수행한다. 시각 부분 정정은 원래 요일/다른 필드를 유지한다. 다른 대상/조회 형태로 바꾸려면 새 execute를 구성한다. 새 selection 요청에 place/floor/at를 넣어 이 경로를 우회할 수는 없다.
 
 수정 전 회귀는13개 실패로 두 경로를 확인했다. 수정 후 의미 경로227개·전체35/35묶음126,389검사, JFrame 생략 없이 통과했다. Verify4,806시점도 통과했다. 기존12/12와 추가정정5/5 실 모델 기록은 a8b875d 실행 결과이며 이번 Java 검증/상태 보존 수정에서 실 API는 재호출하지 않았다. 로그는 Git 제외 build/semantic/review-*.log다. 사용자 GUI는 재시작하지 않았다.
+
+
+## 층 후속 질문의 지표 생략 후속 (2026-12-01)
+
+800a2b6 develop의 사용자 QA에서 ‘지금 인문관에 사람 몇명있어’ 뒤 ‘공학관 3층은?’이 변환 실패로 끝났다. 화요일14:34 고정 실호출에서 장소/층/시각은 올바르게 반환했지만 metric이 없었고, floor만 기본값 적용 전에 거부하는 분기가 있어 보정 응답도 실패했다. 3층/3 층의 표기 문제가 아니었다.
+
+의미 단계 floor의 metric도 기존 공통 기본값 count를 사용하도록 통일했다. 명시 occupancy_ratio는 유지하고 잘못된 명시 metric/없는 층/누락 층을 기본값으로 감추지 않는다. 자연어 문장 예외나 어휘 필터 변경은 추가하지 않았다. 누락한 의미를 항상 알 수 있다는 뜻이 아니며 점유율을 의도한 경우 모델이 해당 값을 명시해야 한다.
+
+평가기의 Case에 화면 분 시각과 기대 층을 넣어 장소·시점·지표뿐 아니라 실제 등록 층도 채점한다. --live --group floor-followup은 위2문장과 점유율/시각 변경을 포함한4단계다. 수정 전1/2(3호출), 수정 후4/4(5호출)를 확인했으며 후속 점유율 전환의 보정1회를 포함한다. 기본12문장 묶음과 별도다. 모든 호출은 학교 CSV/기본 평균 엔진·공개 집계 질문이고 앱의 사건 모드 숫자를 실측 재현한 것은 아니다.
+
+모의 회귀는 수정 전8실패, 수정 후 의미 경로238개/전체35묶음126,400검사와 Verify4,806시점 검사를 통과했다. 이 결과와 실제 모델의4문장 결과를 구분한다. 원문 프롬프트/응답은 Git 제외 build/semantic-evaluation/20261201-143803-841(이전),20261201-144205-176(이후)에 보관했다. 사용자 앱은 자동 재시작하지 않았다.
+
+
+## #143 층 순위 후속 보완 (2026-12-01)
+
+건물 전체·특정 층·층 순위 사이의 단일 시점 전환을 revise로 허용한다. 실제 재현은 보건의료관 인원 조회→“어디층이 사람 많음?”이며 독립 질문의 지원 여부와 구분한다. 최종 표적3/3·3호출, 모의 의미260검사/전체126,422검사 통과. 중간2/3 결과와 모델의 대상 재질문/subjects 형식 오류는 공통 결함 기록에 보존했다. 일반 자연어 정확도 보증이 아니다. 엘베 전용 연결 현황은 [별도 조사](../research/CHATBOT_ELEVATOR_GAP.md)를 따른다.
+
+
+## 건물 순위와 결과 지시어 문맥 (2026-12-01)
+
+“짐 사람 가장 많은건물이 어디얌” 같은 구어체도 LLM이 전체 의도로 해석한다. 특정 한국어 오타/문장 정규식을 추가하지 않았다. 기존 건물 순위 미지원 계약을 해제하고 building_rank를 추가했다. 범위는 Building.isLecture()인 등록 강의동이며 생활관/야외 경유 노드의 실인원까지 추정하지 않는다. 재실은 소속 층의 합이고 이동 중 인원은 이 순위에 합산하지 않는다.
+
+앱이 등록 강의동 후보를 모두 구성하고 기존 건물·시각 검증을 적용한다. QueryService는 같은 스냅샷 한 번에서 각 건물의 인원 또는 점유율을 계산한다. 정원 미정은 점유율 순위에서 제외한다. 답변은 공동 1위를 모두 표시하고 전체 0명일 때 임의 승자를 만들지 않는다. 기존 건물 카드/지도 버튼은 실제 등록 건물을 가리킨다.
+
+이전조회에는 전체 범위·정렬 기준·시각을 저장하고, 답변의 단일 1위 건물만 별도 focus로 보관해 프롬프트에 공개 이름을 전달한다. “거긴 어느 층?”은 @previous로 이 건물을 참조한다. 공동 1위/빈 결과이면 대상이 모호하므로 확인하며, 전체 순위의 지표/시각 변경이나 명시 건물 지정에는 단일 1위가 필요하지 않다. 이전 시각 참조와 이전 건물 참조를 구분한다.
+
+인원 조회 count에 floor가 명시된 의미 표현은 특정 층 조회로 정규화하고 이후 대화에도 floor로 보관한다. 의미상 동등한 표현을 다루는 규칙이며 없는 층/불명 시각/미허용 필드 검증을 완화하지 않는다. 구어체/전체 건물→1위 건물 층→다시 전체 점유율→명시 층→지표 변경5문장 및 기존12문장 평가는 각각5/5·5호출,12/12·12호출이었다. 12문장 중 기존 미지원 건물 순위 표본은 새 지원 계약에 맞게 기대값을 바꿨으므로 과거12문장과 동일 계약의 비교가 아니다. CSV/평균 엔진 단회 결과이며 일반 한국어 정확도나 사건 모드 숫자 검증이 아니다.
+
+
+## 개인 조회 차단 오탐·순위 범위 유지 (2026-12-01)
+
+사진의 “그럼 가장 혼잡한곳은 어디야?”는 LLM 해석 전에 NAMED_PERSONAL_LOOKUP의2~4글자 이름 후보 검사에서 차단됐다. 공개 장소/시점/지표 질문42개를 점검해30개 오탐을 확인했다. 약한 위치·어디 질의에 한해 공개 장소 명사/지시어, 시점, 담화 연결 표현, 집계 지표 범주를 이름 후보와 구분하고 소유격/조사 뒤의 등록 장소를 확인한다. 이후 “여긴/그건/월요일엔” 등18개 변형을 더해 정상60개 회귀로 보관했다.
+
+실제 등록 식별자/이름, 개인정보·연락처·인증정보 검사는 이 완화보다 먼저 적용한다. 미등록 이름+지금+어디의 이름 검사를 유지하고 공개 문장이 섞인 개인 질의18개도 호출 전 차단한다. 이는 개인정보 전송 보호의 휴리스틱 보완이며 자연어 조회 의도를 정규식으로 해석하거나 모든 한국어 오탐/미탐을 없앤 구조가 아니다.
+
+전체 건물 순위 후 명시적 대상 변경 없이 혼잡 기준을 묻는 후속은 전체 범위를 유지한다. 건물 내부 층 순위로 바꾸려면 특정 건물 지시어나 층/간선 범위가 필요하다. 대상이 없는 단일 시점의 최다/최고 혼잡 장소 질문에는 등록 강의동 전체 순위 기본 범위를 안내한다. 단순 “몇 명” 질문의 누락 장소 확인과 구분한다. 실제 한국어 평가는 전송 전 차단 검사60+18개와 별도로 수행한다.

@@ -59,7 +59,7 @@ public final class SemanticConversation {
             if (resolved.usesPending() && !pending.isEmpty())
                 input.verifySemanticAnchors(pending, resolved.queries(), resolved.request().endMinute());
             QueryFlow.ChatAnswer answer = flow.answerSemantic(resolved.request(), resolved.screen());
-            return new Turn(answer, new SemanticConversation(resolved, "", "", null));
+            return new Turn(answer, new SemanticConversation(resolved.withAnswer(answer), "", "", null));
         } catch (SemanticQueryAdapter.Unavailable unavailable) {
             // 지원하지 않는 값/없는 참조는 모델 형식 오류와 구분해 바로 안내한다.
             return notice(unavailable.getMessage());

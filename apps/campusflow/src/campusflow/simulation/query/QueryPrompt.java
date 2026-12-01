@@ -26,19 +26,26 @@ public final class QueryPrompt {
                     + "성적(?:표)?|학점|시험\\s*점수|점수|위치|동선|이동\\s*(?:경로|기록)|"
                     + "수업\\s*(?:시간|일정)))");
     private static final Pattern NAMED_PERSONAL_LOOKUP = Pattern.compile(
-            "(?<![가-힣])([가-힣]{2,4})(?:의|은|는|이|가)?\\s*[,，:：]?\\s*(?:현재\\s*)?"
+            "(?<![가-힣])([가-힣]{2,4})(?:의|은|는|이|가)?\\s*[,，:：]?\\s*(?:(?:현재|지금)\\s*)?"
                     + "(?:(?:(?:이번|다음|지난)\\s*(?:주|달|학기)|오늘|내일|어제|"
                     + "(?:20\\d{2}\\s*년\\s*)?\\d{1,2}\\s*월(?:\\s*\\d{1,2}\\s*일)?|"
                     + "(?:\\d{1,2}\\s*월\\s*)?\\d{1,2}\\s*일|"
                     + "(?:20\\d{2}\\s*학년도\\s*)?[1-2]학기|[월화수목금토일](?:요일)?|"
                     + "\\d{1,2}시(?:\\s*\\d{1,2}분)?|\\d{1,2}:\\d{2})\\s*)*"
-                    + "(?:위치|어디(?:에|서|로)?(?:\\s*(?:있|야|인가|인지|나요))?|시간표|"
+                    + "(위치|어디(?:에|서|로)?(?:\\s*(?:있|야|인가|인지|나요))?|시간표|"
                     + "수강(?:\\s*(?:과목|내역))?|성적(?:표)?|학점|시험\\s*점수|점수|"
                     + "출석(?:\\s*(?:기록|내역))?|전화\\s*번호|연락처|이메일|메일\\s*주소|"
                     + "주소|주민(?:등록)?\\s*번호|생년월일|계좌(?:\\s*번호)?|비밀번호|동선|"
                     + "이동\\s*(?:경로|기록)|수업\\s*(?:시간|일정))");
     private static final Pattern GENERAL_PLACE_SUBJECT = Pattern.compile(
             "(?:건물|장소|캠퍼스|학교|지도|시설|보행로|계단|층|운동장)");
+    // 약한 ‘어디/위치’ 이름 휴리스틱에서만 사용하는 문법 범주다. 개인정보/등록 식별자 검사는 우회하지 않는다.
+    private static final Pattern PUBLIC_LOCATION_SUBJECT = Pattern.compile(
+            "(?:[가-힣]*(?:곳|데)|(?:여|거|저)(?:기|긴|길)|(?:이|그|저)(?:것|건|거|쪽)|어디|"
+                    + "지금|현재|오늘|내일|어제|모레|그제|아까|방금|이따|나중|(?:이번|다음|지난)(?:주|달|학기)?|[월화수목금토일](?:요일)?|오전|오후|정오|자정|"
+                    + "그럼|그러면|그렇다면|그래서|혹시|혹시나|일단|그러니까|"
+                    + "혼잡도?|점유율|인원|재실|위치|"
+                    + "강의실|강의동|생활관|도서관|식당|승강기|엘리베이터|엘베|출입구|정류장|교문|주차장)");
     private static final Pattern PRIVATE_CONTACT_OR_RECORD = Pattern.compile(
             "(?:[@＠]|연락처|번호|주소|전화|이메일|메일|휴대\\s*폰|핸드\\s*폰|"
                     + "생년월일|계좌|개인\\s*기록|시간표|성적표|출석\\s*기록|"
@@ -300,14 +307,14 @@ public final class QueryPrompt {
         Matcher namedLookup = NAMED_PERSONAL_LOOKUP.matcher(normalized);
         while (namedLookup.find()) {
             String subject = namedLookup.group(1);
-            // ‘붐비는데가 어디야’의 서술절을 2~4글자 사람 이름으로 오인하지 않는다.
-            // 등록 식별자·개인정보/연락처 검사는 위에서 별도로 끝낸다.
             String root = subject;
-            if (root.length() > 1 && "은는이가".indexOf(root.charAt(root.length()-1)) >= 0)
+            if (root.length() > 1 && "의은는이가을를도에엔".indexOf(root.charAt(root.length()-1)) >= 0)
                 root = root.substring(0, root.length()-1);
-            boolean locationClause = root.endsWith("는데") || root.endsWith("는곳") || root.endsWith("은곳")
-                    || root.equals("데") || root.equals("곳");
-            if (!locationClause && !GENERAL_PLACE_SUBJECT.matcher(subject).find()
+            String predicate = namedLookup.group(2);
+            boolean locationQuestion = predicate.startsWith("어디") || predicate.equals("위치");
+            boolean publicLocation = locationQuestion && (PUBLIC_LOCATION_SUBJECT.matcher(subject).matches()
+                    || PUBLIC_LOCATION_SUBJECT.matcher(root).matches());
+            if (!publicLocation && !GENERAL_PLACE_SUBJECT.matcher(subject).find()
                     && !isRegisteredPlace(subject) && !isRegisteredPlace(root)) {
                 return true;
             }
