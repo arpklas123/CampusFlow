@@ -264,8 +264,8 @@ public final class QueryService {
             }
             detail.append('\n');
         }
-        if (cars == 0) return new CampusReadResult(time + " 기준 조회 범위에 활성 등록 엘리베이터가 없습니다.", "미등록·비활성 호기의 탑승/대기를 0명으로 추정하지 않습니다.", null, null, List.of());
-        String scope = view.building() == null ? "활성 등록 엘리베이터 전체" : display(view.building()) + " 엘리베이터";
+        if (cars == 0) return new CampusReadResult(time + " 기준 조회 범위에 활성 등록 승강기가 없습니다.", "미등록·비활성 호기의 탑승/대기를 0명으로 추정하지 않습니다.", null, null, List.of());
+        String scope = view.building() == null ? "활성 등록 승강기 전체" : display(view.building()) + " 승강기";
         String summary = time + " 기준 " + scope + " " + cars + "대의 현황입니다. "
                 + (engine.usesElevatorEvents() ? (cars == missing ? "모든 호기 상태 미제공 · 탑승/대기 합계 미정."
                     : "상태 확인 " + (cars-missing) + "대 · 확인된 호기의 모델 탑승 합계 " + onboard + "명 · 승강장 대기 합계 " + queued + "명.")

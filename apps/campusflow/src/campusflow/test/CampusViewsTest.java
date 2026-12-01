@@ -47,7 +47,7 @@ public final class CampusViewsTest implements TestSuite {
             check.truth("새 의미 기능도 미허용/모순 조건 미실행",answer(new QueryConversation(),"다시 조회",screen,f.prompt,f.flow,model).answer().getFirstQuery()==null);
         }
         model.response=json("elevator",",\"place\":\"공학관\"");
-        check.truth("없는 활성 호기는 실제0명으로 표시하지 않음",answer(new QueryConversation(),"공학관 엘베",screen,f.prompt,f.flow,model).answer().getSummary().contains("활성 등록 엘리베이터가 없습니다"));
+        check.truth("없는 활성 호기는 실제0명으로 표시하지 않음",answer(new QueryConversation(),"공학관 엘베",screen,f.prompt,f.flow,model).answer().getSummary().contains("활성 등록 승강기가 없습니다"));
         int before=model.calls;answer(new QueryConversation(),"호기 위치 어디야?",screen,f.prompt,f.flow,model);
         check.same("공개 호기 표현은 이름 조회로 오인하지 않음",before+1,model.calls);
         model.response=json("campus_summary","");

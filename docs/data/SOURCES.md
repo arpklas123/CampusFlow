@@ -2,6 +2,8 @@
 
 ## 챗봇 전체 요약·전체 순위·호기 현황 연결 (2026-12-01)
 
+같은 날 사용자 추가 결정: 챗봇 답변은 ‘승강기’로 표기하고 입력의 엘베/엘리베이터/엘레베이터는 동의 표현으로 유지한다. QueryService/SemanticConversation의 표시 문구와 SemanticPrompt의 확인 메시지 지침에 적용한다.
+
 사용자의 미연결 조회 확인 후 ‘엘베 현황·학교 전체 요약·전체 범위 순위’ 우선 구현 결정과 프로젝트 파생 코드/평가. 기준/확인일2026-12-01. 원본: 대화의 작업 승인과 기존 QueryService/SimulationSnapshot/Occupancy/ElevatorCarSnapshot/StatsPanel, apps/campusflow/docs/research/CHATBOT_ELEVATOR_GAP.md(#143 조사 당시). 적용: CampusReadRequest/Result·QueryService/Flow·SemanticQueryAdapter/Prompt/Conversation·QueryPrompt·ChatHistoryPanel, CampusViewsTest/Evaluation, 현행 계약과 아키텍처/결함 기록.
 
 새 외부 문헌·SDK·모델·원천 수치·DB 스키마를 도입하지 않는다. 학교 호기 ID/사양/면적/시나리오 출처는 기존 엘베 자료 항목을 재사용하며 현황 질의 연결을 실측 검증으로 확대하지 않는다. 전체 집계/전체 범위·순위 지표·ID 식별/없는 상태 정책은 프로젝트 구현 선택이다. 새 실모델9문장9/9(9호출)은 CSV/평균 모드 단회 평가이며 사건 호기 값은 별도 합성 사건 스냅샷 검사다. 실패/보완 및 최종 검증 수는 DEFECTS에 구분한다.

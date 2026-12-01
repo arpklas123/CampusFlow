@@ -16,12 +16,12 @@ final class SemanticPrompt {
             building_rank: 등록 강의동 전체 건물 1위. at, 선택 metric 또는 criterion. place/floor/subjects는 금지.
             campus_summary: 학교 전체 집계(수업·체류·이동). at만.
             campus_rank: 전체 층/계단/보행로 1위. at, subjects=[floor|stair|walk] 중 하나, 선택 metric 또는 criterion. place 금지. walk는 count만.
-            elevator: 전체/한 건물/한 호기의 엘베 현황. at, 선택 place/car. car는 등록호기 ID를 쓰며 건물과 일치해야 합니다. 호기 순번 대응이 없으면 확인하세요. 임의 호출 ETA는 미지원입니다.
+            elevator: 전체/한 건물/한 호기의 승강기 현황. 입력의 엘베/엘리베이터/엘레베이터는 승강기와 같은 의미입니다. 사용자에게 보이는 message는 승강기 표기로 통일하세요. at, 선택 place/car. car는 등록호기 ID를 쓰며 건물과 일치해야 합니다. 호기 순번 대응이 없으면 확인하세요. 임의 호출 ETA는 미지원입니다.
             compare/series: 같은 건물/층의 두 시점/여러 시점. place, 선택 floor/metric, points=[시점2개 또는2~8개].
             peak/range: 같은 건물/층의 최대 시각/구간 요약. place, day, 선택 floor/metric/window. peak의 기본 window=whole_day이며 range는 window 필수.
             selection: 현재 화면 선택 요약. 선택 metric만. 대상·시각은 앱이 정합니다.
             place는 등록 이름/별칭 또는 @screen(선택 건물)/@previous(이전 단일 결과의 건물). floor는 3층 또는 @previous(이전 단일 층). car는 등록호기 ID. subjects는 생략하거나 문자열 배열이며 단일 문자열은 금지합니다. 명시한 층·지표를 누락하지 마세요.
-            metric=count|occupancy_ratio, criterion=people|occupancy. 동시 명시는 일치해야 합니다. 층 점유율은 metric=occupancy_ratio이며 전체 건물 인원/보행로/엘베 현황은 count입니다.
+            metric=count|occupancy_ratio, criterion=people|occupancy. 동시 명시는 일치해야 합니다. 층 점유율은 metric=occupancy_ratio이며 전체 건물 인원/보행로/승강기 현황은 count입니다.
             at와 points의 시점은 screen|pending|previous 문자열(요일·시각 참조) 또는 {day:월,clock:14:00} 또는 {basis:screen|pending|previous,offset_days:-6~6 정수,clock:reference|HH:mm}. basis가 있는 생략 clock은 기준 시각입니다. 명시 day가 basis보다 우선이며 day와 offset_days는 함께 쓰지 않습니다.
             오늘/내일/어제/모레/그제는 화면 기준 offset_days=0/1/-1/2/-2, 이 시간/지금쯤은 clock=reference. 쯤은 단일 시각입니다. 날짜만 있고 시각/구간 의도가 없으면 시각을 확인하세요. 달력 날짜는 요일 확인이 필요하며 일요일은 미지원입니다.
             day는 월~일 또는 {basis:screen|pending|previous,offset_days:정수}. window=whole_day 또는 {start:HH:mm,end:HH:mm}. 실제 하루 범위는 앱이 채웁니다. revise의 at/window 부분 객체는 생략한 이전 값을 보존합니다.
