@@ -39,6 +39,8 @@ final class SemanticQueryAdapter {
         requireKeys(changes, "place", "floor", "at", "metric", "subjects", "points", "day", "window", "criterion", "operation");
         if (changes.isEmpty()) throw invalid();
         Map<String, Object> candidate = new QueryJsonParser().read(previous.context());
+        boolean selection = "selection".equals(candidate.get("operation"));
+        if (selection) requireKeys(changes, "metric", "at");
         String rankOperation = null;
         if (changes.containsKey("operation")) {
             String before = text(candidate.get("operation"));
@@ -65,10 +67,26 @@ final class SemanticQueryAdapter {
             merged.putAll(update); changes.put(field, merged);
         }
         candidate.putAll(changes);
-        Resolved resolved = resolve(candidate);
+        Resolved resolved = selection ? reviseSelection(candidate) : resolve(candidate);
         // 별칭이나 참조 표기만 바꾼 경우도 실제 조회 조건이 같으면 정정 완료로 실행하지 않는다.
         if (previous.context().equals(resolved.context())) throw new UnchangedRevision();
         return resolved;
+    }
+
+    /** 선택 객체는 원래 화면에서 보존하고, 정정한 지표/시각으로만 다시 조회한다. */
+    private Resolved reviseSelection(Map<String, Object> candidate) {
+        QueryScreenContext captured = previous.screen();
+        Map<String, Object> time = at(candidate.get("at"));
+        QueryCondition point = new QueryJsonParser().parseRequest(internal("building_count",
+                previous().getBuilding().getId(), time, Collections.<Object>singletonList("floor"), "count", null), false)
+                .conditions().get(0);
+        QueryScreenContext frozen = new QueryScreenContext(point.getDay(), point.getTimeMinutes(),
+                captured.getSelectedBuilding(), captured.getSelectedFloor(), captured.getSelectedLink());
+        Map<String, Object> selection = new HashMap<String, Object>();
+        selection.put("operation", "selection"); selection.put("metric", candidate.get("metric"));
+        Resolved resolved = new SemanticQueryAdapter(flow, frozen, pending, previous).resolve(selection);
+        return new Resolved(resolved.request(), resolved.screen(), resolved.queries(), resolved.context(),
+                usesPending || resolved.usesPending());
     }
 
     Resolved resolve(Map<String, Object> source) {

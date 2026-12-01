@@ -119,8 +119,9 @@ public final class QueryPrompt {
             throw new IllegalArgumentException("개인 소개를 빼고 앱 기능이나 집계 결과를 질문해 주세요.");
     }
 
-    /** 단일 명시 장소/정형 시각의 모순만 검사한다. 의도나 문장 표현을 다시 해석하지 않는다. */
-    void verifySemanticAnchors(String question, ValidatedQuery query) {
+    /** 단일 명시 장소와 HH:mm을 전체 요청의 시점/끝점에 대조한다. 자연문을 다시 해석하지 않는다. */
+    void verifySemanticAnchors(String question, List<ValidatedQuery> queries, Integer endMinute) {
+        ValidatedQuery query = queries.get(0);
         String remaining = Normalizer.normalize(question, Normalizer.Form.NFKC);
         String found = null; int matches = 0;
         for (String name : placesByLength()) {
@@ -132,8 +133,14 @@ public final class QueryPrompt {
         Matcher time = Pattern.compile("(?<![0-9])([01][0-9]|2[0-3]):([0-5][0-9])(?![0-9])").matcher(question);
         int minute = -1, count = 0;
         while (time.find()) { minute = Integer.parseInt(time.group(1))*60+Integer.parseInt(time.group(2)); count++; }
-        if (count == 1 && query.getType() != QueryCondition.Type.COMPARE && minute != query.getTimeMinutes())
-            throw new IllegalArgumentException("명시 시각과 해석이 다릅니다.");
+        if (count == 1) {
+            boolean matchesTime = endMinute != null && minute == endMinute.intValue();
+            for (ValidatedQuery point : queries) {
+                if (minute == point.getTimeMinutes()
+                        || point.hasComparison() && minute == point.getComparisonTimeMinutes()) matchesTime = true;
+            }
+            if (!matchesTime) throw new IllegalArgumentException("명시 시각과 해석이 다릅니다.");
+        }
     }
 
     public String build(String question) {

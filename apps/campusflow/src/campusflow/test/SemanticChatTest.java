@@ -15,6 +15,7 @@ public final class SemanticChatTest implements TestSuite {
     public String getName() { return "LLM 의미 계약·참조 확정·대화 상태"; }
     public void run(Assertions check) throws Exception {
         Fixture f=new Fixture(); Fake model=new Fake();
+        reviewRegressions(check,f);
         model.response=count("공학관",point("월","14:00"));
         QueryConversation.Turn first=turn(new QueryConversation(),"월요일 14:00 공학관 몇 명쯤 있을까?",f.screen,f,model);
         check.same("일반 입력은 모델에 한 번 전달",1,model.calls);
@@ -227,6 +228,66 @@ public final class SemanticChatTest implements TestSuite {
         schoolPending.conversation().answerSemantic("현재 입력도 "+"조건을 확인하는 중이에요. ".repeat(25),f.screen,schoolPrompt,f.flow,model);
         check.truth("긴 확인 대화도 보정 예약 한도 이내",model.prompt.length()<=6800);
     }
+    /** #142 리뷰: 구간/목록의 시각 앵커와 선택 요약 뒤 정정의 실제 실행 경로. */
+    private static void reviewRegressions(Assertions check,Fixture f)throws Exception{
+        Fake model=new Fake();
+        String range="{\"action\":\"execute\",\"operation\":\"range\",\"place\":\"공학관\",\"day\":\"월\",\"window\":{\"start\":\"13:00\",\"end\":\"14:00\"}}";
+        model.response=range;
+        QueryConversation.Turn mixedRange=turn(new QueryConversation(),"공학관 월요일 13시부터 14:00까지 인원",f.screen,f,model);
+        check.truth("혼합 표기의 구간 끝점은 시작과 모순이 아님",mixedRange.answer().getFirstQuery()!=null&&mixedRange.answer().getEvidence().contains("61회"));
+        check.same("올바른 끝점 응답은 보정 재호출 없음",1,model.calls);
+        model.response="{\"action\":\"execute\",\"operation\":\"range\",\"place\":\"공학관\",\"day\":\"월\",\"window\":{\"start\":\"13:00\",\"end\":\"15:00\"}}";
+        QueryConversation.Turn originalRange=turn(new QueryConversation(),"공학관 월요일 13시부터 15시까지",f.screen,f,model);
+        model.response="{\"action\":\"revise\",\"changes\":{\"window\":{\"end\":\"14:00\"}}}";
+        QueryConversation.Turn endRevision=turn(originalRange.conversation(),"끝 시각만 14:00으로",new QueryScreenContext("화",900),f,model);
+        check.truth("끝점만 정정해도 원 시작과 요일 보존",endRevision.answer().getFirstQuery()!=null&&endRevision.answer().getEvidence().contains("61회")&&endRevision.answer().getFirstQuery().getDay().equals("월"));
+        model.response="{\"action\":\"execute\",\"operation\":\"series\",\"place\":\"공학관\",\"points\":["+point("월","13:00")+","+point("월","14:00")+","+point("월","15:00")+"]}";
+        QueryConversation.Turn mixedSeries=turn(new QueryConversation(),"월요일 13시, 14:00, 15시 공학관 인원",f.screen,f,model);
+        check.truth("목록 중간의 정형 시각도 전체 시점과 대조",mixedSeries.answer().getSummary().contains("13:00")&&mixedSeries.answer().getSummary().contains("14:00")&&mixedSeries.answer().getSummary().contains("15:00"));
+        model.response=range.replace("14:00","15:00");
+        check.truth("요청에 없는 끝점으로 바꾼 구간은 거부",turn(new QueryConversation(),"공학관 월요일 13시부터 14:00까지",f.screen,f,model).answer().getFirstQuery()==null);
+        model.response="{\"action\":\"execute\",\"operation\":\"compare\",\"place\":\"공학관\",\"points\":["+point("월","13:00")+","+point("월","14:00")+"]}";
+        check.truth("비교의 두 번째 시각 앵커는 허용",turn(new QueryConversation(),"공학관 월요일 13시와 14:00 인원 비교",f.screen,f,model).answer().getSecondQuery()!=null);
+        check.truth("비교 전체에 없는 정형 시각은 거부",turn(new QueryConversation(),"공학관 월요일 13시와 15:00 인원 비교",f.screen,f,model).answer().getFirstQuery()==null);
+
+        model.response="{\"action\":\"execute\",\"operation\":\"selection\"}";
+        QueryConversation.Turn selected=turn(new QueryConversation(),"선택한 건물 요약",f.screen,f,model);
+        QueryScreenContext changed=new QueryScreenContext("화",900,f.b,null,null);
+        model.response="{\"action\":\"revise\",\"changes\":{\"metric\":\"occupancy_ratio\"}}";
+        int before=model.calls;
+        QueryConversation.Turn revised=turn(selected.conversation(),"인원 말고 점유율로",changed,f,model);
+        ValidatedQuery q=revised.answer().getFirstQuery();
+        check.truth("선택 건물 요약의 지표 정정도 실행 가능",q!=null);
+        check.truth("선택 정정은 원래 건물 객체 보존",q!=null&&q.getBuilding()==f.a);
+        check.truth("선택 정정은 원래 요일과 시각 보존",q!=null&&q.getDay().equals("월")&&q.getTimeMinutes()==632);
+        check.truth("선택 정정은 요청 지표 적용",q!=null&&q.getMetric()==QueryCondition.Metric.OCCUPANCY_RATIO);
+        check.same("선택 정정의 올바른 응답은 한 호출",before+1,model.calls);
+        model.response="{\"action\":\"execute\",\"operation\":\"selection\"}";
+        Floor originalFloor=f.campus.getFloor("A-3F");
+        QueryConversation.Turn floor=turn(new QueryConversation(),"선택 층 요약",new QueryScreenContext("월",800,originalFloor,null),f,model);
+        model.response="{\"action\":\"revise\",\"changes\":{\"metric\":\"occupancy_ratio\"}}";
+        QueryConversation.Turn floorRevision=turn(floor.conversation(),"점유율로 바꿔",new QueryScreenContext("수",900,f.campus.getFloor("B-1F"),null),f,model);
+        ValidatedQuery fq=floorRevision.answer().getFirstQuery();
+        check.truth("선택 층 정정은 원래 층 객체 보존",fq!=null&&fq.getSelectedFloor()==originalFloor);
+        check.truth("선택 층 정정은 원래 시점과 지표 보존",fq!=null&&fq.getDay().equals("월")&&fq.getTimeMinutes()==800&&fq.getMetric()==QueryCondition.Metric.OCCUPANCY_RATIO);
+        if(fq!=null){
+            model.response="{\"action\":\"revise\",\"changes\":{\"at\":{\"clock\":\"14:00\"}}}";
+            ValidatedQuery tq=turn(floorRevision.conversation(),"시각만 14:00으로",changed,f,model).answer().getFirstQuery();
+            check.truth("선택 요약의 시각 정정도 대상과 나머지 조건 유지",tq!=null&&tq.getSelectedFloor()==originalFloor&&tq.getDay().equals("월")&&tq.getTimeMinutes()==840&&tq.getMetric()==QueryCondition.Metric.OCCUPANCY_RATIO);
+        }
+        for(Link link:f.campus.getLinks())if(link.getType()==LinkType.STAIR){
+            model.response="{\"action\":\"execute\",\"operation\":\"selection\"}";
+            QueryConversation.Turn stair=turn(new QueryConversation(),"선택 계단 요약",new QueryScreenContext("월",800,(Floor)null,link),f,model);
+            model.response="{\"action\":\"revise\",\"changes\":{\"metric\":\"occupancy_ratio\"}}";
+            ValidatedQuery sq=turn(stair.conversation(),"점유율로 바꿔",changed,f,model).answer().getFirstQuery();
+            check.truth("간선 선택 정정은 원래 간선 객체 보존",sq!=null&&sq.getSelectedLink()==link&&sq.getDay().equals("월")&&sq.getTimeMinutes()==800);
+        }
+        model.response="{\"action\":\"revise\",\"changes\":{\"metric\":\"occupancy_ratio\",\"place\":\"본관\"}}";
+        check.truth("선택 지표 정정에 다른 대상을 섞어 주입하면 거부",turn(selected.conversation(),"선택 정정",changed,f,model).answer().getFirstQuery()==null);
+        model.response="{\"action\":\"execute\",\"operation\":\"selection\",\"place\":\"공학관\",\"at\":\"screen\"}";
+        check.truth("새 selection에 확정 상태 필드를 주입하면 거부",turn(new QueryConversation(),"선택 요약",f.screen,f,model).answer().getFirstQuery()==null);
+    }
+
     private static QueryConversation.Turn turn(QueryConversation c,String question,QueryScreenContext screen,Fixture f,Fake model)throws Exception{
         return c.answerSemantic(question,screen,f.prompt,f.flow,model);
     }

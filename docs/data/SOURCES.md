@@ -1,5 +1,11 @@
 # CampusFlow 구현과 데이터의 자료 출처
 
+## #142 리뷰 후속 구현 근거 (2026-12-01)
+
+프로젝트 코드리뷰/파생 검증. arpklas123-git의 PR #142 a8b875d 기준 major2건을 원문 확인했다: https://github.com/arpklas123/CampusFlow/pull/142#discussion_r4749125913 · https://github.com/arpklas123/CampusFlow/pull/142#discussion_r4749125916 . 리뷰 작성·확인일2026-12-01. 적용: QueryPrompt의 요청 전체 시각 대조, SemanticConversation 호출부, SemanticQueryAdapter의 원 선택 객체/시각 정정, SemanticChatTest와 현행 계약/결함 기록.
+
+정상 모의 JSON 회귀의 수정 전13실패와 수정 후 의미 경로227개/전체126,389검사·Verify4806 통과를 구분한다. 새 외부 문헌/의존성을 도입하지 않았고 실 LLM/DB를 재호출하지 않았다. 기존 a8b875d의 실 모델12/12·추가5/5가 새 head의 한국어 정확도를 보증한다는 뜻은 아니다. 상세 재현·해소와 보관 로그는 공통 결함 기록을 따른다.
+
 ## #142 지표 정정 후속 적용 (2026-12-01)
 
 프로젝트 파생/사용자 QA: 고정 평가6번의 지표 정정 실패를 계기로 revise/changes 의미 명령과 Java의 조건 병합·무변경 거부·보정 경계를 구현했다. 특정 문장/단어 예외는 추가하지 않았다. 기존 NLP-SEM-04의 참조/수정 개념과 Rasa/OpenAI의 이해/실행 분리 참고 범위는 유지하며 논문 알고리즘/제품 SDK를 도입한 것은 아니다. 순위 두 기능 사이의 operation 또는 criterion 표현·1회 보정·그룹 평가/로그 정책은 프로젝트 구현 선택이다.

@@ -55,8 +55,9 @@ public final class SemanticConversation {
             if (!"execute".equals(action) && !"revise".equals(action)) throw new IllegalArgumentException();
             SemanticQueryAdapter adapter = new SemanticQueryAdapter(flow, screen, pendingScreen, previous);
             SemanticQueryAdapter.Resolved resolved = "revise".equals(action) ? adapter.revise(fields) : adapter.resolve(fields);
-            input.verifySemanticAnchors(question, resolved.queries().get(0));
-            if (resolved.usesPending() && !pending.isEmpty()) input.verifySemanticAnchors(pending, resolved.queries().get(0));
+            input.verifySemanticAnchors(question, resolved.queries(), resolved.request().endMinute());
+            if (resolved.usesPending() && !pending.isEmpty())
+                input.verifySemanticAnchors(pending, resolved.queries(), resolved.request().endMinute());
             QueryFlow.ChatAnswer answer = flow.answerSemantic(resolved.request(), resolved.screen());
             return new Turn(answer, new SemanticConversation(resolved, "", "", null));
         } catch (SemanticQueryAdapter.Unavailable unavailable) {
