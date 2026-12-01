@@ -120,6 +120,29 @@ public final class SemanticChatTest implements TestSuite {
         check.truth("오늘의 피크는 기존 구간 엔진으로 계산",peak.answer().getFirstQuery()!=null && peak.answer().getEvidence().contains("361회"));
         check.same("피크 조회는 캡처한 화면 요일의 엔진 수치",1,peak.answer().getSnapshotSections().get(0).rows().get(0).getCount());
         check.truth("조회 가능한 실제 엔진 시간 범위를 제공",model.prompt.contains("조회가능시간={\"start\":\"09:00\",\"end\":\"15:00\"}"));
+        String[] days = {"월", "화", "수", "목", "금", "토"};
+        String[] tomorrow = {"화", "수", "목", "금", "토", "일"};
+        String[] yesterday = {"일", "월", "화", "수", "목", "금"};
+        model.response="{\"action\":\"unsupported\"}";
+        for (int i=0;i<days.length;i++) {
+            new QueryConversation().answerSemantic("다음날 이 시간 공학관 인원",new QueryScreenContext(days[i],672),f.prompt,f.flow,model);
+            check.truth("상대 요일은 7일 순서로 계산",model.prompt.contains("\"내일\":\""+tomorrow[i]+"\"")
+                    && model.prompt.contains("\"어제\":\""+yesterday[i]+"\""));
+        }
+        model.response=execute("공학관","수","11:12");
+        QueryConversation.Turn tomorrowTurn=new QueryConversation().answerSemantic("내일 이시간쯤에 공학관은? 사람 많아?",
+                new QueryScreenContext("화",672),f.prompt,f.flow,model);
+        check.same("상대 요일의 실행 결과를 기존 카드에 연결","수",tomorrowTurn.answer().getFirstQuery().getDay());
+        check.same("이 시간은 화면 시각을 유지",672,tomorrowTurn.answer().getFirstQuery().getTimeMinutes());
+        model.response="{\"action\":\"clarify\",\"message\":\"어느 건물인가요?\"}";
+        QueryConversation.Turn relativePending=new QueryConversation().answerSemantic("내일 이 시간 몇 명?",
+                new QueryScreenContext("화",672),f.prompt,f.flow,model);
+        model.response=execute("공학관","수","11:12");
+        relativePending.conversation().answerSemantic("공학관",new QueryScreenContext("목",840),f.prompt,f.flow,model);
+        check.truth("확인 당시 상대 요일 기준도 캡처 보존",model.prompt.contains("확인당시화면={\"day\":\"화\",\"time\":\"11:12\",\"relative_days\":{\"그제\":\"일\",\"어제\":\"월\",\"오늘\":\"화\",\"내일\":\"수\""));
+        model.response=execute("공학관","일","11:12");
+        check.truth("일요일을 반환해도 실행 검증에서 거부",new QueryConversation().answerSemantic("내일 이 시간 공학관 인원",
+                new QueryScreenContext("토",672),f.prompt,f.flow,model).answer().getFirstQuery()==null);
         before=model.calls;boolean blocked=false;
         try{new QueryConversation().answerSemantic("문가람 어디야?",f.screen,f.prompt,f.flow,model);}catch(IllegalArgumentException expected){blocked=true;}
         check.truth("알 수 없는 개인 위치 표현의 차단 유지",blocked);check.same("개인 위치는 전송0",before,model.calls);
