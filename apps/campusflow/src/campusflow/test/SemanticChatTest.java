@@ -86,6 +86,26 @@ public final class SemanticChatTest implements TestSuite {
         check.same("변경한 시각 적용",900,timeRevision.answer().getFirstQuery().getTimeMinutes());
         check.same("중첩 변경도 기존 장소 유지","A",timeRevision.answer().getFirstQuery().getBuilding().getId());
 
+        for(String floorLabel:Arrays.asList("3층","3 층")){
+            model.response=count("본관","\"screen\"");
+            QueryConversation.Turn seed=turn(new QueryConversation(),"본관 인원",f.screen,f,model);
+            model.response="{\"action\":\"execute\",\"operation\":\"floor\",\"place\":\"공학관\",\"floor\":"+Json.quote(floorLabel)+",\"at\":{\"day\":\"월\",\"clock\":\"10:32\"}}";
+            int before=model.calls;
+            QueryConversation.Turn value=turn(seed.conversation(),"공학관 3층은?",f.screen,f,model);
+            ValidatedQuery fq=value.answer().getFirstQuery();
+            check.truth("지표 생략 층 조회는 인원 기준으로 실행",fq!=null&&fq.getMetric()==QueryCondition.Metric.COUNT);
+            check.truth("층 기본값은 장소·층·시점을 덮어쓰지 않음",fq!=null&&fq.getSelectedFloor()==f.campus.getFloor("A-3F")&&fq.getDay().equals("월")&&fq.getTimeMinutes()==632);
+            check.same("기본 지표를 채우려고 모델에 재요청하지 않음",before+1,model.calls);
+            QueryConversation.Turn standalone=turn(new QueryConversation(),"공학관 3층 인원",f.screen,f,model);
+            check.truth("첫 층 질문에도 같은 기본 정책 적용",standalone.answer().getFirstQuery()!=null);
+        }
+        model.response="{\"action\":\"execute\",\"operation\":\"floor\",\"place\":\"공학관\",\"floor\":\"3층\",\"at\":\"screen\",\"metric\":\"occupancy_ratio\"}";
+        check.truth("명시 점유율은 기본 인원 지표로 바뀌지 않음",turn(new QueryConversation(),"공학관 3층 점유율",f.screen,f,model).answer().getFirstQuery().getMetric()==QueryCondition.Metric.OCCUPANCY_RATIO);
+        model.response="{\"action\":\"execute\",\"operation\":\"floor\",\"place\":\"공학관\",\"at\":\"screen\"}";
+        check.truth("지표 기본값과 별개로 층 지정은 필수",turn(new QueryConversation(),"공학관 층 인원",f.screen,f,model).answer().getFirstQuery()==null);
+        model.response="{\"action\":\"execute\",\"operation\":\"floor\",\"place\":\"공학관\",\"floor\":\"3층\",\"at\":\"screen\",\"metric\":\"invalid\"}";
+        check.truth("잘못된 명시 지표는 기본값으로 숨기지 않음",turn(new QueryConversation(),"공학관 3층",f.screen,f,model).answer().getFirstQuery()==null);
+
         String week="월화수목금토일";
         for(int day=0;day<6;day++)for(int offset=-2;offset<=2;offset++){
             String expected=String.valueOf(week.charAt(Math.floorMod(day+offset,7)));

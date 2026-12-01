@@ -97,7 +97,6 @@ final class SemanticQueryAdapter {
         String floor = optional(fields.remove("floor"));
         boolean hasMetric = fields.containsKey("metric");
         String metric = hasMetric ? text(fields.remove("metric")) : "count";
-        if (!hasMetric && "floor".equals(operation)) throw invalid();
         if (ranked) {
             if (hasMetric) throw invalid();
             metric = "most_people".equals(operation) ? "count" : "occupancy_ratio";

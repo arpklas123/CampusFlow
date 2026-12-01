@@ -33,7 +33,7 @@ SwingWorker / QueryConversation.answerSemantic
 | operation | 의미와 조건 | Java의 내부 변환 |
 | --- | --- | --- |
 | count | 건물 인원. place, at | BUILDING_COUNT, targets=floor, metric=count |
-| floor | 특정 층. place, floor, at, metric | FLOOR_SNAPSHOT, targets=floor |
+| floor | 특정 층. place, floor, at, 선택 metric(기본 count) | FLOOR_SNAPSHOT, targets=floor |
 | most_people | 인원이 가장 많은 층/간선. place, at, 선택 subjects | SNAPSHOT_RANK, metric=count |
 | highest_occupancy | 점유율이 가장 높은 층/계단. place, at, 선택 subjects | SNAPSHOT_RANK, metric=occupancy_ratio |
 | compare | 동일 건물/층 두 시점. place, 선택 floor/metric, points 2개 | COMPARE, comparison_day/time 구성 |
@@ -44,7 +44,7 @@ SwingWorker / QueryConversation.answerSemantic
 
 place는 등록 이름/별칭 또는 @screen/@previous다. Java의 기존 등록 장소 검증기를 통해 객체로 연결한다. 카탈로그는 모든 등록 장소명과 별칭을 중복 제거한 목록으로 제공하며 ID 객체/중복 설명을 전송하지 않는다. 후보를 일부만 골라 누락시키는 검색 단계는 이번에 도입하지 않았다.
 
-subjects는 순위 기능에만 허용하며 기본 floor, 명시적으로 요구한 경우 stair/walk를 포함한다. 순위의 metric은 기능 의미로 확정하므로 모델이 추가한 metric은 거부한다. floor의 metric은 반드시 count/occupancy_ratio 중 하나이며, 다른 조회의 생략 metric은 count다. 건물 전체/보행로는 기존 count 제한을 유지한다. 전교 건물 순위·복수 건물 비교·엘베 전용 조회·추천/원인 진단·문장으로 직접 화면 이동은 추가하지 않았다.
+subjects는 순위 기능에만 허용하며 기본 floor, 명시적으로 요구한 경우 stair/walk를 포함한다. 순위의 metric은 기능 의미로 확정하므로 모델이 추가한 metric은 거부한다. floor를 포함한 비순위 조회의 생략 metric은 count이며, 명시 metric은 count/occupancy_ratio 중 하나여야 한다. 점유율 요청/문맥을 이어받으려면 모델이 occupancy_ratio를 명시한다. 내부 조회 파서의 필수 metric 검사는 유지하며 의미 어댑터에서 기본값을 채운다. 건물 전체/보행로는 기존 count 제한을 유지한다. 전교 건물 순위·복수 건물 비교·엘베 전용 조회·추천/원인 진단·문장으로 직접 화면 이동은 추가하지 않았다.
 
 ## 시간 참조와 상태
 
@@ -130,3 +130,14 @@ changes는 place/floor/at/metric/subjects/points/day/window를 허용한다. 순
 selection의 확정 상태는 읽기용 place/floor/at를 포함하므로 새 selection 입력 규격으로 재파싱하지 않는다. 정정에서는 metric/at만 허용하고, 원래 화면의 등록된 건물·층·간선 객체를 보존한 새 QueryScreenContext로 기존 선택 조회 검증을 다시 수행한다. 시각 부분 정정은 원래 요일/다른 필드를 유지한다. 다른 대상/조회 형태로 바꾸려면 새 execute를 구성한다. 새 selection 요청에 place/floor/at를 넣어 이 경로를 우회할 수는 없다.
 
 수정 전 회귀는13개 실패로 두 경로를 확인했다. 수정 후 의미 경로227개·전체35/35묶음126,389검사, JFrame 생략 없이 통과했다. Verify4,806시점도 통과했다. 기존12/12와 추가정정5/5 실 모델 기록은 a8b875d 실행 결과이며 이번 Java 검증/상태 보존 수정에서 실 API는 재호출하지 않았다. 로그는 Git 제외 build/semantic/review-*.log다. 사용자 GUI는 재시작하지 않았다.
+
+
+## 층 후속 질문의 지표 생략 후속 (2026-12-01)
+
+800a2b6 develop의 사용자 QA에서 ‘지금 인문관에 사람 몇명있어’ 뒤 ‘공학관 3층은?’이 변환 실패로 끝났다. 화요일14:34 고정 실호출에서 장소/층/시각은 올바르게 반환했지만 metric이 없었고, floor만 기본값 적용 전에 거부하는 분기가 있어 보정 응답도 실패했다. 3층/3 층의 표기 문제가 아니었다.
+
+의미 단계 floor의 metric도 기존 공통 기본값 count를 사용하도록 통일했다. 명시 occupancy_ratio는 유지하고 잘못된 명시 metric/없는 층/누락 층을 기본값으로 감추지 않는다. 자연어 문장 예외나 어휘 필터 변경은 추가하지 않았다. 누락한 의미를 항상 알 수 있다는 뜻이 아니며 점유율을 의도한 경우 모델이 해당 값을 명시해야 한다.
+
+평가기의 Case에 화면 분 시각과 기대 층을 넣어 장소·시점·지표뿐 아니라 실제 등록 층도 채점한다. --live --group floor-followup은 위2문장과 점유율/시각 변경을 포함한4단계다. 수정 전1/2(3호출), 수정 후4/4(5호출)를 확인했으며 후속 점유율 전환의 보정1회를 포함한다. 기본12문장 묶음과 별도다. 모든 호출은 학교 CSV/기본 평균 엔진·공개 집계 질문이고 앱의 사건 모드 숫자를 실측 재현한 것은 아니다.
+
+모의 회귀는 수정 전8실패, 수정 후 의미 경로238개/전체35묶음126,400검사와 Verify4,806시점 검사를 통과했다. 이 결과와 실제 모델의4문장 결과를 구분한다. 원문 프롬프트/응답은 Git 제외 build/semantic-evaluation/20261201-143803-841(이전),20261201-144205-176(이후)에 보관했다. 사용자 앱은 자동 재시작하지 않았다.

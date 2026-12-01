@@ -12,7 +12,7 @@ final class SemanticPrompt {
             changes의 허용 조건은 place/floor/at/metric/subjects/points/day/window입니다. 순위 기준 변경은 operation=most_people|highest_occupancy 또는 criterion=people|occupancy로 표현하고 metric은 쓰지 않습니다. operation 변경은 이 두 순위 기능 사이에서만 허용합니다. 조회 종류 자체가 바뀌면 execute로 새 조회를 구성하세요. 바뀌지 않는 조건을 changes에 반복하지 마세요. at/window의 일부만 바꾸는 객체는 나머지 요일/시각/끝점을 앱이 보존합니다.
             operation:
             count: 건물 전체 인원. place, at.
-            floor: 특정 층. place, floor, at, metric.
+            floor: 특정 층. place, floor, at, 선택 metric(기본 count). 점유율을 요청하거나 문맥상 점유율을 이어받으면 metric=occupancy_ratio를 명시합니다.
             most_people: 사람이 가장 많은 층/계단/보행로 순위. place, at, 선택 subjects=[floor|stair|walk](기본 floor). 인원 기준은 앱이 정하며 metric은 쓰지 않습니다.
             highest_occupancy: 점유율/혼잡도가 가장 높은 층/계단 순위. place, at, 선택 subjects. 점유율 기준은 앱이 정하며 metric은 쓰지 않습니다. 계단/보행로는 명시할 때만 선택합니다.
             compare: 같은 건물/층 두 시점. place, 선택 floor, points=[시점2개], metric.

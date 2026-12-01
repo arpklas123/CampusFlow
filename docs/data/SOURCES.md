@@ -1,5 +1,11 @@
 # CampusFlow 구현과 데이터의 자료 출처
 
+## 층 후속 질문 지표 생략 QA (2026-12-01)
+
+사용자 제공 대화 첨부 스크린샷2건 및 프로젝트 파생 재현. 확인일2026-12-01. 원본은 대화의 orca-paste-1796103347557-260ca2c2-16c5-4b2b-a46f-9295f5a71c45.png / orca-paste-1796103402896-c03506b4-36d0-4256-aa91-ab9130e961aa.png이며 레포에 복제하지 않았다. 적용: SemanticQueryAdapter/SemanticPrompt의 의미 지표 기본값, SemanticChatTest/SemanticChatEvaluation의 후속·화면 시각·기대 층 검증, 현행 계약과 결함 기록.
+
+floor만 거부하던 생략 metric에 기존 공통 count 기본값을 적용하는 프로젝트 정책이다. 명시 점유율/잘못된 지표 검증은 유지한다. 수정 전 실제1/2·모의8실패와 수정 후 실제4/4(5호출·보정1회)/의미238검사/전체126,400검사를 구분한다. 실제 호출은 CSV/평균 엔진이며 사건 모드 숫자·실측·한국어 일반 정확도의 검증이 아니다. 새 외부 문헌·모델·의존성을 추가하지 않았다.
+
 ## #142 리뷰 후속 구현 근거 (2026-12-01)
 
 프로젝트 코드리뷰/파생 검증. arpklas123-git의 PR #142 a8b875d 기준 major2건을 원문 확인했다: https://github.com/arpklas123/CampusFlow/pull/142#discussion_r4749125913 · https://github.com/arpklas123/CampusFlow/pull/142#discussion_r4749125916 . 리뷰 작성·확인일2026-12-01. 적용: QueryPrompt의 요청 전체 시각 대조, SemanticConversation 호출부, SemanticQueryAdapter의 원 선택 객체/시각 정정, SemanticChatTest와 현행 계약/결함 기록.

@@ -16,29 +16,41 @@ import java.time.format.DateTimeFormatter;
 
 /** 고정된 공개 집계 질문으로 실제 모델을 평가한다. 일반 테스트 러너에서는 API를 호출하지 않는다. */
 public final class SemanticChatEvaluation {
-    private record Case(String id, String group, String question, String screenDay, String building,
-                        String day, int minute, QueryCondition.Type type, QueryCondition.Metric metric, String notice) { }
+    private record Case(String id, String group, String question, String screenDay, int screenMinute, String building,
+                        String day, int minute, QueryCondition.Type type, QueryCondition.Metric metric, String notice, String floor) {
+        Case(String id, String group, String question, String screenDay, int screenMinute, String building,
+             String day, int minute, QueryCondition.Type type, QueryCondition.Metric metric, String notice) {
+            this(id, group, question, screenDay, screenMinute, building, day, minute, type, metric, notice, "");
+        }
+    }
     private static final Case[] CASES = {
-        new Case("peak", "peak", "오늘 인문관 언제 사람 가장 많음?", "화", "인문관", "화", -1, QueryCondition.Type.BUILDING_COUNT, QueryCondition.Metric.COUNT, ""),
-        new Case("relative", "follow", "내일 이시간쯤에 인문관은? 사람 많아?", "화", "인문관", "수", 672, QueryCondition.Type.BUILDING_COUNT, QueryCondition.Metric.COUNT, ""),
-        new Case("follow-place", "follow", "그 시간에 본관은?", "목", "본관", "수", 672, QueryCondition.Type.BUILDING_COUNT, QueryCondition.Metric.COUNT, ""),
-        new Case("rank-count", "rank", "인문관 지금 가장 사람 많은 층", "화", "인문관", "화", 672, QueryCondition.Type.SNAPSHOT_RANK, QueryCondition.Metric.COUNT, ""),
-        new Case("rank-ratio", "rank", "그럼 점유율 기준으로는?", "화", "인문관", "화", 672, QueryCondition.Type.SNAPSHOT_RANK, QueryCondition.Metric.OCCUPANCY_RATIO, ""),
-        new Case("revise-metric", "rank", "아니 점유율 말고 사람 수로", "화", "인문관", "화", 672, QueryCondition.Type.SNAPSHOT_RANK, QueryCondition.Metric.COUNT, ""),
-        new Case("clarification", "missing", "월요일 14시에 몇 명이야?", "화", "", "", -1, null, null, ""),
-        new Case("complete", "missing", "인문관", "목", "인문관", "월", 840, QueryCondition.Type.BUILDING_COUNT, QueryCondition.Metric.COUNT, ""),
-        new Case("explain", "explain", "점유율이 무슨 뜻이야?", "화", "", "", -1, null, null, "등록 정원"),
-        new Case("unsupported", "unsupported", "학교 전체에서 사람이 가장 많은 건물 순위", "화", "", "", -1, null, null, "현재는"),
-        new Case("sunday", "sunday", "내일 이 시간 인문관 인원", "토", "", "", -1, null, null, "일요일"),
-        new Case("explicit", "explicit", "모레 오후 2시 인문관 인원", "화", "인문관", "목", 840, QueryCondition.Type.BUILDING_COUNT, QueryCondition.Metric.COUNT, "")
+        new Case("peak", "peak", "오늘 인문관 언제 사람 가장 많음?", "화", 672, "인문관", "화", -1, QueryCondition.Type.BUILDING_COUNT, QueryCondition.Metric.COUNT, ""),
+        new Case("relative", "follow", "내일 이시간쯤에 인문관은? 사람 많아?", "화", 672, "인문관", "수", 672, QueryCondition.Type.BUILDING_COUNT, QueryCondition.Metric.COUNT, ""),
+        new Case("follow-place", "follow", "그 시간에 본관은?", "목", 672, "본관", "수", 672, QueryCondition.Type.BUILDING_COUNT, QueryCondition.Metric.COUNT, ""),
+        new Case("rank-count", "rank", "인문관 지금 가장 사람 많은 층", "화", 672, "인문관", "화", 672, QueryCondition.Type.SNAPSHOT_RANK, QueryCondition.Metric.COUNT, ""),
+        new Case("rank-ratio", "rank", "그럼 점유율 기준으로는?", "화", 672, "인문관", "화", 672, QueryCondition.Type.SNAPSHOT_RANK, QueryCondition.Metric.OCCUPANCY_RATIO, ""),
+        new Case("revise-metric", "rank", "아니 점유율 말고 사람 수로", "화", 672, "인문관", "화", 672, QueryCondition.Type.SNAPSHOT_RANK, QueryCondition.Metric.COUNT, ""),
+        new Case("clarification", "missing", "월요일 14시에 몇 명이야?", "화", 672, "", "", -1, null, null, ""),
+        new Case("complete", "missing", "인문관", "목", 672, "인문관", "월", 840, QueryCondition.Type.BUILDING_COUNT, QueryCondition.Metric.COUNT, ""),
+        new Case("explain", "explain", "점유율이 무슨 뜻이야?", "화", 672, "", "", -1, null, null, "등록 정원"),
+        new Case("unsupported", "unsupported", "학교 전체에서 사람이 가장 많은 건물 순위", "화", 672, "", "", -1, null, null, "현재는"),
+        new Case("sunday", "sunday", "내일 이 시간 인문관 인원", "토", 672, "", "", -1, null, null, "일요일"),
+        new Case("explicit", "explicit", "모레 오후 2시 인문관 인원", "화", 672, "인문관", "목", 840, QueryCondition.Type.BUILDING_COUNT, QueryCondition.Metric.COUNT, "")
     };
 
     private static final Case[] REVISIONS = {
-        new Case("replace-initial", "revision", "인문관 지금 점유율이 가장 높은 층은?", "화", "인문관", "화", 672, QueryCondition.Type.SNAPSHOT_RANK, QueryCondition.Metric.OCCUPANCY_RATIO, ""),
-        new Case("replace-people", "revision", "아니, 인원 많은 순서로 바꿔줘", "목", "인문관", "화", 672, QueryCondition.Type.SNAPSHOT_RANK, QueryCondition.Metric.COUNT, ""),
-        new Case("replace-place", "revision", "장소만 본관으로 바꿔서", "금", "본관", "화", 672, QueryCondition.Type.SNAPSHOT_RANK, QueryCondition.Metric.COUNT, ""),
-        new Case("replace-ratio", "revision", "그대로 점유율 기준으로 다시", "토", "본관", "화", 672, QueryCondition.Type.SNAPSHOT_RANK, QueryCondition.Metric.OCCUPANCY_RATIO, ""),
-        new Case("replace-time", "revision", "시각만 오후 두 시로 바꾸면?", "수", "본관", "화", 840, QueryCondition.Type.SNAPSHOT_RANK, QueryCondition.Metric.OCCUPANCY_RATIO, "")
+        new Case("replace-initial", "revision", "인문관 지금 점유율이 가장 높은 층은?", "화", 672, "인문관", "화", 672, QueryCondition.Type.SNAPSHOT_RANK, QueryCondition.Metric.OCCUPANCY_RATIO, ""),
+        new Case("replace-people", "revision", "아니, 인원 많은 순서로 바꿔줘", "목", 672, "인문관", "화", 672, QueryCondition.Type.SNAPSHOT_RANK, QueryCondition.Metric.COUNT, ""),
+        new Case("replace-place", "revision", "장소만 본관으로 바꿔서", "금", 672, "본관", "화", 672, QueryCondition.Type.SNAPSHOT_RANK, QueryCondition.Metric.COUNT, ""),
+        new Case("replace-ratio", "revision", "그대로 점유율 기준으로 다시", "토", 672, "본관", "화", 672, QueryCondition.Type.SNAPSHOT_RANK, QueryCondition.Metric.OCCUPANCY_RATIO, ""),
+        new Case("replace-time", "revision", "시각만 오후 두 시로 바꾸면?", "수", 672, "본관", "화", 840, QueryCondition.Type.SNAPSHOT_RANK, QueryCondition.Metric.OCCUPANCY_RATIO, "")
+    };
+
+    private static final Case[] FLOOR_FOLLOWUPS = {
+        new Case("floor-base", "floor-followup", "지금 인문관에 사람 몇명있어", "화", 874, "인문관", "화", 874, QueryCondition.Type.BUILDING_COUNT, QueryCondition.Metric.COUNT, ""),
+        new Case("floor-specific", "floor-followup", "공학관 3층은?", "화", 874, "공학관", "화", 874, QueryCondition.Type.FLOOR_SNAPSHOT, QueryCondition.Metric.COUNT, "", "3층"),
+        new Case("floor-ratio", "floor-followup", "그 층 점유율로 바꾸면?", "화", 874, "공학관", "화", 874, QueryCondition.Type.FLOOR_SNAPSHOT, QueryCondition.Metric.OCCUPANCY_RATIO, "", "3층"),
+        new Case("floor-time", "floor-followup", "시각만 오후 두 시로", "화", 874, "공학관", "화", 840, QueryCondition.Type.FLOOR_SNAPSHOT, QueryCondition.Metric.OCCUPANCY_RATIO, "", "3층")
     };
 
     public static void main(String[] args) throws Exception {
@@ -49,7 +61,7 @@ public final class SemanticChatEvaluation {
         }
         String filter = args.length == 3 && "--group".equals(args[1]) ? args[2] : "";
         if (args.length != 1 && filter.isEmpty()) throw new IllegalArgumentException("--live [--group rank] 형식으로 실행하세요.");
-        Case[] selected = "revision".equals(filter) ? REVISIONS : CASES;
+        Case[] selected = "revision".equals(filter) ? REVISIONS : "floor-followup".equals(filter) ? FLOOR_FOLLOWUPS : CASES;
         boolean known = filter.isEmpty();
         for (Case sample : selected) if (sample.group().equals(filter)) known = true;
         if (!known) throw new IllegalArgumentException("등록된 평가 그룹을 지정하세요.");
@@ -71,7 +83,7 @@ public final class SemanticChatEvaluation {
             long start = System.nanoTime(); int before = api.calls; api.trace.setLength(0);
             boolean pass = false; String observation;
             try {
-                QueryScreenContext screen = new QueryScreenContext(sample.screenDay(), 672);
+                QueryScreenContext screen = new QueryScreenContext(sample.screenDay(), sample.screenMinute());
                 QueryConversation.Turn turn = conversation.answerSemantic(sample.question(), screen, prompt, flow, api);
                 conversation = turn.conversation();
                 QueryFlow.ChatAnswer answer = turn.answer(); ValidatedQuery query = answer.getFirstQuery();
@@ -82,6 +94,8 @@ public final class SemanticChatEvaluation {
                     pass = query != null && query.getPlaceDisplayName().equals(sample.building()) && query.getDay().equals(sample.day())
                             && (sample.minute() < 0 || query.getTimeMinutes() == sample.minute())
                             && query.getType() == sample.type() && query.getMetric() == sample.metric();
+                    if (!sample.floor().isEmpty()) pass &= query != null && query.getSelectedFloor() != null
+                            && query.getSelectedFloor().getDisplayLabel().equals(sample.floor());
                     if ("peak".equals(sample.id())) pass &= answer.getEvidence().contains("801회");
                 }
                 if (sample.type() != null && query == null) missingQuery++;
