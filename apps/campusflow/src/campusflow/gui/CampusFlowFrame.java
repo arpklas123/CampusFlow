@@ -607,7 +607,7 @@ public class CampusFlowFrame extends JFrame {
         chatWorker = new SwingWorker<QueryConversation.Turn, Void>() {
             @Override
             protected QueryConversation.Turn doInBackground() throws IOException, InterruptedException {
-                return submittedConversation.answer(question, screen, queryPrompt, queryFlow, new QueryConversation.Interpreter() {
+                return submittedConversation.answerSemantic(question, screen, queryPrompt, queryFlow, new QueryConversation.Interpreter() {
                     @Override
                     public String interpret(String prompt) throws IOException, InterruptedException {
                         return chatClient().complete(prompt);

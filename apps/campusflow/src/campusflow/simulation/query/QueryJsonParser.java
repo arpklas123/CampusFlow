@@ -27,7 +27,26 @@ public final class QueryJsonParser {
     }
 
     QueryRequest parseRequest(String json, boolean questionUsesScreenTime) {
-        Map<String, Object> values = read(json);
+        return parseRequest(read(json), questionUsesScreenTime);
+    }
+
+    QueryRequest parseRequest(Map<String, Object> values, boolean questionUsesScreenTime) {
+        if ("series".equals(values.get("query_type"))) {
+            Object days = values.remove("days"), times = values.remove("times");
+            if (!(days instanceof List) || !(times instanceof List) || ((List<?>) days).size() < 2
+                    || ((List<?>) days).size() > 8 || ((List<?>) days).size() != ((List<?>) times).size())
+                throw new IllegalArgumentException("시점 목록은 같은 길이의 요일/시각 2~8개가 필요합니다.");
+            if (values.containsKey("day") || values.containsKey("time") || values.containsKey("use_screen_time"))
+                throw new IllegalArgumentException("시점 목록에 단일 시점을 함께 지정할 수 없습니다.");
+            List<QueryCondition> conditions = new ArrayList<QueryCondition>();
+            for (int i = 0; i < ((List<?>) days).size(); i++) {
+                Map<String, Object> point = new HashMap<String, Object>(values);
+                point.put("query_type", values.containsKey("floor") ? "floor_snapshot" : "building_count");
+                point.put("day", ((List<?>) days).get(i)); point.put("time", ((List<?>) times).get(i));
+                conditions.add(parse(point, false));
+            }
+            return new QueryRequest(conditions, null);
+        }
         if (!"time_range".equals(values.get("query_type"))) {
             return QueryRequest.single(parse(values, questionUsesScreenTime));
         }
@@ -41,7 +60,7 @@ public final class QueryJsonParser {
         return QueryRequest.range(start, end);
     }
 
-    private Map<String, Object> read(String json) {
+    Map<String, Object> read(String json) {
         if (json == null || json.length() > MAX_LENGTH) {
             throw new IllegalArgumentException("조회 조건 JSON 길이가 올바르지 않습니다.");
         }
@@ -171,37 +190,44 @@ public final class QueryJsonParser {
 
         Reader(String text) { this.text = text; }
 
-        /** 최상위 객체를 읽고 중복 키와 뒤따르는 입력을 거부한다. */
+        /** 중첩 참조도 읽되 깊이·길이·중복 키를 제한한다. 실행 필드는 별도로 검사한다. */
         Map<String, Object> readObject() {
-            skip(); expect('{');
-            Map<String, Object> result = new HashMap<String, Object>();
-            skip();
+            skip(); Map<String, Object> result = object(0); skip();
+            if (index != text.length()) throw error("조회 조건 JSON 뒤에 불필요한 값이 있습니다.");
+            return result;
+        }
+        private Map<String, Object> object(int depth) {
+            if (depth > 8) throw error("JSON 중첩이 너무 깊습니다.");
+            expect('{'); skip(); Map<String, Object> result = new HashMap<String, Object>();
             while (!peek('}')) {
                 String key = string(); skip(); expect(':'); skip();
                 if (result.containsKey(key)) throw error("조회 조건 키가 중복됩니다: " + key);
-                result.put(key, value()); skip();
+                result.put(key, value(depth + 1)); skip();
                 if (peek('}')) break;
                 expect(','); skip();
                 if (peek('}')) throw error("JSON 객체의 마지막 쉼표는 허용되지 않습니다.");
             }
-            expect('}'); skip();
-            if (index != text.length()) throw error("조회 조건 JSON 뒤에 불필요한 값이 있습니다.");
-            return result;
+            expect('}'); return result;
         }
-
-        /** 문자열, 문자열 배열, 불리언 이외의 JSON 값은 받지 않는다. */
-        private Object value() {
+        private Object value(int depth) {
+            if (depth > 8) throw error("JSON 중첩이 너무 깊습니다.");
             if (peek('"')) return string();
-            if (peek('[')) return strings();
+            if (peek('{')) return object(depth);
+            if (peek('[')) return array(depth);
             if (text.startsWith("true", index)) { index += 4; return Boolean.TRUE; }
             if (text.startsWith("false", index)) { index += 5; return Boolean.FALSE; }
-            throw error("허용되지 않은 JSON 값입니다.");
+            int start = index;
+            if (peek('-')) index++;
+            while (index < text.length() && text.charAt(index) >= '0' && text.charAt(index) <= '9') index++;
+            String number = text.substring(start, index);
+            if (!number.matches("-?(0|[1-9][0-9]*)")) throw error("허용되지 않은 JSON 값입니다.");
+            try { return Integer.valueOf(number); }
+            catch (NumberFormatException invalid) { throw error("JSON 정수 범위가 너무 큽니다."); }
         }
-
-        private List<String> strings() {
-            expect('['); skip(); List<String> result = new ArrayList<String>();
+        private List<Object> array(int depth) {
+            expect('['); skip(); List<Object> result = new ArrayList<Object>();
             while (!peek(']')) {
-                result.add(string()); skip();
+                result.add(value(depth + 1)); skip();
                 if (peek(']')) break;
                 expect(','); skip();
                 if (peek(']')) throw error("JSON 배열의 마지막 쉼표는 허용되지 않습니다.");

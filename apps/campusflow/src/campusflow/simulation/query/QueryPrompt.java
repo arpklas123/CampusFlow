@@ -76,6 +76,10 @@ public final class QueryPrompt {
     private static final Pattern NUMBERED_PERSONAL_LOOKUP = Pattern.compile(
             "\\p{N}{6,}(?:의|은|는|이|가)?(?:시간표|수강(?:과목|내역)?|성적(?:표)?|학점|시험점수|점수|출석(?:기록|내역)?|"
                     + "현재위치|위치|어디(?:에|서|로)?|동선|이동(?:경로|기록)|수업(?:시간|일정))");
+    private static final Pattern SEMANTIC_SENSITIVE_INPUT = Pattern.compile(
+            "비밀번호|패스워드|인증키|API\\s*키|토큰|주민등록|계좌번호|카드번호|"
+                    + "(?<![0-9])01[016789][- ]?[0-9]{3,4}[- ]?[0-9]{4}(?![0-9])",
+            Pattern.CASE_INSENSITIVE);
     private final Campus campus;
     private final CampusLayout layout;
     private final Set<String> studentIdentifiers = new LinkedHashSet<String>();
@@ -89,6 +93,53 @@ public final class QueryPrompt {
         for (Student student : students) {
             addIdentifier(student.getStudentId());
             addIdentifier(student.getName());
+        }
+    }
+
+    /** 공개 조회 대상만 전달한다. 학생/시간표/DB 출처 식별자는 포함하지 않는다. */
+    String semanticCatalog() {
+        StringBuilder out = new StringBuilder("[");
+        for (String name : placeNames()) {
+            if (out.length() > 1) out.append(',');
+            out.append(campusflow.io.Json.quote(name));
+        }
+        return out.append(']').toString();
+    }
+
+    /** 의미 해석은 하지 않고 전송 전 식별/개인 조회 표현만 검사한다. */
+    void validateSemanticInput(String question) {
+        if (question == null || question.isBlank() || question.length() > 600)
+            throw new IllegalArgumentException("질문은 600자 이내로 입력해 주세요.");
+        validateInput(question);
+        String normalized = Normalizer.normalize(question, Normalizer.Form.NFKC);
+        if (SEMANTIC_SENSITIVE_INPUT.matcher(normalized).find())
+            throw new IllegalArgumentException("인증정보나 연락처를 빼고 앱 기능/집계 결과를 질문해 주세요.");
+        if (Pattern.compile("(?:저는|나는|제가|내가)\\s+[가-힣]{2,4}(?:입니다|이에요|예요|이야|이고|인데|야)(?=$|[\\s\\p{P}])")
+                .matcher(normalized).find())
+            throw new IllegalArgumentException("개인 소개를 빼고 앱 기능이나 집계 결과를 질문해 주세요.");
+    }
+
+    /** 단일 명시 장소와 HH:mm을 전체 요청의 시점/끝점에 대조한다. 자연문을 다시 해석하지 않는다. */
+    void verifySemanticAnchors(String question, List<ValidatedQuery> queries, Integer endMinute) {
+        ValidatedQuery query = queries.get(0);
+        String remaining = Normalizer.normalize(question, Normalizer.Form.NFKC);
+        String found = null; int matches = 0;
+        for (String name : placesByLength()) {
+            Matcher matcher = QueryQuestion.registeredPlacePattern(name).matcher(remaining);
+            if (matcher.find()) { found = name; matches++; remaining = matcher.replaceAll(" "); }
+        }
+        if (matches == 1 && new QueryValidator(campus, layout).resolveBuilding(found) != query.getBuilding())
+            throw new IllegalArgumentException("명시 장소와 해석이 다릅니다.");
+        Matcher time = Pattern.compile("(?<![0-9])([01][0-9]|2[0-3]):([0-5][0-9])(?![0-9])").matcher(question);
+        int minute = -1, count = 0;
+        while (time.find()) { minute = Integer.parseInt(time.group(1))*60+Integer.parseInt(time.group(2)); count++; }
+        if (count == 1) {
+            boolean matchesTime = endMinute != null && minute == endMinute.intValue();
+            for (ValidatedQuery point : queries) {
+                if (minute == point.getTimeMinutes()
+                        || point.hasComparison() && minute == point.getComparisonTimeMinutes()) matchesTime = true;
+            }
+            if (!matchesTime) throw new IllegalArgumentException("명시 시각과 해석이 다릅니다.");
         }
     }
 
@@ -249,7 +300,15 @@ public final class QueryPrompt {
         Matcher namedLookup = NAMED_PERSONAL_LOOKUP.matcher(normalized);
         while (namedLookup.find()) {
             String subject = namedLookup.group(1);
-            if (!GENERAL_PLACE_SUBJECT.matcher(subject).find() && !isRegisteredPlace(subject)) {
+            // ‘붐비는데가 어디야’의 서술절을 2~4글자 사람 이름으로 오인하지 않는다.
+            // 등록 식별자·개인정보/연락처 검사는 위에서 별도로 끝낸다.
+            String root = subject;
+            if (root.length() > 1 && "은는이가".indexOf(root.charAt(root.length()-1)) >= 0)
+                root = root.substring(0, root.length()-1);
+            boolean locationClause = root.endsWith("는데") || root.endsWith("는곳") || root.endsWith("은곳")
+                    || root.equals("데") || root.equals("곳");
+            if (!locationClause && !GENERAL_PLACE_SUBJECT.matcher(subject).find()
+                    && !isRegisteredPlace(subject) && !isRegisteredPlace(root)) {
                 return true;
             }
         }

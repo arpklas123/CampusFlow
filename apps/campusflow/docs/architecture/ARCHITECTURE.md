@@ -1,5 +1,7 @@
 # CampusFlow 현재 아키텍처
 
+2026-11-30 #141: [LLM 중심 대화 계약](../models/CHATBOT_SEMANTIC_CONVERSATION.md)은 자유 문장/맥락을 SemanticConversation의 LLM action 해석으로 넘기고, Java의 실행 검증·기존 QueryService/ChatAnswer·수치 카드/이동을 재사용한다. 기존 룰 기반 API와 앱 경로를 구분한다. 범용 도구 루프·계산 엔진 변경은 포함하지 않는다.
+
 2026-11-30 통합: [챗봇·사건 모드 연결](../models/ELEVATOR_CHAT_INTEGRATION.md)은 ApplicationOptions→CSV/DB 로더→Main.createEngine→기존 스냅샷/QueryService를 사용한다. GUI의 분 질의와 초 재생은 정각 정렬/초 커서 동기화로 연결하고 표시 요일은 develop의 월~금 정책을 따른다. 사건 모드의 표시 시작은 최소09:00이며 실제 출발/미계상은 보존한다. 현재34묶음이며 PR #138의 통합 계약이다.
 
 2026-11-30 후속: [현재 상태 기반 선택](../models/ELEVATOR_LIVE_CHOICE.md)은 createLivePlans/LiveJourneyPlan→CampusElevatorSimulation.createLive의 실제 CHOICE→현재 그룹의 독립 예측→기존 가중치 비교를 연결한다. 기존 고정 계획 API는 유지한다. Builder가 보관한 진행 사건의 잔여를 재사용하고 대기자 목적층은 공개 방향 끝층으로 근사하며, 미래 공통 큐/실제 콜백은 복제하지 않는다. 기존 배차/계단 계산·생성 후 불변 조회는 유지하며 현재 러너는31묶음이다.

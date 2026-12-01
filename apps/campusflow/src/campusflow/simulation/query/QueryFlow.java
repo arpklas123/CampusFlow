@@ -98,8 +98,8 @@ public final class QueryFlow {
     }
 
     private ChatAnswer seriesAnswer(List<ValidatedQuery> queries, QueryQuestion question) throws InterruptedException {
-        boolean comparing = question.hasMultiTimeComparison();
-        boolean showDayPerRow = comparing || question.hasMultipleWeekdays();
+        boolean comparing = question == null || question.hasMultiTimeComparison();
+        boolean showDayPerRow = comparing || question != null && question.hasMultipleWeekdays();
         StringBuilder summary = new StringBuilder();
         QueryEvidenceRow previous = null;
         for (int i = 0; i < queries.size(); i++) {
@@ -120,7 +120,7 @@ public final class QueryFlow {
                 else summary.append(query.getDay()).append("요일 시뮬레이션");
             }
             summary.append('\n').append(showDayPerRow ? dayAndTime : time);
-            if (question.wasInterpretedAsAfternoon(i, query.getTimeMinutes())) summary.append(" (오후로 해석)");
+            if (question != null && question.wasInterpretedAsAfternoon(i, query.getTimeMinutes())) summary.append(" (오후로 해석)");
             summary.append(" · ").append(row.getCount()).append("명");
             if (row.isRatioAvailable()) {
                 summary.append(String.format(Locale.ROOT, " · 점유율 %.1f%%", row.getRatio() * 100.0));
@@ -162,6 +162,20 @@ public final class QueryFlow {
             }
             return new ChatAnswer("조회 조건을 확인해 주세요: " + message, "");
         }
+    }
+
+    /** LLM 중심 해석 경로: 문장 재해석 없이 실행 계약과 등록값을 검증한다. */
+    String semanticTimeWindow() {
+        return "{\"start\":" + campusflow.io.Json.quote(Schedule.formatTime(service.getDayStartMinutes()))
+                + ",\"end\":" + campusflow.io.Json.quote(Schedule.formatTime(service.getDayEndMinutes())) + "}";
+    }
+
+    ValidatedQuery validateSemantic(QueryCondition condition, QueryScreenContext screen) {
+        return validateCondition(condition, screen);
+    }
+
+    ChatAnswer answerSemantic(QueryRequest request, QueryScreenContext screen) throws InterruptedException {
+        return executeRequest(request, screen, null, false);
     }
 
     ChatAnswer answerContext(QueryCondition condition, QueryScreenContext screen) {
