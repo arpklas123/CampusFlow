@@ -54,4 +54,8 @@ RouteComparisonTest는 기존 기본속도의 등록 계단 경로 금값, 사�
 
 요청 항목(2026-12-01): route_compare의 answer=wait/arrival/travel/compare를 LLM이 의미로 구분한다. 대기 질문은 승강기 대기만 표시하고 수단 비교는 명시된 비교 요청에만 표시한다. answer는 canonical 맥락과 정정에 보존된다. 시간 객체에 clock이 없으면 현재 화면 시각으로 채우지 않고 확인한다. 모호한 아침/오후 표현의 해석과 새 질문/후속 판단은 LLM이 수행하며 문장·키워드별 분기나 예외 정규식을 추가하지 않는다. 계단·승강기 계산은 기존 엔진을 계속 재사용한다.
 
-확인 중에도 answer를 메타데이터에 필수 보관한다. 새 route 확인은 이전 확정 결과를 이어받지 않고 pending 원문/조건으로 분리한다. 미래 시각을 reference로 요청하거나 clock을 누락하면 정확한 시각을 확인한다. 실모델 고정3단계의 단회 결과/중간 실패는 DEFECTS를 따른다.
+확인 중에도 answer를 메타데이터에 필수 보관한다. basis=new인 새 route 확인은 이전 확정 결과와 분리한다. 기존 route의 후속 확인은 basis=previous와 changes로 구분하고, 확정 경로·요청 항목·변경하려던 요일을 clock 없는 draft에 보존한다. 다음 보완의 revise/changes는 이 draft를 기준으로 합치며 완료하면 draft를 비운다. 미래 시각을 reference로 요청하거나 clock을 누락하면 정확한 시각을 확인한다. 실모델 고정3단계의 단회 결과/중간 실패는 DEFECTS를 따른다.
+
+후속 시각 확인 예: 확정한 월요일 이동 뒤 `revise changes.at={basis:previous,offset_days:1,clock:reference}`가 오면 화요일/기존 경로를 draft로 보관하고 시각을 확인한다. 명시적인 `clarify operation=route_compare,answer=wait,missing=[clock],basis=previous,changes={at:{basis:previous,offset_days:1}}`도 같은 경로다. 이후 `revise changes.at={clock:09:30}`만 받으면 화면이 바뀌어도 보관한 화요일의 경로로 실행한다. 자연문 분기는 추가하지 않는다.
+
+기존 확정 route가 있는 첫 확인에서는 basis=new/previous를 필수로 받는다. 구분을 누락하면 이전 상태를 바로 지우지 않고 기존 1회 형식 보정을 거친다. 새 질문/후속의 자연어 분류는 계속 LLM이 담당한다.

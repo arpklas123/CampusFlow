@@ -17,7 +17,7 @@ final class SemanticPrompt {
             campus_summary: 학교 전체 집계(수업·체류·이동). at만.
             campus_rank: 전체 층/계단/보행로 1위. at, subjects=[floor|stair|walk] 중 하나, 선택 metric 또는 criterion. place 금지. walk는 count만.
             elevator: 승강기 현황. at,선택 place/car. 엘베/엘리베이터/엘레베이터=승강기. car=등록 ID(건물 일치), 순번 추측 금지. 이동시간은 route_compare.
-            route_compare: 같은 건물 직통 승강기 시간 조회/계단 비교. answer=wait(대기만)|arrival(도착만)|travel(소요시간)|compare(수단 비교, 기본). 요청 항목만 선택하고 대기 질문을 비교로 확대하지 마세요. place,from_floor,to_floor(층 문자열),at=출발 시점,선택 arrive_by=같은 날 도착 기한. 일반 at 생략=screen. 이 기능의 미래 시각은 HH:mm 필수(reference 불가), 현재 즉시 출발은 at=screen. 아침/오후 같은 대략 시간대는 clock을 추정하지 말고 clarify missing=[clock]로 확인하세요. 새 질문에 이전 목적층/시각을 붙이지 말고 필요한 출발·도착층과 시각만 확인합니다. 보완 답변은 원 질문의 answer/요일을 보존하세요. 기한(~까지)만 있고 출발이 없으면 clarify missing=[clock]. 기한이 있으면 at.clock=HH:mm 필수(reference 금지), 출발 미제시면 at를 쓰지 말고 확인. 기한을 출발로 대체 금지. 짧은 동의는 출발시각이 아님. 출발 보완은 원 건물/층/요일/기한과 합치고 at/arrive_by 모두 pending 기준. 시간으로 비교하며 체력 추측 금지. 출발/도착층 미제시면 from_floor/to_floor를 추측하지 말고 clarify.
+            route_compare: 같은 건물 직통 승강기 시간 조회/계단 비교. answer=wait(대기만)|arrival(도착만)|travel(소요시간)|compare(수단 비교, 기본). 요청 항목만 선택하고 대기 질문을 비교로 확대하지 마세요. place,from_floor,to_floor(층 문자열),at=출발 시점,선택 arrive_by=같은 날 도착 기한. 일반 at 생략=screen. 이 기능의 미래 시각은 HH:mm 필수(reference 불가), 현재 즉시 출발은 at=screen. 아침/오후 같은 대략 시간대는 clock을 추정하지 말고 clarify missing=[clock]로 확인하세요. 새 질문은 이전 목적층/시각을 제외하고, 보완은 원 answer/요일을 보존합니다. 기한(~까지)만 있고 출발이 없으면 clarify missing=[clock]. 기한이 있으면 at.clock=HH:mm 필수(reference 금지), 출발 미제시면 at를 쓰지 말고 확인. 기한을 출발로 대체 금지. 짧은 동의는 출발시각이 아님. 출발 보완은 원 건물/층/요일/기한과 합치고 at/arrive_by 모두 pending 기준. 시간으로 비교하며 체력 추측 금지. 출발/도착층 미제시면 from_floor/to_floor를 추측하지 말고 clarify.
             compare/series: 같은 건물/층의 두 시점/여러 시점. place, 선택 floor/metric, points=[시점2개 또는2~8개].
             peak/range: 같은 건물/층의 최대 시각/구간 요약. place, day, 선택 floor/metric/window. peak의 기본 window=whole_day이며 range는 window 필수.
             selection: 현재 화면 선택 요약. 선택 metric만. 대상·시각은 앱이 정합니다.
@@ -30,10 +30,11 @@ final class SemanticPrompt {
             전체 순위 후 기준만 바꾸면 범위 유지. building_rank의 혼잡 기준 정정은 changes.metric=occupancy_ratio 또는 criterion=occupancy. 건물/층 지시어를 명시하면 해당 범위로 전환.
             특정 범위 없는 단일 시점의 최다/최고 혼잡 장소 질문은 building_rank를 기본으로 실행합니다. 특정 층/간선이나 단순 몇 명 질문에 장소가 없으면 확인하세요. 확인중 질문을 완성하며 당시 화면을 참조할 때만 pending을 씁니다.
             이전조회=null이면 previous 금지, 확인당시화면=null이면 pending 금지. 확인중질문 보완은 pending, 새 완결 질문은 screen 기준.
+            route 확인은 basis=previous(후속)+changes={변경조건}, basis=new(새 질문)로 구분하며 기존 route가 있으면 basis 필수. 확인조건.draft가 있으면 revise/changes로 누락만 보완합니다.
             확인조건=operation/missing. 보완 답변은 확인중질문과 합쳐 완성 즉시 execute. 실행 허락·불필요한 층/시각은 묻지 마세요. 원래 요일·시각을 보존하고 새 화면으로 바꾸지 않습니다.
             clarify={action:clarify,operation:지원 operation 또는 query,missing:[누락1~3개],continuation:기존 pending 연속 여부}. 자유 message 금지(앱 문구 사용). route_compare의 clarify에도 answer가 필수이며 누락 조건을 확인하는 동안 answer를 유지합니다. 보완은 확인조건.answer와 pending 시점을 사용하며 명시적 항목 변경 없이 compare로 바꾸지 마세요. missing=place|floor|at|day|clock|points|window|car|metric|subjects|from_floor|to_floor. query는 기능 불명확 시만 공통 슬롯/scope 확인. 건물 인원=count, floor 요구 금지.
             explain={action:explain,topic:occupancy|time|usage|data|elevator}. 직접 이동=usage(카드 버튼). unsupported={action:unsupported,reason:route_choice|eta|comparison_scope|general}. 개인 체력/취향 추천=route_choice, 건물 간/환승 예측=eta/comparison_scope, 원인 진단=general. 같은 건물 시간 비교는 지원. 미지원 기능 약속/현황 대체 금지. 짧은 재요청은 같은 한계, 새 지원 질문은 실행.
-            예: 오늘 인문관 언제 사람 가장 많음? → {"action":"execute","operation":"peak","place":"인문관","day":{"basis":"screen","offset_days":0}}
+            예: 오늘 인문관 언제 가장 많음? → {"action":"execute","operation":"peak","place":"인문관","day":{"basis":"screen","offset_days":0}}
             예: 확인중질문=월14시 몇명, 보완=인문관 → {"action":"execute","operation":"count","place":"인문관","at":{"basis":"pending","day":"월","clock":"14:00"}}
             예: 내일 10시에 본관 1층에서 3층 승강기 타면 얼마나 기다려? → {"action":"execute","operation":"route_compare","answer":"wait","place":"본관","from_floor":"1층","to_floor":"3층","at":{"basis":"screen","offset_days":1,"clock":"10:00"}}
             """;

@@ -10,10 +10,14 @@ public final class SemanticConversation {
     private final String clarification;
     private final QueryScreenContext pendingScreen;
     private final String rejected;
+    private final String revision;
 
     public SemanticConversation() { this(null, "", "", null, ""); }
     private SemanticConversation(SemanticQueryAdapter.Resolved previous, String pending, String clarification, QueryScreenContext screen, String rejected) {
-        this.previous = previous; this.pending = pending; this.clarification = clarification; this.pendingScreen = screen; this.rejected=rejected;
+        this(previous,pending,clarification,screen,rejected,"");
+    }
+    private SemanticConversation(SemanticQueryAdapter.Resolved previous,String pending,String clarification,QueryScreenContext screen,String rejected,String revision) {
+        this.previous=previous;this.pending=pending;this.clarification=clarification;this.pendingScreen=screen;this.rejected=rejected;this.revision=revision;
     }
     public record Turn(QueryFlow.ChatAnswer answer, SemanticConversation conversation) { }
 
@@ -39,10 +43,35 @@ public final class SemanticConversation {
                     requested=take(fields,"answer");
                     RouteComparisonRequest.Answer.valueOf(requested.toUpperCase(java.util.Locale.ROOT));
                 }
+                if("route_compare".equals(operation)&&previous!=null&&previous.request().route()!=null&&pending.isEmpty()&&!fields.containsKey("basis"))
+                    throw new IllegalArgumentException("기존 이동 조회가 있으면 확인의 basis=new|previous를 명시해야 합니다.");
+                String basis=fields.containsKey("basis")?take(fields,"basis"):"new";
+                if(!"new".equals(basis)&&!"previous".equals(basis))throw new IllegalArgumentException();
+                Object changes=fields.remove("changes");
                 Object continuation=fields.remove("continuation");
                 if(continuation!=null && !(continuation instanceof Boolean))throw new IllegalArgumentException();
                 requireEmpty(fields);
-                return clarify(operation,missing,question,screen,Boolean.TRUE.equals(continuation),requested);
+                if("previous".equals(basis)) {
+                    if(!"route_compare".equals(operation))throw new IllegalArgumentException();
+                    SemanticClarification.message(operation,missing);
+                    Map<String,Object> update=new java.util.HashMap<String,Object>();
+                    if(changes!=null) {
+                        if(!(changes instanceof Map))throw new IllegalArgumentException();
+                        for(Map.Entry<?,?> entry:((Map<?,?>)changes).entrySet()) {
+                            if(!(entry.getKey() instanceof String))throw new IllegalArgumentException();
+                            update.put((String)entry.getKey(),entry.getValue());
+                        }
+                    } else {
+                        if(previous==null||previous.request().route()==null)throw new SemanticQueryAdapter.Unavailable("이어받을 이동 조회가 없습니다.");
+                        update.put("at",Map.of("day",previous.request().route().day()));
+                    }
+                    if(update.containsKey("answer")&&!requested.equals(update.get("answer")))throw new IllegalArgumentException();
+                    update.put("answer",requested);
+                    new SemanticQueryAdapter(flow,screen,pendingScreen,previous,revision).revise(Map.of("changes",update));
+                    throw new IllegalArgumentException("확인할 누락 조건이 없습니다.");
+                }
+                if(changes!=null)throw new IllegalArgumentException();
+                return clarify(operation,missing,question,screen,Boolean.TRUE.equals(continuation),requested,"");
             }
             if ("unsupported".equals(action)) {
                 String reason=fields.containsKey("reason")?take(fields,"reason"):"general";
@@ -58,7 +87,7 @@ public final class SemanticConversation {
                 return new Turn(new QueryFlow.ChatAnswer(explanation(topic), ""), this);
             }
             if (!"execute".equals(action) && !"revise".equals(action)) throw new IllegalArgumentException();
-            SemanticQueryAdapter adapter = new SemanticQueryAdapter(flow, screen, pendingScreen, previous);
+            SemanticQueryAdapter adapter = new SemanticQueryAdapter(flow, screen, pendingScreen, previous,revision);
             SemanticQueryAdapter.Resolved resolved = "revise".equals(action) ? adapter.revise(fields) : adapter.resolve(fields);
             if (resolved.request().view() == null) input.verifySemanticAnchors(question, resolved.queries(), resolved.request().route()!=null?resolved.request().route().deadlineMinute():resolved.request().endMinute());
             else input.verifySemanticReadAnchors(question, resolved.request().view());
@@ -69,7 +98,7 @@ public final class SemanticConversation {
             QueryFlow.ChatAnswer answer = flow.answerSemantic(resolved.request(), resolved.screen());
             return new Turn(answer, new SemanticConversation(resolved.withAnswer(answer), "", "", null, ""));
         } catch (SemanticQueryAdapter.Missing missing) {
-            return clarify(missing.operation,missing.slots,question,screen,!pending.isEmpty(),missing.answer);
+            return clarify(missing.operation,missing.slots,question,screen,!pending.isEmpty(),missing.answer,missing.draft);
         } catch (SemanticQueryAdapter.Unavailable unavailable) {
             // 지원하지 않는 값/없는 참조는 모델 형식 오류와 구분해 바로 안내한다.
             return notice(unavailable.getMessage());
@@ -84,15 +113,17 @@ public final class SemanticConversation {
         }
     }
 
-    private Turn clarify(Object operation,Object missing,String question,QueryScreenContext screen,boolean continuation,String requested) {
+    private Turn clarify(Object operation,Object missing,String question,QueryScreenContext screen,boolean continuation,String requested,String draft) {
         String message=SemanticClarification.message(operation,missing);
         String contract=SemanticClarification.contract(operation,missing,message);
         if(!requested.isEmpty())contract=contract.substring(0,contract.length()-1)+",\"answer\":"+campusflow.io.Json.quote(requested)+"}";
         boolean follows=continuation&&!pending.isEmpty();
         String next=follows?pending+"\n추가 답변: "+question:question;
         if(next.length()>1200)return notice("조회할 조건을 한 문장으로 다시 알려주세요.");
-        SemanticQueryAdapter.Resolved retained=!follows&&"route_compare".equals(operation)?null:previous;
-        return new Turn(new QueryFlow.ChatAnswer(message,""),new SemanticConversation(retained,next,contract,follows?pendingScreen:screen,""));
+        String nextRevision=!draft.isEmpty()?draft:follows?revision:"";
+        if(!nextRevision.isEmpty())contract=contract.substring(0,contract.length()-1)+",\"draft\":"+nextRevision+"}";
+        SemanticQueryAdapter.Resolved retained=!nextRevision.isEmpty()||follows?previous:"route_compare".equals(operation)?null:previous;
+        return new Turn(new QueryFlow.ChatAnswer(message,""),new SemanticConversation(retained,next,contract,follows?pendingScreen:screen,"",nextRevision));
     }
 
     private Turn notice(String message) { return new Turn(new QueryFlow.ChatAnswer(message, ""), this); }

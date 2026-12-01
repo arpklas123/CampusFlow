@@ -87,9 +87,51 @@ public final class RouteComparisonTest implements TestSuite {
         }
         model.response=route+",\"answer\":\"wait\",\"at\":{\"basis\":\"screen\",\"offset_days\":1}}";
         check.truth("정확한 clock이 없는 시간 객체는 화면 시각으로 채우지 않음",turn(new QueryConversation(),"승강기 시간 조회",screen,prompt,flow,model).answer().getSummary().contains("출발 시각"));
+        followupClock(check,f,prompt,flow,model);
         render(check,events,answer.answer());
         noStairsOrElevator(check);
     }
+    private static void followupClock(Assertions check,ElevatorAppTimelineTest.Fixture f,QueryPrompt prompt,QueryFlow flow,SemanticChatTest.Fake model)throws Exception {
+        QueryScreenContext original=new QueryScreenContext("월",1),changedScreen=new QueryScreenContext("금",3);
+        model.response="{\"action\":\"execute\",\"operation\":\"route_compare\",\"answer\":\"wait\",\"place\":\"시험관\",\"from_floor\":\"1층\",\"to_floor\":\"3층\",\"at\":\"screen\"}";
+        QueryConversation.Turn first=turn(new QueryConversation(),"이동 대기 조회",original,prompt,flow,model);
+        for(boolean explicitClarify:new boolean[]{false,true}) {
+            model.response=explicitClarify
+                    ?"{\"action\":\"clarify\",\"operation\":\"route_compare\",\"answer\":\"wait\",\"missing\":[\"clock\"],\"basis\":\"previous\",\"changes\":{\"at\":{\"basis\":\"previous\",\"offset_days\":1}}}"
+                    :"{\"action\":\"revise\",\"changes\":{\"at\":{\"basis\":\"previous\",\"offset_days\":1,\"clock\":\"reference\"}}}";
+            QueryConversation.Turn pending=turn(first.conversation(),"그럼 다음 날 아침은?",changedScreen,prompt,flow,model);
+            check.truth("후속 모호한 시각은 확인 "+explicitClarify,pending.answer().getFirstQuery()==null&&pending.answer().getSummary().contains("출발 시각"));
+            model.response="{\"action\":\"clarify\",\"operation\":\"route_compare\",\"answer\":\"wait\",\"missing\":[\"clock\"],\"continuation\":true}";
+            QueryConversation.Turn repeated=turn(pending.conversation(),"응 그거",new QueryScreenContext("토",4),prompt,flow,model);
+            check.truth("미완성 정정에 경로·변경 요일을 보존",model.prompt.contains("\"draft\":{")&&model.prompt.contains("\"day\":\"화\"")&&model.prompt.contains("\"from_floor\":\"1층\"")&&model.prompt.contains("\"to_floor\":\"3층\""));
+            model.response="{\"action\":\"revise\",\"changes\":{\"at\":{\"clock\":\"00:02\"}}}";
+            QueryConversation.Turn completed=turn(repeated.conversation(),"00:02",new QueryScreenContext("토",4),prompt,flow,model);
+            ValidatedQuery q=completed.answer().getFirstQuery();
+            check.truth("시각만 보완해도 기존 건물·목적층 유지 "+explicitClarify,q!=null&&q.getBuilding()==f.building&&q.getSelectedFloor()==f.three);
+            check.truth("시각 보완은 변경하려던 요일 유지 "+explicitClarify,q!=null&&q.getDay().equals("화")&&q.getTimeMinutes()==2);
+            check.truth("출발층과 질문 항목도 유지",completed.answer().getSummary().contains("1층 → 3층")&&completed.answer().getSummary().contains("예상 대기시간"));
+            model.response="{\"action\":\"revise\",\"changes\":{\"at\":{\"clock\":\"00:03\"}}}";
+            turn(completed.conversation(),"00:03으로",original,prompt,flow,model);
+            check.truth("정정 완료 후 미완성 조건 해제",model.prompt.contains("확인조건=null"));
+        }
+        final int[] repairedCalls={0};
+        QueryConversation.Interpreter repairedClarify=new QueryConversation.Interpreter(){public String interpret(String ignored){
+            return ++repairedCalls[0]==1
+                ?"{\"action\":\"clarify\",\"operation\":\"route_compare\",\"answer\":\"wait\",\"missing\":[\"clock\"]}"
+                :"{\"action\":\"clarify\",\"operation\":\"route_compare\",\"answer\":\"wait\",\"missing\":[\"clock\"],\"basis\":\"previous\",\"changes\":{\"at\":{\"basis\":\"previous\",\"offset_days\":1}}}";
+        }};
+        QueryConversation.Turn repaired=first.conversation().answerSemantic("다음 날은?",changedScreen,prompt,flow,repairedClarify);
+        check.same("새 질문/후속 구분 누락은 기존 1회 형식 보정 사용",2,repairedCalls[0]);
+        model.response="{\"action\":\"revise\",\"changes\":{\"at\":{\"clock\":\"00:02\"}}}";
+        QueryFlow.ChatAnswer repairedAnswer=turn(repaired.conversation(),"00:02",changedScreen,prompt,flow,model).answer();
+        check.truth("형식 보정 후에도 경로·변경 요일 유지",repairedAnswer.getFirstQuery()!=null&&repairedAnswer.getFirstQuery().getDay().equals("화")&&repairedAnswer.getFirstQuery().getBuilding()==f.building);
+        model.response="{\"action\":\"clarify\",\"operation\":\"route_compare\",\"answer\":\"wait\",\"missing\":[\"place\",\"from_floor\",\"to_floor\"],\"basis\":\"new\"}";
+        QueryConversation.Turn fresh=turn(first.conversation(),"다른 이동 대기 조회",changedScreen,prompt,flow,model);
+        model.response="{\"action\":\"clarify\",\"operation\":\"route_compare\",\"answer\":\"wait\",\"missing\":[\"clock\"],\"continuation\":true}";
+        turn(fresh.conversation(),"시간도 확인",changedScreen,prompt,flow,model);
+        check.truth("새 질문은 이전 확정 경로·정정 초안을 이어받지 않음",model.prompt.contains("이전조회=null")&&!model.prompt.substring(model.prompt.lastIndexOf("\n이전조회=")).contains("\"draft\":{")&&!model.prompt.substring(model.prompt.lastIndexOf("\n이전조회=")).contains("\"from_floor\":\"1층\""));
+    }
+
     private static void render(Assertions check,SimulationEngine engine,QueryFlow.ChatAnswer answer)throws Exception {
         if(java.awt.GraphicsEnvironment.isHeadless()){System.out.println("         시간 비교 카드 JFrame 검사 생략: 헤드리스");return;}
         javax.swing.SwingUtilities.invokeAndWait(new Runnable(){public void run(){

@@ -183,3 +183,5 @@ selection의 확정 상태는 읽기용 place/floor/at를 포함하므로 새 se
 사용자 QA에서 이동수단 추천 질문을 LLM이 임의의 대안 비교 선택지로 되묻고, 동의 답변 뒤 실행할 수 없는 compare 조건을 만들었다. 현재 확인 문구는 앱이 소유한다. missing의 허용 값은 place/floor/at/day/clock/points/window/car/metric/subjects이며 기능별로 제한한다. 기능 자체가 불분명할 때만 operation=query,missing=[scope]다. count에 floor, elevator에 ETA 등 부적합한 확인 슬롯과 자유 message를 거부하고 최대1회 형식 보정을 거친다. 원래 요청과 확인 당시 화면을 보존하는 pending 규칙은 유지한다.
 
 미지원의 짧은 동의/재요청에는 직전 거절 맥락을 전달하지만 지원되는 새 질문으로 사용자가 명시 전환하면 정상 실행한다. 의미 분류 자체는 여전히 모델이 담당하며 모든 미지원 문장을 자동 판별했다는 보장은 아니다. 승강기/계단 시간 비교는 후속 [이동 시간 계약](CHATBOT_ROUTE_COMPARISON.md)으로 지원한다. 당시 확인 문구 변경과 계산부 연결 기록은 구분한다.
+
+route_compare 후속 확인은 clarify의 basis=previous/changes 또는 revise의 누락 조건 경로로 들어간다. Java가 확정 경로와 변경 중인 요일을 draft로 보관하고 시각 보완만 합친다. basis=new인 새 질문은 이전 대상을 이어받지 않는다. 상세는 CHATBOT_ROUTE_COMPARISON.md를 따른다.

@@ -37,6 +37,7 @@ final class SemanticQueryAdapter {
     }
     static final class Missing extends IllegalArgumentException {
         final String operation; final List<String> slots; final String answer;
+        String draft="";
         Missing(String operation,String slot) { this(operation,slot,"compare"); }
         Missing(String operation,String slot,String answer) { this.operation=operation; this.slots=List.of(slot); this.answer=answer; }
     }
@@ -46,9 +47,13 @@ final class SemanticQueryAdapter {
     private final QueryScreenContext screen;
     private final QueryScreenContext pending;
     private final Resolved previous;
+    private final String revision;
 
     SemanticQueryAdapter(QueryFlow flow, QueryScreenContext screen, QueryScreenContext pending, Resolved previous) {
-        this.flow = flow; this.screen = screen; this.pending = pending; this.previous = previous;
+        this(flow,screen,pending,previous,"");
+    }
+    SemanticQueryAdapter(QueryFlow flow,QueryScreenContext screen,QueryScreenContext pending,Resolved previous,String revision) {
+        this.flow=flow;this.screen=screen;this.pending=pending;this.previous=previous;this.revision=revision;
     }
 
     /** 정정은 검증된 이전 의미에 명시한 변경만 적용한다. 원문 문장 패턴은 검사하지 않는다. */
@@ -58,7 +63,7 @@ final class SemanticQueryAdapter {
         Map<String, Object> changes = object(fields.get("changes"));
         requireKeys(changes, "place", "floor", "at", "metric", "subjects", "points", "day", "window", "criterion", "operation", "car", "from_floor", "to_floor", "arrive_by", "answer");
         if (changes.isEmpty()) throw invalid();
-        Map<String, Object> candidate = new QueryJsonParser().read(previous.context());
+        Map<String, Object> candidate = new QueryJsonParser().read(revision.isEmpty()?previous.context():revision);
         boolean selection = "selection".equals(candidate.get("operation"));
         if (selection) requireKeys(changes, "metric", "at");
         String rankOperation = null;
@@ -112,7 +117,13 @@ final class SemanticQueryAdapter {
             merged.putAll(update); changes.put(field, merged);
         }
         candidate.putAll(changes);
-        Resolved resolved = selection ? reviseSelection(candidate) : resolve(candidate);
+        Resolved resolved;
+        try { resolved=selection?reviseSelection(candidate):resolve(candidate); }
+        catch(Missing missing) {
+            if("route_compare".equals(candidate.get("operation")) && previous.request().route()!=null)
+                missing.draft=routeDraft(candidate);
+            throw missing;
+        }
         // 별칭이나 참조 표기만 바꾼 경우도 실제 조회 조건이 같으면 정정 완료로 실행하지 않는다.
         if (previous.context().equals(resolved.context())) throw new UnchangedRevision();
         return resolved;
@@ -270,6 +281,24 @@ final class SemanticQueryAdapter {
         if(end!=null)canonical.put("arrive_by",canonicalTime(end));
         return new Resolved(QueryRequest.route(route),screen,anchors,jsonObject(canonical),usesPending);
     }
+    /** 이전 경로를 기반으로 한 미완성 정정만 저장한다. 미확정 clock은 임의로 채우지 않는다. */
+    private String routeDraft(Map<String,Object> source) {
+        Map<String,Object> draft=new HashMap<String,Object>(source);
+        campusflow.model.Building building=flow.resolveReadPlace(place(source.get("place")));
+        draft.put("place",building.getName());
+        draft.put("from_floor",routeFloor(building,source.get("from_floor")).getDisplayLabel());
+        draft.put("to_floor",routeFloor(building,source.get("to_floor")).getDisplayLabel());
+        Map<String,Object> raw=source.get("at") instanceof Map?object(source.get("at")):Map.of("basis",text(source.get("at")));
+        Map<String,Object> point=new HashMap<String,Object>();
+        String resolvedDay=raw.containsKey("day")?supportedDay(text(raw.get("day")))
+                :offsetDay(reference(text(raw.get("basis"))),raw.get("offset_days"));
+        point.put("day",resolvedDay);
+        if(raw.containsKey("clock")&&!"reference".equals(raw.get("clock")))point.put("clock",text(raw.get("clock")));
+        draft.put("at",point);
+        if(source.containsKey("arrive_by"))draft.put("arrive_by",canonicalTime(at(source.get("arrive_by"))));
+        return jsonObject(draft);
+    }
+
     private static boolean implicitClock(Object value) {
         if(!(value instanceof Map))return true;
         Object clock=object(value).get("clock");
@@ -342,7 +371,9 @@ final class SemanticQueryAdapter {
             out.append(Json.quote(key)).append(':'); Object value=fields.get(key);
             if (value instanceof Map) {
                 Map<String,Object> point = object(value);
-                out.append("{\"day\":").append(Json.quote(text(point.get("day")))).append(",\"clock\":").append(Json.quote(text(point.get("clock")))).append('}');
+                out.append("{\"day\":").append(Json.quote(text(point.get("day"))));
+                if(point.containsKey("clock"))out.append(",\"clock\":").append(Json.quote(text(point.get("clock"))));
+                out.append('}');
             } else if (value instanceof List) out.append('[').append(Json.quote(text(((List<?>)value).get(0)))).append(']');
             else out.append(Json.quote(text(value)));
         }
