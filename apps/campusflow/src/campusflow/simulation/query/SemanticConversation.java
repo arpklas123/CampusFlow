@@ -20,16 +20,17 @@ public final class SemanticConversation {
                        QueryConversation.Interpreter interpreter) throws IOException, InterruptedException {
         input.validateSemanticInput(question);
         String prompt = SemanticPrompt.build(question, screen, input, previous, pending, clarification, pendingScreen);
-        return interpret(interpreter.interpret(prompt), question, screen, input, flow, interpreter, prompt, false);
+        return interpret(interpreter.interpret(prompt), question, screen, input, flow, interpreter, prompt, false, false);
     }
 
     private Turn interpret(String response, String question, QueryScreenContext screen, QueryPrompt input,
                            QueryFlow flow, QueryConversation.Interpreter interpreter, String prompt,
-                           boolean repaired) throws IOException, InterruptedException {
+                           boolean repaired, boolean requireRevision) throws IOException, InterruptedException {
         if (Thread.currentThread().isInterrupted()) throw new InterruptedException();
         try {
             Map<String, Object> fields = new QueryJsonParser().read(response);
             String action = take(fields, "action");
+            if (requireRevision && !"revise".equals(action) && !"clarify".equals(action)) throw new IllegalArgumentException();
             if ("clarify".equals(action)) {
                 String message = take(fields, "message");
                 Object continuation = fields.remove("continuation");
@@ -51,8 +52,9 @@ public final class SemanticConversation {
                 String topic = take(fields, "topic"); requireEmpty(fields);
                 return new Turn(new QueryFlow.ChatAnswer(explanation(topic), ""), this);
             }
-            if (!"execute".equals(action)) throw new IllegalArgumentException();
-            SemanticQueryAdapter.Resolved resolved = new SemanticQueryAdapter(flow, screen, pendingScreen, previous).resolve(fields);
+            if (!"execute".equals(action) && !"revise".equals(action)) throw new IllegalArgumentException();
+            SemanticQueryAdapter adapter = new SemanticQueryAdapter(flow, screen, pendingScreen, previous);
+            SemanticQueryAdapter.Resolved resolved = "revise".equals(action) ? adapter.revise(fields) : adapter.resolve(fields);
             input.verifySemanticAnchors(question, resolved.queries().get(0));
             if (resolved.usesPending() && !pending.isEmpty()) input.verifySemanticAnchors(pending, resolved.queries().get(0));
             QueryFlow.ChatAnswer answer = flow.answerSemantic(resolved.request(), resolved.screen());
@@ -62,9 +64,10 @@ public final class SemanticConversation {
             return notice(unavailable.getMessage());
         } catch (IllegalArgumentException invalid) {
             if (!repaired && response != null && response.length() <= 4000) {
-                String repair = SemanticPrompt.repair(prompt, response);
+                String repair = SemanticPrompt.repair(prompt, response, invalid instanceof SemanticQueryAdapter.UnchangedRevision);
                 if (repair.length() <= 8000) return interpret(interpreter.interpret(repair), question, screen,
-                        input, flow, interpreter, prompt, true);
+                        input, flow, interpreter, prompt, true,
+                        requireRevision || invalid instanceof SemanticQueryAdapter.UnchangedRevision);
             }
             return notice("질문을 조회 조건으로 변환하지 못했어요. 질문을 조금 더 구체적으로 다시 알려주세요.");
         }

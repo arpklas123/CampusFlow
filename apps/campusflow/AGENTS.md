@@ -2,12 +2,12 @@
 
 ## 의미 해석·내부 조회 변환 분리 (#142, 2026-12-01)
 
-[현행 대화 계약](docs/models/CHATBOT_SEMANTIC_CONVERSATION.md)을 따른다. SemanticPrompt는 공개 장소 이름/별칭·관련 대화 맥락과 의미 기능을 전달하고 SemanticQueryAdapter가 참조·내부 필드를 확정한다. 카드/엔진은 유지하며 의미 해석에 문장별 예외를 추가하지 않는다. 일반 모의 회귀와 선택 실행 SemanticChatEvaluation --live의 한국어 고정 평가를 구분한다. 최종 실 평가11/12이며 지표 정정1건 미해결을 숨기지 않는다. 아래 초기 #141 설명은 이 계약으로 갱신한다.
+[현행 대화 계약](docs/models/CHATBOT_SEMANTIC_CONVERSATION.md)을 따른다. SemanticPrompt는 공개 장소 이름/별칭·관련 대화 맥락과 의미 기능을 전달하고 SemanticQueryAdapter가 참조·내부 필드를 확정한다. 카드/엔진은 유지하며 의미 해석에 문장별 예외를 추가하지 않는다. 일반 모의 회귀와 선택 실행 SemanticChatEvaluation --live의 한국어 고정 평가를 구분한다. 초기11/12의 지표 정정 오류는 revise/changes 경로로 보완했다. 현재 고정12/12·추가정정5/5이며 일반 한국어 정확도 보장과 구분한다. 아래 초기 #141 설명은 이 계약으로 갱신한다.
 
 
 ## LLM 중심 자유 문장 해석 (#141, 2026-11-30)
 
-[대화 계약](docs/models/CHATBOT_SEMANTIC_CONVERSATION.md)을 따른다. 앱은 QueryConversation.answerSemantic으로 LLM에 화면/이전 확정 조건/pending을 전달하고 execute/clarify/explain/unsupported를 기존 조회·카드에 연결한다. 입력 보호/실행 검증을 유지하고 일반 어휘 관문·전체 문장 중복 해석은 앱 진입 조건으로 쓰지 않는다. 기존 룰 기반 API는 비교용이다. 현재35묶음이며 입력 보호의 알려진 한계·모의 검사/실API 사례를 구분한다.
+[대화 계약](docs/models/CHATBOT_SEMANTIC_CONVERSATION.md)을 따른다. 앱은 QueryConversation.answerSemantic으로 LLM에 화면/이전 확정 조건/pending을 전달하고 execute/revise/clarify/explain/unsupported를 기존 조회·카드에 연결한다. 입력 보호/실행 검증을 유지하고 일반 어휘 관문·전체 문장 중복 해석은 앱 진입 조건으로 쓰지 않는다. 기존 룰 기반 API는 비교용이다. 현재35묶음이며 입력 보호의 알려진 한계·모의 검사/실API 사례를 구분한다.
 
 
 ## 챗봇·사건 모드 통합 (2026-11-30)

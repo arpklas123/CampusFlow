@@ -34,6 +34,57 @@ public final class SemanticChatTest implements TestSuite {
         model.response=count("@screen","\"screen\"");
         check.same("화면 장소 참조도 Java가 확정","A",turn(new QueryConversation(),"선택한 건물 인원",f.screen,f,model).answer().getFirstQuery().getBuilding().getId());
 
+        model.response="{\"action\":\"revise\",\"changes\":{\"place\":\"본관\"}}";
+        QueryConversation.Turn placeRevision=turn(first.conversation(),"그 시간 본관으로 바꿔",new QueryScreenContext("화",900),f,model);
+        check.same("장소 정정은 나머지 시각 보존",840,placeRevision.answer().getFirstQuery().getTimeMinutes());
+        check.same("장소 정정 대상은 등록 객체","B",placeRevision.answer().getFirstQuery().getBuilding().getId());
+        model.response="{\"action\":\"execute\",\"operation\":\"most_people\",\"place\":\"공학관\",\"at\":\"screen\"}";
+        QueryConversation.Turn ranked=turn(new QueryConversation(),"공학관 인원 많은 층",f.screen,f,model);
+        model.response="{\"action\":\"revise\",\"changes\":{\"criterion\":\"occupancy\"}}";
+        QueryConversation.Turn ratioRevision=turn(ranked.conversation(),"점유율 기준으로 바꿔",new QueryScreenContext("화",900),f,model);
+        check.truth("순위 지표 변경은 의미 값으로 확정",ratioRevision.answer().getFirstQuery().getMetric()==QueryCondition.Metric.OCCUPANCY_RATIO);
+        check.same("지표 변경은 요일 보존","월",ratioRevision.answer().getFirstQuery().getDay());
+        check.same("지표 변경은 화면이 달라도 원 시각 유지",632,ratioRevision.answer().getFirstQuery().getTimeMinutes());
+        model.response="{\"action\":\"revise\",\"changes\":{\"criterion\":\"people\"}}";
+        QueryConversation.Turn peopleRevision=turn(ratioRevision.conversation(),"점유율 말고 사람 수 기준으로",new QueryScreenContext("수",840),f,model);
+        check.truth("인원으로 역정정 적용",peopleRevision.answer().getFirstQuery().getMetric()==QueryCondition.Metric.COUNT);
+        check.same("역정정 장소도 보존","A",peopleRevision.answer().getFirstQuery().getBuilding().getId());
+        model.response="{\"action\":\"revise\",\"changes\":{\"operation\":\"most_people\"}}";
+        check.truth("명시 순위 기능 변경도 같은 의미로 정규화",turn(ratioRevision.conversation(),"인원으로 바꿔줘",f.screen,f,model).answer().getFirstQuery().getMetric()==QueryCondition.Metric.COUNT);
+        model.response="{\"action\":\"revise\",\"changes\":{\"operation\":\"most_people\",\"criterion\":\"occupancy\"}}";
+        check.truth("서로 모순되는 정정 값은 거부",turn(ratioRevision.conversation(),"조건을 바꿔줘",f.screen,f,model).answer().getFirstQuery()==null);
+        final int[] revisionCalls={0};
+        QueryConversation.Turn repairedRevision=ratioRevision.conversation().answerSemantic("조건을 정정해줘",f.screen,f.prompt,f.flow,new QueryConversation.Interpreter(){
+            public String interpret(String text){revisionCalls[0]++;if(revisionCalls[0]==2)check.truth("같은 조건의 정정은 보정 이유 명시",text.contains("정정 결과가 이전 조회 조건과 동일"));
+                return revisionCalls[0]==1?"{\"action\":\"revise\",\"changes\":{\"criterion\":\"occupancy\"}}":"{\"action\":\"revise\",\"changes\":{\"criterion\":\"people\"}}";}
+        });
+        check.same("변경 없는 정정은 한 번만 보정",2,revisionCalls[0]);
+        check.truth("보정된 정정의 실제 지표 사용",repairedRevision.answer().getFirstQuery().getMetric()==QueryCondition.Metric.COUNT);
+        model.response="{\"action\":\"revise\",\"changes\":{\"criterion\":\"occupancy\"}}";
+        int unchangedBefore=model.calls;
+        check.truth("반복된 무변경 정정은 조회하지 않음",turn(ratioRevision.conversation(),"조건 정정",f.screen,f,model).answer().getFirstQuery()==null);
+        check.same("반복 정정도 두 호출 상한",unchangedBefore+2,model.calls);
+        final int[] bypassCalls={0};
+        QueryConversation.Turn noBypass=ratioRevision.conversation().answerSemantic("조건 정정",f.screen,f.prompt,f.flow,new QueryConversation.Interpreter(){
+            public String interpret(String text){return ++bypassCalls[0]==1?"{\"action\":\"revise\",\"changes\":{\"criterion\":\"occupancy\"}}":"{\"action\":\"execute\",\"operation\":\"highest_occupancy\",\"place\":\"공학관\",\"at\":\"screen\"}";}
+        });
+        check.truth("무변경 정정 보정을 새 조회로 우회할 수 없음",noBypass.answer().getFirstQuery()==null);
+        model.response="{\"action\":\"revise\",\"changes\":{\"criterion\":\"people\"}}";
+        check.truth("실패한 정정은 기존 확정 상태 변경 안 함",turn(ratioRevision.conversation(),"인원 기준으로",f.screen,f,model).answer().getFirstQuery().getMetric()==QueryCondition.Metric.COUNT);
+        int noPreviousCalls=model.calls;
+        check.truth("이전 조회 없는 정정은 안내",turn(new QueryConversation(),"인원으로 바꿔",f.screen,f,model).answer().getFirstQuery()==null);
+        check.same("없는 이전 조회에 보정 호출 없음",noPreviousCalls+1,model.calls);
+        for(String badPatch:Arrays.asList("{}","{\"criterion\":\"invented\"}","{\"criterion\":\"people\",\"sql\":\"select\"}","{\"operation\":\"count\"}")){
+            model.response="{\"action\":\"revise\",\"changes\":"+badPatch+"}";
+            check.truth("정정 필드와 값도 동일한 실행 경계로 제한",turn(ratioRevision.conversation(),"조건 정정",f.screen,f,model).answer().getFirstQuery()==null);
+        }
+
+        model.response="{\"action\":\"revise\",\"changes\":{\"at\":{\"clock\":\"15:00\"}}}";
+        QueryConversation.Turn timeRevision=turn(first.conversation(),"시각만 바꾸자",new QueryScreenContext("화",900),f,model);
+        check.same("시각만 수정하면 이전 요일 보존","월",timeRevision.answer().getFirstQuery().getDay());
+        check.same("변경한 시각 적용",900,timeRevision.answer().getFirstQuery().getTimeMinutes());
+        check.same("중첩 변경도 기존 장소 유지","A",timeRevision.answer().getFirstQuery().getBuilding().getId());
+
         String week="월화수목금토일";
         for(int day=0;day<6;day++)for(int offset=-2;offset<=2;offset++){
             String expected=String.valueOf(week.charAt(Math.floorMod(day+offset,7)));

@@ -1,6 +1,6 @@
 # 모노레포 아키텍처
 
-2026-12-01 #142: [현행 의미 계약](../apps/campusflow/docs/models/CHATBOT_SEMANTIC_CONVERSATION.md)은 SemanticPrompt → LLM 의미 응답 → SemanticQueryAdapter의 참조/내부 조회 구성 → 기존 실행 검증/QueryService/카드로 분리한다. 전체 공개 장소 이름/별칭은 유지하되 내부 ID 객체/반복 필드를 줄였다. 고정 실 API 평가는 일반 모의 테스트와 별도이며 최종11/12의 지표 정정 오류가 남는다. 아래 #141 초기 기록과 구분한다.
+2026-12-01 #142: [현행 의미 계약](../apps/campusflow/docs/models/CHATBOT_SEMANTIC_CONVERSATION.md)은 SemanticPrompt → LLM 의미 응답 → SemanticQueryAdapter의 참조/내부 조회 구성 → 기존 실행 검증/QueryService/카드로 분리한다. 전체 공개 장소 이름/별칭은 유지하되 내부 ID 객체/반복 필드를 줄였다. 정정은 revise/changes로 이전 의미에 변경만 적용한다. 고정 실 API 평가는 일반 모의 테스트와 별도이며 초기11/12의 지표 정정 오류를 보완한 현재12/12·추가정정5/5다. 아래 #141 초기 기록과 구분한다.
 
 
 2026-11-30 #141: [LLM 중심 대화 계약](../apps/campusflow/docs/models/CHATBOT_SEMANTIC_CONVERSATION.md)은 자유 문장/맥락을 SemanticConversation의 LLM action 해석으로 넘기고, Java의 실행 검증·기존 QueryService/ChatAnswer·수치 카드/이동을 재사용한다. 기존 룰 기반 API와 앱 경로를 구분한다. 범용 도구 루프·계산 엔진 변경은 포함하지 않는다.

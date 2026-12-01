@@ -1,5 +1,11 @@
 # CampusFlow 구현과 데이터의 자료 출처
 
+## #142 지표 정정 후속 적용 (2026-12-01)
+
+프로젝트 파생/사용자 QA: 고정 평가6번의 지표 정정 실패를 계기로 revise/changes 의미 명령과 Java의 조건 병합·무변경 거부·보정 경계를 구현했다. 특정 문장/단어 예외는 추가하지 않았다. 기존 NLP-SEM-04의 참조/수정 개념과 Rasa/OpenAI의 이해/실행 분리 참고 범위는 유지하며 논문 알고리즘/제품 SDK를 도입한 것은 아니다. 순위 두 기능 사이의 operation 또는 criterion 표현·1회 보정·그룹 평가/로그 정책은 프로젝트 구현 선택이다.
+
+적용: SemanticConversation/SemanticQueryAdapter/SemanticPrompt, SemanticChatTest/SemanticChatEvaluation, 현행 대화 계약. 확인일2026-12-01. 수정 전3/3·중간1/3·계약 정리 후 표적3/3, 기존12/12·추가정정5/5를 구분한다. 최종 전체 프롬프트3720~3823자 관측과 모의209검사/전체126,371검사는 범용 한국어 정확도·DB/사건 모드 결합 검증이 아니다. 상세는 공통 결함 기록과 Git 제외 고정 평가 프롬프트/원문 응답을 따른다. 새 외부 자료·의존성·실제 개인정보 전송 없음.
+
 ## #142 의미 인터페이스 분리 적용 기록 (2026-12-01)
 
 프로젝트 파생/사용자 결정. 현재/제안 비교 HTML 검토 후 기존 PR #142에서 의미 해석과 내부 조회 구성의 분리를 구현했다. 적용 코드: SemanticPrompt·SemanticQueryAdapter·SemanticConversation·QueryPrompt·QueryJsonParser, 검사/평가: SemanticChatTest·SemanticChatEvaluation·GuiStateTest, 현행 계약: apps/campusflow/docs/models/CHATBOT_SEMANTIC_CONVERSATION.md. 자료 확인일2026-12-01.

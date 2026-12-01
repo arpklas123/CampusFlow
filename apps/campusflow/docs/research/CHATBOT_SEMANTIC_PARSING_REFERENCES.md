@@ -1,6 +1,6 @@
 # 챗봇 자연어 의미 해석 전환 참고 조사
 
-2026-12-01 적용 후속: #142에서 SemanticPrompt/심화 의미 JSON/Java SemanticQueryAdapter로 책임을 분리했다. Rasa/OpenAI의 역할 분담 개념을 참고했으며 해당 제품·학습 모델·네이티브 tool calling을 도입한 것은 아니다. [현행 계약](../models/CHATBOT_SEMANTIC_CONVERSATION.md)과 [공통 출처](../../../../docs/data/SOURCES.md)를 따른다. 고정 실 모델 평가는 최종11/12이며 지표 정정1건이 남는다. 아래 전환 전 조사/간극 기록과 구분한다.
+2026-12-01 적용 후속: #142에서 SemanticPrompt/심화 의미 JSON/Java SemanticQueryAdapter로 책임을 분리했다. Rasa/OpenAI의 역할 분담 개념을 참고했으며 해당 제품·학습 모델·네이티브 tool calling을 도입한 것은 아니다. [현행 계약](../models/CHATBOT_SEMANTIC_CONVERSATION.md)과 [공통 출처](../../../../docs/data/SOURCES.md)를 따른다. 초기11/12의 지표 정정 오류는 후속 revise 경로로 보완했으며 현재 고정12/12·추가정정5/5를 관측했다. 아래 전환 전 조사/간극 기록과 구분한다.
 
 
 2026-11-30 구현 후속: 현재 앱 경로는 [LLM 중심 대화 계약](../models/CHATBOT_SEMANTIC_CONVERSATION.md)을 따른다. 아래 조사 당시의 미구현/간극 기록은 전환 전 기준이며 최신 구현 상태로 해석하지 않는다.

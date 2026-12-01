@@ -20,6 +20,7 @@ final class SemanticQueryAdapter {
     static final class Unavailable extends IllegalArgumentException {
         Unavailable(String message) { super(message); }
     }
+    static final class UnchangedRevision extends IllegalArgumentException { }
     private boolean usesPending;
     private final QueryFlow flow;
     private final QueryScreenContext screen;
@@ -28,6 +29,46 @@ final class SemanticQueryAdapter {
 
     SemanticQueryAdapter(QueryFlow flow, QueryScreenContext screen, QueryScreenContext pending, Resolved previous) {
         this.flow = flow; this.screen = screen; this.pending = pending; this.previous = previous;
+    }
+
+    /** 정정은 검증된 이전 의미에 명시한 변경만 적용한다. 원문 문장 패턴은 검사하지 않는다. */
+    Resolved revise(Map<String, Object> fields) {
+        previous();
+        requireKeys(fields, "changes");
+        Map<String, Object> changes = object(fields.get("changes"));
+        requireKeys(changes, "place", "floor", "at", "metric", "subjects", "points", "day", "window", "criterion", "operation");
+        if (changes.isEmpty()) throw invalid();
+        Map<String, Object> candidate = new QueryJsonParser().read(previous.context());
+        String rankOperation = null;
+        if (changes.containsKey("operation")) {
+            String before = text(candidate.get("operation"));
+            rankOperation = text(changes.remove("operation"));
+            if ((!"most_people".equals(before) && !"highest_occupancy".equals(before))
+                    || (!"most_people".equals(rankOperation) && !"highest_occupancy".equals(rankOperation))) throw invalid();
+            candidate.put("operation", rankOperation);
+        }
+        if (changes.containsKey("criterion")) {
+            String operation = text(candidate.get("operation"));
+            if (!"most_people".equals(operation) && !"highest_occupancy".equals(operation)) throw invalid();
+            String criterion = text(changes.remove("criterion"));
+            if (!"people".equals(criterion) && !"occupancy".equals(criterion)) throw invalid();
+            String criterionOperation = "people".equals(criterion) ? "most_people" : "highest_occupancy";
+            if (rankOperation != null && !rankOperation.equals(criterionOperation)) throw invalid();
+            candidate.put("operation", criterionOperation);
+        }
+        for (String field : Arrays.asList("at", "window")) {
+            if (!(changes.get(field) instanceof Map) || !(candidate.get(field) instanceof Map)) continue;
+            Map<String, Object> update = object(changes.get(field));
+            // 기준 자체를 명시한 시점은 전체 참조다. 시각/요일만 바꾸면 나머지를 보존한다.
+            if ("at".equals(field) && (update.containsKey("basis") || update.containsKey("offset_days"))) continue;
+            Map<String, Object> merged = object(candidate.get(field));
+            merged.putAll(update); changes.put(field, merged);
+        }
+        candidate.putAll(changes);
+        Resolved resolved = resolve(candidate);
+        // 별칭이나 참조 표기만 바꾼 경우도 실제 조회 조건이 같으면 정정 완료로 실행하지 않는다.
+        if (previous.context().equals(resolved.context())) throw new UnchangedRevision();
+        return resolved;
     }
 
     Resolved resolve(Map<String, Object> source) {

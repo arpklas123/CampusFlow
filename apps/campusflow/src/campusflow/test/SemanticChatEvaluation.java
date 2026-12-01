@@ -9,6 +9,10 @@ import campusflow.simulation.query.*;
 import java.io.File;
 import java.io.IOException;
 import java.nio.file.Path;
+import java.nio.file.Files;
+import java.nio.charset.StandardCharsets;
+import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
 
 /** 고정된 공개 집계 질문으로 실제 모델을 평가한다. 일반 테스트 러너에서는 API를 호출하지 않는다. */
 public final class SemanticChatEvaluation {
@@ -29,21 +33,40 @@ public final class SemanticChatEvaluation {
         new Case("explicit", "explicit", "모레 오후 2시 인문관 인원", "화", "인문관", "목", 840, QueryCondition.Type.BUILDING_COUNT, QueryCondition.Metric.COUNT, "")
     };
 
+    private static final Case[] REVISIONS = {
+        new Case("replace-initial", "revision", "인문관 지금 점유율이 가장 높은 층은?", "화", "인문관", "화", 672, QueryCondition.Type.SNAPSHOT_RANK, QueryCondition.Metric.OCCUPANCY_RATIO, ""),
+        new Case("replace-people", "revision", "아니, 인원 많은 순서로 바꿔줘", "목", "인문관", "화", 672, QueryCondition.Type.SNAPSHOT_RANK, QueryCondition.Metric.COUNT, ""),
+        new Case("replace-place", "revision", "장소만 본관으로 바꿔서", "금", "본관", "화", 672, QueryCondition.Type.SNAPSHOT_RANK, QueryCondition.Metric.COUNT, ""),
+        new Case("replace-ratio", "revision", "그대로 점유율 기준으로 다시", "토", "본관", "화", 672, QueryCondition.Type.SNAPSHOT_RANK, QueryCondition.Metric.OCCUPANCY_RATIO, ""),
+        new Case("replace-time", "revision", "시각만 오후 두 시로 바꾸면?", "수", "본관", "화", 840, QueryCondition.Type.SNAPSHOT_RANK, QueryCondition.Metric.OCCUPANCY_RATIO, "")
+    };
+
     public static void main(String[] args) throws Exception {
-        if (args.length != 1 || !"--live".equals(args[0])) {
+        if (args.length == 0 || !"--live".equals(args[0])) {
             System.out.println("실 API는 --live를 명시해야 실행합니다. CSV/기본 평균 엔진·고정 화면·12문장·최대24호출.");
             for (Case sample : CASES) System.out.println(sample.id() + " · " + sample.question());
             return;
         }
+        String filter = args.length == 3 && "--group".equals(args[1]) ? args[2] : "";
+        if (args.length != 1 && filter.isEmpty()) throw new IllegalArgumentException("--live [--group rank] 형식으로 실행하세요.");
+        Case[] selected = "revision".equals(filter) ? REVISIONS : CASES;
+        boolean known = filter.isEmpty();
+        for (Case sample : selected) if (sample.group().equals(filter)) known = true;
+        if (!known) throw new IllegalArgumentException("등록된 평가 그룹을 지정하세요.");
+        Path reports = Path.of("build", "semantic-evaluation", LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss-SSS")));
+        Files.createDirectories(reports);
+        System.out.println("REPORTS " + reports.toAbsolutePath());
         DataLoader.CampusData data = new DataLoader().load(new File(DataLoader.DEFAULT_DIRECTORY));
         SimulationEngine engine = Main.createEngine(data, ApplicationOptions.parse(new String[0]));
         QueryPrompt prompt = new QueryPrompt(data.getCampus(), data.getLayout(), data.getStudents());
         QueryFlow flow = new QueryFlow(new QueryValidator(data.getCampus(), data.getLayout()),
                 new QueryService(data.getCampus(), engine, engine.getCongestionAnalyzer(), QueryDataContext.localCsv(), data.getLayout()));
-        Capture api = new Capture(new SunmoonChat(Path.of("../..").toAbsolutePath().normalize()));
-        int correct = 0, queryCases = 0, correctQueries = 0, missingQuery = 0, noticeCases = 0, correctNotices = 0;
+        Capture api = new Capture(new SunmoonChat(Path.of("../..").toAbsolutePath().normalize()), reports);
+        int total = 0, correct = 0, queryCases = 0, correctQueries = 0, missingQuery = 0, noticeCases = 0, correctNotices = 0;
         QueryConversation conversation = new QueryConversation(); String group = "";
-        for (Case sample : CASES) {
+        for (Case sample : selected) {
+            if (!filter.isEmpty() && !filter.equals(sample.group())) continue;
+            total++; api.caseId = sample.id();
             if (!group.equals(sample.group())) { conversation = new QueryConversation(); group = sample.group(); }
             long start = System.nanoTime(); int before = api.calls; api.trace.setLength(0);
             boolean pass = false; String observation;
@@ -74,20 +97,24 @@ public final class SemanticChatEvaluation {
             System.out.println((pass ? "PASS " : "FAIL ") + sample.id() + " calls=" + (api.calls-before)
                     + " ms=" + (System.nanoTime()-start)/1_000_000 + " | " + observation.replace('\n',' '));
         }
-        System.out.println("FIXED_CORPUS " + correct + "/" + CASES.length + " query=" + correctQueries + "/" + queryCases
+        System.out.println("FIXED_CORPUS " + correct + "/" + total + " query=" + correctQueries + "/" + queryCases
                 + " notices=" + correctNotices + "/" + noticeCases + " expected_query_without_card=" + missingQuery
                 + " calls=" + api.calls + " prompt_min=" + api.min + " prompt_max=" + api.max);
         System.out.println("고정 표본 단회 평가입니다. 일반 한국어 정확도/실측/DB·사건 엔진 결합 검증이 아닙니다.");
-        if (correct != CASES.length) System.exit(1);
+        if (correct != total) System.exit(1);
     }
 
     private static final class Capture implements QueryConversation.Interpreter {
         private final SunmoonChat client; private int calls, min=Integer.MAX_VALUE, max; private String last=""; private final StringBuilder trace = new StringBuilder();
-        Capture(SunmoonChat client) { this.client=client; }
+        private final Path reports; private String caseId;
+        Capture(SunmoonChat client, Path reports) { this.client=client; this.reports=reports; }
         public String interpret(String text) throws IOException, InterruptedException {
             if (++calls > 24) throw new IOException("고정 평가 호출 한도 초과");
             min=Math.min(min,text.length()); max=Math.max(max,text.length());
-            last=client.complete(text); trace.append(last).append("\n"); return last;
+            Files.writeString(reports.resolve(caseId + "." + calls + ".prompt.txt"), text, StandardCharsets.UTF_8);
+            last=client.complete(text);
+            Files.writeString(reports.resolve(caseId + "." + calls + ".response.txt"), last, StandardCharsets.UTF_8);
+            trace.append(last).append("\n"); return last;
         }
     }
 }
