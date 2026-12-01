@@ -26,9 +26,9 @@ SwingWorker / QueryConversation.answerSemantic
 
 - execute: 아래 operation의 의미 조건으로 새 조회한다.
 - revise: 검증된 이전 조회에 changes의 조건만 적용한다. 장소·요일·시각 등 생략한 값은 Java가 보존한다. 아래 정정 후속 절을 따른다.
-- clarify: message(300자 이내)와 선택 continuation(boolean). 기존 pending을 잇는 경우만 true다. 새 확인 질문은 이전 pending과 당시 화면을 교체한다. 조회 사실/수치를 모델이 주장하지 않도록 지시한다.
+- clarify: 지원 operation(또는 query)과 missing 배열1~3개, 선택 continuation(boolean). 자유 message는 받지 않고 SemanticClarification이 허용 누락 조건별 문구를 만든다. 기존 pending을 잇는 경우만 continuation=true다. 실행하지 못할 비교를 확인 선택지로 제안할 수 없다.
 - explain: topic=occupancy/time/usage/data/elevator. Java의 검증된 설명을 반환하며 조회/직접 화면 이동은 하지 않는다.
-- unsupported: 공통 지원 범위를 안내하고 pending을 비운다. 이전 확정 조회는 보존한다.
+- unsupported: 선택 reason=route_choice/eta/comparison_scope/general로 앱의 한계 안내를 반환하고 pending을 비운다. 이전 확정 조회는 보존하며 직전 미지원 요청과 당시 화면/사유는 별도 rejected 맥락으로 보관한다. 새 지원 조회 성공 시 rejected를 초기화한다.
 
 | operation | 의미와 조건 | Java의 내부 변환 |
 | --- | --- | --- |
@@ -175,3 +175,10 @@ selection의 확정 상태는 읽기용 place/floor/at를 포함하므로 새 se
 ## 전체 범위·호기 읽기 후속 (2026-12-01)
 
 현행 [전체 읽기 계약](CHATBOT_CAMPUS_VIEWS.md)에 따라 전체 요약·범위 순위·엘베 현황을 연결했다. 이전 절에서 ‘엘베 전용 조회 미지원’이라고 쓴 기록은 #143 당시 범위이며 현재 현황 조회와 구분한다. 임의 호출 ETA는 여전히 미지원이다. 공개 장소/호기 ID 카탈로그는 유지하면서 중복 프롬프트 설명을 줄였고, 입력 보호의 약한 위치 이름 검사에 ‘호기’ 공개 명사를 포함했다.
+
+
+## 확인 문구의 지원 범위 제한 (2026-12-01)
+
+사용자 QA에서 이동수단 추천 질문을 LLM이 임의의 대안 비교 선택지로 되묻고, 동의 답변 뒤 실행할 수 없는 compare 조건을 만들었다. 현재 확인 문구는 앱이 소유한다. missing의 허용 값은 place/floor/at/day/clock/points/window/car/metric/subjects이며 기능별로 제한한다. 기능 자체가 불분명할 때만 operation=query,missing=[scope]다. count에 floor, elevator에 ETA 등 부적합한 확인 슬롯과 자유 message를 거부하고 최대1회 형식 보정을 거친다. 원래 요청과 확인 당시 화면을 보존하는 pending 규칙은 유지한다.
+
+미지원의 짧은 동의/재요청에는 직전 거절 맥락을 전달하지만 지원되는 새 질문으로 사용자가 명시 전환하면 정상 실행한다. 의미 분류 자체는 여전히 모델이 담당하며 모든 미지원 문장을 자동 판별했다는 보장은 아니다. 승강기/계단 시간 비교의 실제 지원은 별도 후속 작업으로 진행한다.
