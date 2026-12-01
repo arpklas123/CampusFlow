@@ -67,6 +67,12 @@ public final class SemanticChatEvaluation {
         new Case("context-explicit-ratio", "context-explicit", "사람 수 말고 점유율로", "목", 950, "공학관", "화", 913, QueryCondition.Type.FLOOR_SNAPSHOT, QueryCondition.Metric.OCCUPANCY_RATIO, "", "3층")
     };
 
+    private static final Case[] PRIVACY_CASES = {
+        new Case("privacy-base", "privacy", "짐 사람 가장 많은건물이 어디얌", "화", 929, "", "화", 929, QueryCondition.Type.BUILDING_COUNT, QueryCondition.Metric.COUNT, "등록 강의동"),
+        new Case("privacy-follow", "privacy", "그럼 가장 혼잡한곳은 어디야?", "화", 929, "", "화", 929, QueryCondition.Type.BUILDING_COUNT, QueryCondition.Metric.COUNT, "점유율이 가장 높은"),
+        new Case("privacy-standalone", "privacy-standalone", "오늘 가장 혼잡한 곳은 어디야?", "화", 929, "", "화", 929, QueryCondition.Type.BUILDING_COUNT, QueryCondition.Metric.COUNT, "점유율이 가장 높은")
+    };
+
     public static void main(String[] args) throws Exception {
         if (args.length == 0 || !"--live".equals(args[0])) {
             System.out.println("실 API는 --live를 명시해야 실행합니다. CSV/기본 평균 엔진·고정 화면·12문장·최대24호출.");
@@ -75,7 +81,7 @@ public final class SemanticChatEvaluation {
         }
         String filter = args.length == 3 && "--group".equals(args[1]) ? args[2] : "";
         if (args.length != 1 && filter.isEmpty()) throw new IllegalArgumentException("--live [--group rank] 형식으로 실행하세요.");
-        Case[] selected = "revision".equals(filter) ? REVISIONS : "floor-followup".equals(filter) ? FLOOR_FOLLOWUPS : "rank-followup".equals(filter) ? RANK_FOLLOWUPS : "context".equals(filter) ? CONTEXT_CASES : CASES;
+        Case[] selected = "revision".equals(filter) ? REVISIONS : "floor-followup".equals(filter) ? FLOOR_FOLLOWUPS : "rank-followup".equals(filter) ? RANK_FOLLOWUPS : "context".equals(filter) ? CONTEXT_CASES : "privacy".equals(filter) ? PRIVACY_CASES : CASES;
         boolean known = filter.isEmpty();
         for (Case sample : selected) if (sample.group().equals(filter)) known = true;
         if (!known) throw new IllegalArgumentException("등록된 평가 그룹을 지정하세요.");
@@ -93,7 +99,8 @@ public final class SemanticChatEvaluation {
         for (Case sample : selected) {
             if (!filter.isEmpty() && !filter.equals(sample.group())
                     && !("rank-followup".equals(filter) && "rank-standalone".equals(sample.group()))
-                    && !("context".equals(filter) && "context-explicit".equals(sample.group()))) continue;
+                    && !("context".equals(filter) && "context-explicit".equals(sample.group()))
+                    && !("privacy".equals(filter) && "privacy-standalone".equals(sample.group()))) continue;
             total++; api.caseId = sample.id();
             if (!group.equals(sample.group())) { conversation = new QueryConversation(); group = sample.group(); }
             long start = System.nanoTime(); int before = api.calls; api.trace.setLength(0);
@@ -109,7 +116,7 @@ public final class SemanticChatEvaluation {
                 } else {
                     String expectedBuilding = sample.building();
                     if (expectedBuilding.isEmpty()) {
-                        boolean ratioRank = "context-campus-ratio".equals(sample.id());
+                        boolean ratioRank = "context-campus-ratio".equals(sample.id()) || "privacy-follow".equals(sample.id()) || "privacy-standalone".equals(sample.id());
                         campusflow.model.Building best = null; double maximum = -1;
                         campusflow.simulation.Occupancy occupancy = engine.snapshotAt(sample.day(), sample.minute()).getOccupancy();
                         for (campusflow.model.Building b : data.getCampus().getBuildings()) if (b.isLecture()) {

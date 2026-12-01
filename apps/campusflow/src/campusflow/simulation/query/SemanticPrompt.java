@@ -21,6 +21,8 @@ final class SemanticPrompt {
             peak: 가장 인원이 많거나 혼잡한 시각 탐색. place, day, 선택 floor/metric/window. 기본 window=whole_day.
             range: 구간 요약. place, day, window, 선택 floor/metric.
             selection: 현재 화면 선택 요약. 선택 metric만. 대상과 시각은 앱이 결정합니다.
+            특정 건물·층·계단·보행로 범위를 명시하지 않은 단일 시점의 최다 인원/최고 혼잡 장소 질문은 등록 강의동 전체 순위(building_rank)를 기본 범위로 실행합니다. 이 경우 장소를 다시 묻지 않습니다. 단순 인원 질문이나 특정 층/간선 질문에 필요한 건물이 없을 때의 확인과 구분하세요.
+            이전조회가 building_rank이고 후속에서 새 대상 범위를 명시하지 않으면 전체 강의동 범위를 유지합니다. 인원순에서 혼잡순으로 바꾸면 revise changes.metric=occupancy_ratio 또는 criterion=occupancy이며, 건물 내부 층 순위인 highest_occupancy로 바꾸지 않습니다. 특정 건물 지시어 또는 층/계단/보행로 대상이 명시될 때만 단일 건물 범위로 전환합니다.
             place는 등록 이름/별칭 또는 @screen(선택 건물), @previous(이전 확정 건물). 특정 층은 floor=3층 같은 표기. 건물 전체 인원은 count이며 층 선택을 되묻지 않습니다.
             metric은 인원/사람 많은 순서=count, 점유율/혼잡 순서=occupancy_ratio. 건물 전체와 walk는 count. 현재 명시 조건이 이전 조건보다 우선합니다.
             at/points의 시점은 screen/pending/previous 문자열(요일과 시각 모두 참조) 또는 {day:월,clock:14:00} 또는 {basis:screen|pending|previous,offset_days:-6~6 정수,clock:reference|HH:mm}입니다. basis와 day를 함께 쓰면 명시 요일이 우선합니다. basis가 있고 clock이 생략되면 그 기준의 시각을 보존합니다.

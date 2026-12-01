@@ -1,5 +1,11 @@
 # CampusFlow 구현과 데이터의 자료 출처
 
+## 장소 질문의 개인 조회 오탐 QA (2026-12-01)
+
+사용자 제공 대화 첨부 `orca-paste-1796106712501-4beea3b6-b0f3-49b6-86b9-135549c7238d.png`(대화 원본, 레포 복제 없음), 같은 차단 경로의 다른 오탐 조사·수정 요청 및 프로젝트 파생 검사. 확인일2026-12-01. 적용: QueryPrompt의 이름 후보/공개 위치 표현 구분, SemanticPrompt의 순위 범위 유지/기본 범위, SemanticChatTest/Evaluation, 현행 대화 계약 및 DEFECTS.
+
+외부 언어 모델·문헌·사전을 새로 도입하지 않았다.42개 표본의30개 오탐과 추가18개 공개 변형, 개인/식별정보 혼합18개를 구분해 검사한다. 입력 차단 통과를 실제 의미 해석 성공으로 세지 않는다. 실제 호출의 중간2/3 범위 오류·불필요한 확인과 최종 결과는 DEFECTS에 기록한다. 입력 보호는 휴리스틱이며 일반 한국어 전체의 오탐·미탐 부재를 보증하지 않는다.
+
 ## 구어체 건물 순위·답변 대상 문맥 QA (2026-12-01)
 
 사용자 제공 대화 첨부 `orca-paste-1796105656511-cb32bc8c-18b5-4d94-855e-db69f82a4d66.png`(원본은 대화, 저장소 복제 없음) 및 자연스러운 문맥 처리 요청, 프로젝트 파생 구현/평가. 확인일2026-12-01. 적용: SemanticPrompt/Conversation/QueryAdapter, QueryRequest/Validator/Service/Flow, SemanticChatTest/Evaluation, 현행 대화 계약과 공통 DEFECTS.

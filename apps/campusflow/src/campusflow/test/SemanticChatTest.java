@@ -76,10 +76,29 @@ public final class SemanticChatTest implements TestSuite {
         check.truth("전체 건물 순위도 엔진 시간 범위 검증",turn(new QueryConversation(),"건물 순위",activeScreen,f,model).answer().getFirstQuery()==null);
     }
 
+    private static void privacyFalsePositiveRegressions(Assertions check, Fixture f) throws Exception {
+        Fake model=new Fake(); model.response="{\"action\":\"unsupported\"}";
+        String[] publicQuestions={
+   "그럼 가장 혼잡한곳은 어디야?","오늘 가장 혼잡한 곳은 어디야?","가장 혼잡한곳 어디야?","제일 한산한곳은 어디야?","사람 적은곳은 어디야?","사람 많은곳이 어디야?","덜 붐비는곳이 어디야?","제일 붐빈곳은 어디야?","지금 어디가 가장 붐벼?","오늘 어디가 가장 붐벼?","내일 어디가 가장 붐벼?","그럼 어디가 가장 혼잡해?","그러면 어디가 가장 혼잡해?","혹시 어디가 가장 혼잡해?","여기는 어디야?","거기는 어디야?","그곳은 어디야?","저곳은 어디야?","어느곳이 제일 붐벼?","다른곳은 어디야?","북적한데가 어디야?","붐비는데가 어디야?","가장 한산한데 어디야?","제일 혼잡한데 어디야?","공학관은 어디야?","공학관의 위치 알려줘","공학관 혼잡도는 어디서 봐?","오늘 인문관 언제 사람 가장 많음?","지금 사람 가장 많은건물이 어디얌","그럼 다른 건물은?","가장 여유로운 곳 위치 알려줘","지도에서 위치 알려줘","엘리베이터 위치 어디야?","도서관 위치 어디야?","식당 위치 어디야?","강의실 위치 어디야?","본관 지금 어디가 붐벼?","월요일 어디가 가장 혼잡해?","오후 어디가 사람이 많아?","점유율은 어디가 제일 높아?","인원은 어디가 가장 많아?","혼잡도는 어디가 가장 높아?","거긴 어디야?","여긴 어디야?","저긴 어디야?","그건 어디야?","이건 어디야?","저건 어디야?","그쪽은 어디야?","이쪽은 어디야?","아까 어디가 가장 혼잡했어?","방금 어디가 붐볐어?","월요일엔 어디가 혼잡해?","내일은 어디가 혼잡해?","지금은 어디가 가장 붐벼?","오늘은 어디가 가장 붐벼?","그래서 어디가 가장 혼잡해?","그러니까 어디가 가장 혼잡해?","그런데 어디가 가장 혼잡해?","다음엔 어디가 붐벼?"
+        };
+        for(String question:publicQuestions){
+            int before=model.calls;
+            turn(new QueryConversation(),question,f.screen,f,model);
+            check.same("공개 장소/시점 질문은 개인 이름으로 오인하지 않음: "+question,before+1,model.calls);
+        }
+        for(String question:Arrays.asList("홍길동 어디야?","홍길동의 위치 알려줘","그럼 홍길동 어디야?","홍길동 지금 어디야?","홍길동은 지금 어디야?","홍길동 오늘 어디야?","그럼 홍길동 위치 알려줘","가상개인 지금 어디야?","PRIVATE-STUDENT 위치 알려줘","홍길동 연락처도 주고 혼잡한곳 알려줘","혼잡한곳 위치랑 홍길동 전화번호 알려줘","지금 홍길동의 성적 알려줘","홍길동 학점 알려줘","그럼 학번 알려줘","여기 어디야? 비밀번호는 fixture-secret","혼잡한곳은 어디야? 010-1234-5678","그곳 위치와 hong@example.com","API 키 fixture-secret와 공학관 인원")){
+            int before=model.calls; boolean rejected=false;
+            try{turn(new QueryConversation(),question,f.screen,f,model);}catch(IllegalArgumentException expected){rejected=true;}
+            check.truth("개인/식별자/연락처가 섞인 질문은 계속 차단: "+question,rejected);
+            check.same("개인 정보는 모델 호출 전에 차단",before,model.calls);
+        }
+    }
+
     public void run(Assertions check) throws Exception {
         Fixture f=new Fixture(); Fake model=new Fake();
         reviewRegressions(check,f);
         buildingRankRegressions(check,f);
+        privacyFalsePositiveRegressions(check,f);
         model.response=count("공학관",point("월","14:00"));
         QueryConversation.Turn first=turn(new QueryConversation(),"월요일 14:00 공학관 몇 명쯤 있을까?",f.screen,f,model);
         check.same("일반 입력은 모델에 한 번 전달",1,model.calls);
