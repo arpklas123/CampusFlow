@@ -23,7 +23,7 @@ public final class CampusViewsEvaluation {
         new Sample("elevator","elevator","공학관 엘베 지금 현황 보여줘","elevator"),
         new Sample("elevator-follow","elevator","그럼 자연관 엘베는?","elevator-follow"),
         new Sample("car","car","공학관 5038-697호기 지금 상태는?","car"),
-        new Sample("eta","eta","공학관 3층에서 7층 엘베 타려면 지금 얼마나 기다려야 해?","unsupported")
+        new Sample("eta","eta","공학관에서 인문관까지 승강기 환승해서 언제 도착해?","unsupported")
     };
     public static void main(String[] args)throws Exception{
         if(args.length==0||!"--live".equals(args[0])){System.out.println("--live: CSV/평균 엔진·화11:25 고정·공개9문장·최대18호출");return;}

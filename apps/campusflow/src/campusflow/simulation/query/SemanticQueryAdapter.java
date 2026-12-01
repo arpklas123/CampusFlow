@@ -19,6 +19,7 @@ final class SemanticQueryAdapter {
             this(request, screen, queries, context, usesPending, null);
         }
         Resolved withAnswer(QueryFlow.ChatAnswer answer) {
+            if (request.route() != null) return new Resolved(request,screen,queries,context,usesPending,answer.getFirstQuery());
             if (request.view() != null) {
                 boolean unique = request.view().kind() == CampusReadRequest.Kind.ELEVATOR
                         || request.view().kind() == CampusReadRequest.Kind.RANK && !answer.getSnapshotSections().isEmpty()
@@ -33,6 +34,11 @@ final class SemanticQueryAdapter {
     }
     static final class Unavailable extends IllegalArgumentException {
         Unavailable(String message) { super(message); }
+    }
+    static final class Missing extends IllegalArgumentException {
+        final String operation; final List<String> slots; final String answer;
+        Missing(String operation,String slot) { this(operation,slot,"compare"); }
+        Missing(String operation,String slot,String answer) { this.operation=operation; this.slots=List.of(slot); this.answer=answer; }
     }
     static final class UnchangedRevision extends IllegalArgumentException { }
     private boolean usesPending;
@@ -50,7 +56,7 @@ final class SemanticQueryAdapter {
         if (previous == null) throw new Unavailable("이어받을 조회가 없어요. 조회할 장소와 시점을 알려주세요.");
         requireKeys(fields, "changes");
         Map<String, Object> changes = object(fields.get("changes"));
-        requireKeys(changes, "place", "floor", "at", "metric", "subjects", "points", "day", "window", "criterion", "operation", "car");
+        requireKeys(changes, "place", "floor", "at", "metric", "subjects", "points", "day", "window", "criterion", "operation", "car", "from_floor", "to_floor", "arrive_by", "answer");
         if (changes.isEmpty()) throw invalid();
         Map<String, Object> candidate = new QueryJsonParser().read(previous.context());
         boolean selection = "selection".equals(candidate.get("operation"));
@@ -60,13 +66,14 @@ final class SemanticQueryAdapter {
             String before = text(candidate.get("operation"));
             String next = text(changes.remove("operation"));
             if (!snapshotOperation(before) || !snapshotOperation(next)) throw invalid();
-            boolean needsPlace = "count".equals(next) || "floor".equals(next) || "most_people".equals(next) || "highest_occupancy".equals(next);
+            boolean needsPlace = "count".equals(next) || "floor".equals(next) || "most_people".equals(next) || "highest_occupancy".equals(next) || "route_compare".equals(next);
             if (needsPlace && !candidate.containsKey("place") && !changes.containsKey("place"))
                 candidate.put("place", previous().getBuilding().getName());
             boolean nextRank = "most_people".equals(next) || "highest_occupancy".equals(next);
             boolean globalRank = "building_rank".equals(next) || "campus_rank".equals(next);
             if (!needsPlace && !"elevator".equals(next)) candidate.remove("place");
             if (!"floor".equals(next)) candidate.remove("floor");
+            if (!"route_compare".equals(next)) for(String field:List.of("from_floor","to_floor","arrive_by","answer"))candidate.remove(field);
             if (!nextRank && !"campus_rank".equals(next)) candidate.remove("subjects");
             if (!"elevator".equals(next)) candidate.remove("car");
             if (nextRank) { rankOperation = next; candidate.remove("metric"); }
@@ -96,11 +103,11 @@ final class SemanticQueryAdapter {
                 candidate.put("operation", criterionOperation);
             }
         }
-        for (String field : Arrays.asList("at", "window")) {
+        for (String field : Arrays.asList("at", "window", "arrive_by")) {
             if (!(changes.get(field) instanceof Map) || !(candidate.get(field) instanceof Map)) continue;
             Map<String, Object> update = object(changes.get(field));
             // 기준 자체를 명시한 시점은 전체 참조다. 시각/요일만 바꾸면 나머지를 보존한다.
-            if ("at".equals(field) && (update.containsKey("basis") || update.containsKey("offset_days"))) continue;
+            if (!"window".equals(field) && (update.containsKey("basis") || update.containsKey("offset_days"))) continue;
             Map<String, Object> merged = object(candidate.get(field));
             merged.putAll(update); changes.put(field, merged);
         }
@@ -132,6 +139,7 @@ final class SemanticQueryAdapter {
         String operation = text(fields.remove("operation"));
         if ("campus_summary".equals(operation) || "campus_rank".equals(operation) || "elevator".equals(operation))
             return resolveRead(operation, fields);
+        if ("route_compare".equals(operation)) return resolveRoute(fields);
         boolean selection = "selection".equals(operation);
         boolean buildingRanking = "building_rank".equals(operation);
         boolean ranked = "most_people".equals(operation) || "highest_occupancy".equals(operation);
@@ -225,6 +233,60 @@ final class SemanticQueryAdapter {
         return new Resolved(request, executionScreen, validated, context(operation, validated, request), usesPending);
     }
 
+    private Resolved resolveRoute(Map<String,Object> fields) {
+        requireKeys(fields,"place","from_floor","to_floor","at","arrive_by","answer");
+        String answer=fields.containsKey("answer")?text(fields.get("answer")):"compare";
+        RouteComparisonRequest.Answer requested;
+        try { requested=RouteComparisonRequest.Answer.valueOf(answer.toUpperCase(java.util.Locale.ROOT)); }
+        catch(IllegalArgumentException invalid){throw invalid();}
+        if(fields.get("at") instanceof Map) {
+            Map<String,Object> point=object(fields.get("at"));
+            boolean shifted=point.get("offset_days") instanceof Number && ((Number)point.get("offset_days")).intValue()!=0;
+            boolean otherDay=point.containsKey("day") && (screen==null || !point.get("day").equals(screen.getDay()));
+            if(!point.containsKey("clock") || "reference".equals(point.get("clock"))&&(shifted||otherDay))throw new Missing("route_compare","clock",answer);
+        }
+        for(String field:List.of("place","from_floor","to_floor"))if(!fields.containsKey(field))throw new Missing("route_compare",field,answer);
+        if(fields.containsKey("arrive_by")&&(!fields.containsKey("at")||implicitClock(fields.get("at"))))throw new Missing("route_compare","clock",answer);
+        campusflow.model.Building building=flow.resolveReadPlace(place(fields.get("place")));
+        campusflow.model.Floor origin=routeFloor(building,fields.get("from_floor")), destination=routeFloor(building,fields.get("to_floor"));
+        Map<String,Object> start=at(fields.containsKey("at")?fields.get("at"):"screen");
+        Integer deadline=null;
+        Map<String,Object> end=null;
+        if(fields.containsKey("arrive_by")) {
+            end=at(fields.get("arrive_by"));
+            if(!start.get("day").equals(end.get("day")))throw new Unavailable("출발과 도착 기한은 같은 요일이어야 합니다. 다른 날의 이동은 지원하지 않습니다.");
+            deadline=clockMinute(text(end.get("time")));
+        }
+        RouteComparisonRequest route=flow.validateRoute(new RouteComparisonRequest(text(start.get("day")),clockMinute(text(start.get("time"))),building,origin,destination,deadline,requested));
+        List<ValidatedQuery> anchors=new ArrayList<ValidatedQuery>();
+        for(campusflow.model.Floor floor:List.of(origin,destination)) {
+            QueryCondition condition=new QueryJsonParser().parseRequest(internal("floor_snapshot",building.getId(),start,List.of("floor"),"count",floor.getLabel()),false).conditions().get(0);
+            anchors.add(flow.validateSemantic(condition,screen));
+        }
+        Map<String,Object> canonical=new HashMap<String,Object>();
+        canonical.put("operation","route_compare");canonical.put("answer",answer);canonical.put("place",building.getName());
+        canonical.put("from_floor",origin.getDisplayLabel());canonical.put("to_floor",destination.getDisplayLabel());
+        canonical.put("at",canonicalTime(start));
+        if(end!=null)canonical.put("arrive_by",canonicalTime(end));
+        return new Resolved(QueryRequest.route(route),screen,anchors,jsonObject(canonical),usesPending);
+    }
+    private static boolean implicitClock(Object value) {
+        if(!(value instanceof Map))return true;
+        Object clock=object(value).get("clock");
+        return clock==null || "reference".equals(clock);
+    }
+    private campusflow.model.Floor routeFloor(campusflow.model.Building building,Object raw) {
+        String value=text(raw);
+        if("@previous".equals(value)) {
+            if(previous().getSelectedFloor()==null)throw new Unavailable("이전 결과에 단일 층이 없습니다. 출발·도착 층을 알려주세요.");
+            value=previous().getSelectedFloor().getDisplayLabel();
+        }
+        return flow.resolveRouteFloor(building,value);
+    }
+    private static Map<String,Object> canonicalTime(Map<String,Object> time) {
+        Map<String,Object> value=new HashMap<String,Object>();value.put("day",time.get("day"));value.put("clock",time.get("time"));return value;
+    }
+
     private Resolved resolveRead(String operation, Map<String, Object> fields) {
         requireKeys(fields, "at", "place", "car", "metric", "criterion", "subjects");
         Map<String, Object> time = at(fields.remove("at"));
@@ -275,7 +337,7 @@ final class SemanticQueryAdapter {
 
     private static String jsonObject(Map<String,Object> fields) {
         StringBuilder out = new StringBuilder("{");
-        for (String key : Arrays.asList("operation","place","car","metric","subjects","at")) if (fields.containsKey(key)) {
+        for (String key : Arrays.asList("operation","place","car","metric","subjects","from_floor","to_floor","answer","at","arrive_by")) if (fields.containsKey(key)) {
             if (out.length()>1) out.append(',');
             out.append(Json.quote(key)).append(':'); Object value=fields.get(key);
             if (value instanceof Map) {
@@ -363,6 +425,7 @@ final class SemanticQueryAdapter {
 
     private ValidatedQuery previous() {
         if (previous == null) throw new Unavailable("이어받을 조회가 없어요. 조회할 장소와 시점을 알려주세요.");
+        if (previous.request().route() != null) return previous.focus()!=null?previous.focus():previous.queries().get(1);
         if (previous.request().view() != null) {
             if (previous.focus() == null) throw new Unavailable("이전 결과의 대상이 하나로 정해지지 않았어요. 조회할 건물·층·구간을 알려주세요.");
             return previous.focus();
@@ -377,7 +440,7 @@ final class SemanticQueryAdapter {
     private static boolean snapshotOperation(String operation) {
         return "count".equals(operation) || "floor".equals(operation)
                 || "most_people".equals(operation) || "highest_occupancy".equals(operation) || "building_rank".equals(operation) || "campus_summary".equals(operation)
-                || "campus_rank".equals(operation) || "elevator".equals(operation);
+                || "campus_rank".equals(operation) || "elevator".equals(operation) || "route_compare".equals(operation);
     }
 
     private static Map<String, Object> internal(String type, String place, Map<String, Object> time,

@@ -4,7 +4,7 @@ import java.util.*;
 
 /** LLM은 지원 기능의 누락 조건만 지정한다. 확인 문구와 제공 가능한 선택지는 앱이 소유한다. */
 final class SemanticClarification {
-    private static final Set<String> OPERATIONS=Set.of("count","floor","most_people","highest_occupancy","building_rank","campus_summary","campus_rank","elevator","compare","series","peak","range","selection","query");
+    private static final Set<String> OPERATIONS=Set.of("count","floor","most_people","highest_occupancy","building_rank","campus_summary","campus_rank","elevator","compare","series","peak","range","selection","query","route_compare");
     static String message(Object operation,Object missing){
         if(!(operation instanceof String)||!OPERATIONS.contains(operation)||!(missing instanceof List))throw new IllegalArgumentException();
         List<?> slots=(List<?>)missing;
@@ -16,9 +16,11 @@ final class SemanticClarification {
             result.append(switch((String)value){
                 case "place" -> "조회할 건물이나 등록 장소를 알려주세요.";
                 case "floor" -> "조회할 층을 알려주세요.";
-                case "at" -> "조회할 요일과 시각을 알려주세요.";
+                case "at" -> "route_compare".equals(operation)?"출발할 요일과 시각을 알려주세요.":"조회할 요일과 시각을 알려주세요.";
                 case "day" -> "조회할 요일을 알려주세요.";
-                case "clock" -> "조회할 시각을 알려주세요.";
+                case "clock" -> "route_compare".equals(operation)?"몇 시에 승강장을 이용할 예정인가요? 출발 시각을 알려주세요.":"조회할 시각을 알려주세요.";
+                case "from_floor" -> "출발할 층을 알려주세요.";
+                case "to_floor" -> "도착할 층을 알려주세요.";
                 case "points" -> "비교할 요일과 시각을 각각 알려주세요.";
                 case "window" -> "조회 구간의 시작·종료 시각을 알려주세요.";
                 case "car" -> "조회할 등록 승강기 ID를 알려주세요. 호기 순번은 임의로 대응하지 않습니다.";
@@ -37,6 +39,7 @@ final class SemanticClarification {
     }
 
     private static boolean allowed(String operation,String slot){
+        if("route_compare".equals(operation))return Set.of("place","from_floor","to_floor","at","day","clock").contains(slot);
         if("query".equals(operation))return Set.of("scope","place","at","day","clock","subjects").contains(slot);
         if("scope".equals(slot))return false;
         if("day".equals(slot))return !"selection".equals(operation);

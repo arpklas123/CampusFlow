@@ -1,5 +1,10 @@
 # CampusFlow 작업 지침
 
+## 챗봇 이동 시간 비교 (2026-12-01)
+
+[시간 비교 계약](docs/models/CHATBOT_ROUTE_COMPARISON.md)을 따른다. route_compare는 같은 건물의 등록 출발·도착층/출발시각을 검증하고 기존 RouteFinder/Link와 관측 복원 Session.estimate를 재사용한다. 가중 선택 비용을 실제 초로 표시하지 않는다. 도착 기한을 출발로 대체하지 않으며 실제 운행/생성 계측을 변경하거나 미래 호출·숨은 대기 목적층을 예측에 넣지 않는다. 현재38묶음이다. 선택 실행 실모델9문장 평가와 실제 확인한 대기 질문3단계 표본은 일반 모의 검사/현장 검증과 구분하고, 단회 결과/중간 실패는 DEFECTS를 따른다.
+
+
 ## 전체 범위·호기 챗봇 조회 (2026-12-01)
 
 [전체 읽기 계약](docs/models/CHATBOT_CAMPUS_VIEWS.md)을 따른다. campus_summary/campus_rank/elevator는 CampusReadRequest로 같은 읽기 전용 엔진 스냅샷에 연결한다. 전체 집계의 층 체류와 진입/승강장 대기를 중복 합산하지 않는다. 사건 탑승/호기 상태와 평균 이용 수요를 구분하고 미제공 상태를0명으로 추정하지 않는다. 전체 요약의 가짜 이동 대상이나 등록 호기 순번을 만들지 않는다. 현재36묶음이며 새 CampusViewsTest와 선택 실행 CampusViewsEvaluation --live를 일반 한국어 정확도 평가와 구분한다. 기존 #143 문맥 계약을 유지하고 ETA는 후속이다.
