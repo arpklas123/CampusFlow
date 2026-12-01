@@ -35,7 +35,9 @@ public class TimelinePanel extends JPanel {
     private static final int AXIS_HEIGHT = 13;
 
     private DaySeries series;
-    private int currentMinutes;
+    private double currentMinutes;
+    private boolean secondsVisible;
+    private double cursorSeconds;
     private SeekListener seekListener;
 
     public TimelinePanel() {
@@ -70,6 +72,15 @@ public class TimelinePanel extends JPanel {
 
     public void setCurrentMinutes(int minutes) {
         this.currentMinutes = minutes;
+        cursorSeconds = minutes * 60.0;
+        secondsVisible = false;
+        repaint();
+    }
+
+    public void setCurrentSeconds(double seconds) {
+        currentMinutes = seconds / 60.0;
+        cursorSeconds = seconds;
+        secondsVisible = true;
         repaint();
     }
 
@@ -106,7 +117,7 @@ public class TimelinePanel extends JPanel {
         g.dispose();
     }
 
-    private double xOf(int index, int width) {
+    private double xOf(double index, int width) {
         return series.size() <= 1 ? 0 : (double) index / (series.size() - 1) * width;
     }
 
@@ -153,7 +164,7 @@ public class TimelinePanel extends JPanel {
     }
 
     private void drawCursor(Graphics2D g, int width, int plotHeight) {
-        int index = currentMinutes - series.getStartMinutes();
+        double index = currentMinutes - series.getStartMinutes();
         if (index < 0 || index >= series.size()) return;
         int x = (int) Math.round(xOf(index, width));
 
@@ -161,7 +172,8 @@ public class TimelinePanel extends JPanel {
         g.setStroke(new BasicStroke(2f));
         g.drawLine(x, 0, x, plotHeight);
 
-        String label = Schedule.formatTime(currentMinutes);
+        String label = Schedule.formatTime((int) Math.floor(currentMinutes))
+                + (secondsVisible ? String.format(java.util.Locale.ROOT, ":%02d", (long) Math.floor(cursorSeconds) % 60) : "");
         g.setFont(Theme.mono(Font.BOLD, 10f));
         int textWidth = g.getFontMetrics().stringWidth(label);
         int boxX = Math.max(0, Math.min(width - textWidth - 10, x - textWidth / 2 - 5));

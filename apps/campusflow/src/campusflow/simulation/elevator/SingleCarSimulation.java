@@ -21,6 +21,7 @@ public final class SingleCarSimulation {
     private final List<Frame> frames;
     private final double[] requested, boarded, arrived;
     private final double endSeconds;
+    private final int boardingCapacity;
 
     public SingleCarSimulation(Campus campus, Elevator elevator,
             ElevatorRunSettings settings, ElevatorDemand demand) {
@@ -49,6 +50,7 @@ public final class SingleCarSimulation {
     SingleCarSimulation(Elevator elevator, ElevatorRunSettings settings, Builder builder) {
         this.elevator = elevator;
         this.settings = settings;
+        boardingCapacity = builder.boardingCapacity;
         builder.run();
         List<ElevatorRide> completed = new ArrayList<ElevatorRide>();
         Map<String, ElevatorRide> byId = new LinkedHashMap<String, ElevatorRide>();
@@ -84,6 +86,7 @@ public final class SingleCarSimulation {
 
     public Elevator getElevator() { return elevator; }
     public ElevatorRunSettings getSettings() { return settings; }
+    public int getBoardingCapacity() { return boardingCapacity; }
     public List<ElevatorRide> getRides() { return rides; }
     /** 마지막 문 닫힘 완료까지 포함한 실행 종료 시각. */
     public double getEndSeconds() { return endSeconds; }
@@ -101,7 +104,7 @@ public final class SingleCarSimulation {
         if (seconds < settings.getStartSeconds()) {
             Floor initial = settings.getInitialFloor();
             return new ElevatorCarSnapshot(seconds, Elevator.level(initial), ElevatorCarSnapshot.Phase.IDLE,
-                    ElevatorCarSnapshot.Direction.IDLE, initial, initial, rides.size(), 0, 0, 0);
+                    ElevatorCarSnapshot.Direction.IDLE, initial, initial, rides.size(), 0, 0, 0, elevator.getCapacity(), boardingCapacity, settings.getAreaLimit());
         }
         int low = 0, high = frames.size();
         while (low < high) {
@@ -119,7 +122,8 @@ public final class SingleCarSimulation {
                 : (frame.direction > 0 ? ElevatorCarSnapshot.Direction.UP : ElevatorCarSnapshot.Direction.DOWN);
         return new ElevatorCarSnapshot(seconds, position, frame.phase, direction,
                 frame.phase == ElevatorCarSnapshot.Phase.MOVING ? null : frame.floor,
-                frame.target, rides.size() - begun, begun - entered, entered - finished, finished);
+                frame.target, rides.size() - begun, begun - entered, entered - finished, finished,
+                elevator.getCapacity(), boardingCapacity, settings.getAreaLimit());
     }
 
     private static int upper(double[] values, double time) {
@@ -155,7 +159,7 @@ public final class SingleCarSimulation {
     }
 
     // 같은 시각에는 승객 도착을 먼저 등록하고 상태 변경 후의 판단을 마지막에 처리한다.
-    private enum Kind { ACTIVITY, DISPATCH, REQUEST, ARRIVE, OPENED, ALIGHTED, CONTINUE_SERVICE, BOARDED, CLOSED, WAKE }
+    private enum Kind { ACTIVITY, WALK_ADMISSION, DISPATCH, REQUEST, ARRIVE, OPENED, ALIGHTED, CONTINUE_SERVICE, BOARDED, CLOSED, WAKE, CHOICE }
 
     private static final class Event {
         final double time;
@@ -197,11 +201,13 @@ public final class SingleCarSimulation {
             }
         });
         Timeline(double start) { time = start; }
-        void add(double at, Kind kind, Passenger passenger, int floor, Runnable action, Builder owner, String key) {
+        Event add(double at, Kind kind, Passenger passenger, int floor, Runnable action, Builder owner, String key) {
             if (!Double.isFinite(at) || at < time) {
                 throw new IllegalArgumentException("사건은 현재 이후의 유한한 시각이어야 합니다.");
             }
-            events.add(new Event(at, kind, passenger, floor, serial++, action, owner, key));
+            Event event = new Event(at, kind, passenger, floor, serial++, action, owner, key);
+            events.add(event);
+            return event;
         }
         void activity(double at, Runnable action) {
             if (action == null) throw new IllegalArgumentException("학생 활동이 필요합니다.");
@@ -210,17 +216,27 @@ public final class SingleCarSimulation {
         void dispatch(double at, String requestId, Runnable action) {
             add(at, Kind.DISPATCH, null, -1, action, null, requestId);
         }
+        void walkAdmission(double at, String requestId, Runnable action) {
+            add(at, Kind.WALK_ADMISSION, null, -1, action, null, requestId);
+        }
+        void choice(double at, String requestId, Runnable action) {
+            add(at, Kind.CHOICE, null, -1, action, null, requestId);
+        }
+        boolean runOne() {
+            if (events.isEmpty()) return false;
+            Event event = events.remove();
+            time = event.time;
+            if (event.owner == null) event.activity.run(); else event.owner.handle(event);
+            return true;
+        }
         void run() {
-            while (!events.isEmpty()) {
-                Event event = events.remove();
-                time = event.time;
-                if (event.owner == null) event.activity.run(); else event.owner.handle(event);
-            }
+            while (runOne()) { /* 기존 정렬 순서대로 공통 사건 처리 */ }
         }
     }
 
     static final class Builder {
         final Elevator elevator;
+        final int boardingCapacity;
         final ElevatorRunSettings settings;
         final Timeline timeline;
         final List<Floor> stops;
@@ -231,6 +247,7 @@ public final class SingleCarSimulation {
         int floor, direction;
         double time, carEndSeconds;
         ElevatorCarSnapshot.Phase phase = ElevatorCarSnapshot.Phase.IDLE;
+        private Event continuation;
 
         Builder(Elevator elevator, ElevatorRunSettings settings, ElevatorDemand demand) {
             this(elevator, settings, demand, new Timeline(settings.getStartSeconds()));
@@ -238,6 +255,7 @@ public final class SingleCarSimulation {
 
         Builder(Elevator elevator, ElevatorRunSettings settings, ElevatorDemand demand, Timeline timeline) {
             this.elevator = elevator; this.settings = settings;
+            boardingCapacity = settings.boardingCapacityFor(elevator);
             this.timeline = timeline;
             stops = new ArrayList<Floor>(elevator.getStops());
             Collections.sort(stops, new Comparator<Floor>() {
@@ -271,6 +289,7 @@ public final class SingleCarSimulation {
         }
 
         private void handle(Event event) {
+            if (continuation == event) continuation = null;
             time = event.time;
             carEndSeconds = time;
             switch (event.kind) {
@@ -325,8 +344,37 @@ public final class SingleCarSimulation {
         }
 
         void schedule(double at, Kind kind, Passenger passenger, int destination) {
-            timeline.add(at, kind, passenger, destination, null, this,
+            Event event = timeline.add(at, kind, passenger, destination, null, this,
                     passenger == null ? null : passenger.request.getId());
+            if (kind != Kind.REQUEST) continuation = event;
+        }
+
+        /** CHOICE 경계에서만 사용. 현재 인원/진행 사건을 독립 상태로 옮기며 미래 큐/실제 콜백은 읽지 않는다. */
+        int copyObservedTo(Builder target, double now, Completion completion) {
+            if (!Double.isFinite(now) || now < time) throw new IllegalArgumentException("현재 이후의 관측 시각이 필요합니다.");
+            target.floor = floor; target.direction = direction; target.phase = phase;
+            target.time = now; target.carEndSeconds = now;
+            target.frames.clear(); target.frames.add(frames.get(frames.size() - 1));
+            for (Passenger passenger : riders) {
+                Passenger copy = new Passenger(passenger.request, completion);
+                copy.boarded = passenger.boarded;
+                target.riders.add(copy); target.passengers.put(copy.request.getId(), copy);
+            }
+            for (Passenger passenger : waiting) {
+                ElevatorHallCall call = passenger.request.getHallCall();
+                Floor assumed = call.getDirection() == ElevatorHallCall.Direction.UP
+                        ? stops.get(stops.size() - 1) : stops.get(0);
+                Passenger copy = new Passenger(new ElevatorRequest(call.getRequestId(), call.getRequestedSeconds(),
+                        call.getOrigin(), assumed), completion);
+                target.waiting.add(copy); target.passengers.put(copy.request.getId(), copy);
+            }
+            if (continuation != null) {
+                Passenger copy = continuation.passenger == null ? null
+                        : target.passengers.get(continuation.passenger.request.getId());
+                if (continuation.passenger != null && copy == null) throw new IllegalStateException("진행 중 승객이 관측에 없습니다.");
+                target.schedule(continuation.time, continuation.kind, copy, continuation.floor);
+            }
+            return waiting.size();
         }
 
         int compareRequests(Passenger a, Passenger b) {
@@ -365,7 +413,7 @@ public final class SingleCarSimulation {
             for (Passenger passenger : riders) {
                 if ((long) dir * (Elevator.level(passenger.request.getDestination()) - (long) current) > 0) return true;
             }
-            if (riders.size() < elevator.getCapacity()) {
+            if (riders.size() < boardingCapacity) {
                 for (Passenger passenger : waiting) {
                     if ((long) dir * (Elevator.level(passenger.request.getHallCall().getOrigin()) - (long) current) > 0) return true;
                 }
@@ -379,7 +427,7 @@ public final class SingleCarSimulation {
                 int delta = Integer.compare(Elevator.level(oldest.request.getHallCall().getOrigin()), Elevator.level(stops.get(floor)));
                 direction = delta == 0 ? callDirection(oldest) : delta;
             }
-            boolean space = riders.size() < elevator.getCapacity();
+            boolean space = riders.size() < boardingCapacity;
             if (direction != 0 && (hasAhead(direction) || (space && hasHere(direction)))) return;
             if (direction != 0 && (hasAhead(-direction) || (space && hasHere(-direction)))) direction = -direction;
             else direction = 0;
@@ -391,7 +439,7 @@ public final class SingleCarSimulation {
         }
 
         void denyHere() {
-            if (riders.size() < elevator.getCapacity()) return;
+            if (riders.size() < boardingCapacity) return;
             for (Passenger passenger : waiting) {
                 if (atOrigin(passenger) && callDirection(passenger) == direction) passenger.denied++;
             }
@@ -400,7 +448,7 @@ public final class SingleCarSimulation {
         void advance(boolean atBoundary, boolean afterClosing) {
             chooseDirection();
             boolean leaving = afterClosing && !riders.isEmpty();
-            if (!leaving && (departing() != null || (riders.size() < elevator.getCapacity() && hasHere(direction)))) {
+            if (!leaving && (departing() != null || (riders.size() < boardingCapacity && hasHere(direction)))) {
                 phase = ElevatorCarSnapshot.Phase.OPENING;
                 record(time, stops.get(floor));
                 schedule(after(settings.getDoorOpenSeconds()), Kind.OPENED, null, -1);
@@ -435,7 +483,7 @@ public final class SingleCarSimulation {
         void boardNext() {
             chooseDirection();
             Passenger selected = null;
-            if (riders.size() < elevator.getCapacity()) {
+            if (riders.size() < boardingCapacity) {
                 for (Passenger passenger : waiting) {
                     if (atOrigin(passenger) && callDirection(passenger) == direction) { selected = passenger; break; }
                 }

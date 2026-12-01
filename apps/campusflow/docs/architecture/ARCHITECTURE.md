@@ -1,5 +1,29 @@
 # CampusFlow 현재 아키텍처
 
+2026-11-30 #141: [LLM 중심 대화 계약](../models/CHATBOT_SEMANTIC_CONVERSATION.md)은 자유 문장/맥락을 SemanticConversation의 LLM action 해석으로 넘기고, Java의 실행 검증·기존 QueryService/ChatAnswer·수치 카드/이동을 재사용한다. 기존 룰 기반 API와 앱 경로를 구분한다. 범용 도구 루프·계산 엔진 변경은 포함하지 않는다.
+
+2026-11-30 통합: [챗봇·사건 모드 연결](../models/ELEVATOR_CHAT_INTEGRATION.md)은 ApplicationOptions→CSV/DB 로더→Main.createEngine→기존 스냅샷/QueryService를 사용한다. GUI의 분 질의와 초 재생은 정각 정렬/초 커서 동기화로 연결하고 표시 요일은 develop의 월~금 정책을 따른다. 사건 모드의 표시 시작은 최소09:00이며 실제 출발/미계상은 보존한다. 현재34묶음이며 PR #138의 통합 계약이다.
+
+2026-11-30 후속: [현재 상태 기반 선택](../models/ELEVATOR_LIVE_CHOICE.md)은 createLivePlans/LiveJourneyPlan→CampusElevatorSimulation.createLive의 실제 CHOICE→현재 그룹의 독립 예측→기존 가중치 비교를 연결한다. 기존 고정 계획 API는 유지한다. Builder가 보관한 진행 사건의 잔여를 재사용하고 대기자 목적층은 공개 방향 끝층으로 근사하며, 미래 공통 큐/실제 콜백은 복제하지 않는다. 기존 배차/계단 계산·생성 후 불변 조회는 유지하며 현재 러너는31묶음이다.
+
+2026-11-30 후속: [초 단위 Swing 재생](../models/ELEVATOR_SECONDS_PLAYBACK.md)은 SimulationEngine.snapshotAtSeconds → EventCampusSimulation → 학생/보행/칸의 동일 시각 조회를 사용한다. GUI 초 커서와 System.nanoTime 경과시간×배속은 계산 사건을 변경하지 않으며 위치만 실제 이동 구간에서 연속 계산한다. 기본 평균 대기 모드/분 단위 추이·Export는 유지한다. 현재 러너는30묶음이다.
+
+2026-11-29 후속: [Main·GUI·Export 연결](../models/ELEVATOR_APP_TIMELINE.md)은 `--elevator-events`에서 ElevatorEventLoader/AreaLoader → SimulationEngine/EventCampusSimulation → CampusJourneyPlanner → CampusElevatorSimulation의 주간 사건 기록을 기존 Occupancy·WalkMetrics와 불변 호기 상태로 변환한다. 층/통계 화면은 실제 모델 탑승과 유효 한도를 표시한다. 기본 실행은 유지하며 현재 러너는29묶음이다. 아래 이전 단계의 미연결/테스트 수는 당시 기준이다.
+
+2026-11-29 [객실 면적 제한](../models/ELEVATOR_AREA_LIMIT.md): 불변 면적 프로필을 실행 설정에 선택적으로 연결하고 단일 코어/그룹 배차가 같은 유효 한도를 쓴다. 스냅샷은 등록 정원/유효 한도/면적 점유율을 구분한다. [학교 호기별 입력](../models/SCHOOL_ELEVATOR_AREA_SCENARIO.md)은 io의 CSV 로더 → model의 불변 프로필 맵 → simulation의 명시적 변환으로 연결한다. 재게시 파생 면적/1인0.21㎡ 가정/사용자 선택 순간 상한80%이며 실측/기본값이 아니다. 현재 러너는 28묶음이다. Main/GUI 연결은 후속이다.
+
+2026-11-29 [보행·엘베 공통 시간축](../models/WALK_ELEVATOR_TIMELINE.md): 네트워크/WalkScenario 생성자가 보행 진입 예약과 실제 그룹/차량 사건을 같은 Timeline에서 처리한다. WalkAdmission은 생성 중 자원이고 WalkFlowTimeline은 완료된 기록의 읽기 전용 조회다. WALK_QUEUE와 승강장/객실을 구분한다. 현재 러너는 26묶음이며 Main/GUI·객실 면적 제한은 후속이다.
+
+2026-11-29 [자동 계획 API](../models/CAMPUS_JOURNEY_PLANNER.md): CampusJourneyPlanner가 등록 그룹/선택 설정과 시간표/그래프에서 구간을 생성한다. PedestrianPathFinder가 보행 및 미활성 건물의 계단 경로를 계산하고 SegmentedJourneyPlan이 그룹 비교/선택 기록과 기존 실행 계획을 만든다. 현재 러너는 25묶음이며 이전 단계의 현재 수치는 당시 기준이다.
+
+## 복수 그룹·구간 계획 API (2026-11-29)
+
+`ElevatorNetwork`는 같은 시작 시각의 명시적 그룹과 호기 단일 소유를 등록한다. `SegmentedJourneyPlan`은 각 선택 구간과 명시적 WALK 경로를 기존 `CampusJourneyPlan`으로 조립한다. `CampusElevatorSimulation` 네트워크 생성자는 모든 그룹 세션에 공통 Timeline을 주어 실제 하차 → 보행 → 다른 그룹 호출을 같은 큐에서 처리한 뒤 그룹별 불변 결과로 동결한다. 기존 단일/한 그룹 API는 유지한다. 출입층/그룹 자동 추론·실외 경로 생성·Main/GUI·보행 병목은 후속이다. [복수 그룹 모델](../models/MULTI_GROUP_ELEVATOR_MODEL.md)을 따르며 현재 러너는 24묶음이다. 아래 이전 단계의 제약은 당시 API 범위다.
+
+## 계단·엘리베이터 선택 API (2026-11-29)
+
+`ModeChoicePlanner`는 한 그룹에 대해 보행·계단 경로와 WALK 접근/한 번 승차/WALK 이탈 경로를 생성하고 명시적 예상 비용으로 선택한다. `ModeChoiceJourneyPlan`은 선택 기록과 기존 `CampusJourneyPlan`을 만들어 `CampusElevatorSimulation`에 전달한다. 경로 탐색은 선택 전용이며 기존 `RouteFinder`의 평균 대기 경로와 캐시를 변경하지 않는다. 고정 예상 대기/방향 가중치와 실제 사건 시간을 분리하며 임의 조회·동시 호출에 공유 가변 상태를 사용하지 않는다. Main/GUI·복수 그룹·보행 병목은 아직 미통합이다. 계약·예시는 [선택 모델](../models/ELEVATOR_MODE_CHOICE.md)을 따른다. 현재 러너는 23묶음이며 아래 과거 기준 표와 구분한다.
+
 ## C920 두 대의 3차원 출입 측정 검토
 
 2026-11-15 후속: Grounding DINO tiny의 문 후보 검출과 영상 윤곽·스테레오 기하 검사·운영자 승인 경로를 추가했다. 초기 설정용이며 Pi 라이브 추론과 분리된다. [자동 문 설정](../../../vision/docs/AUTO_DOOR.md)을 따른다. 생성 이미지 기능 시험은 확인했으나 실제 문 탐지 정확도는 여전히 미검증이다.
@@ -23,7 +47,7 @@
 | Occupancy / WalkMetrics | 스냅샷의 층·간선·노드 대기와 보행 분석 집계 |
 | CongestionAnalyzer | 건물·층·계단 점유율 판정. 보행 시나리오와 승강기 수요 판정은 분리 |
 | io | DataLoader·WalkScenarioLoader·ElevatorLoader·ReportGenerator·Json |
-| gui | 프레임·지도·층·통계·하루 추이·시간 탐색. 커서는 GUI에만 존재 |
+| gui | 프레임·지도·층·통계·질의응답·시간 탐색. 커서는 GUI에만 존재 |
 | Export | 엔진 계산 결과를 목업용 JSON으로 출력 |
 | test | 자체 러너 17묶음. 운영 코드의 의존 대상이 아님 |
 
@@ -38,7 +62,7 @@
 5. `SimulationEngine`이 필요한 속도별 경로 캐시를 생성하고 이동·대기 이벤트를 사전 계산한다.
 6. `CampusFlowFrame`이 동일 엔진의 스냅샷을 지도·층·통계에 표시한다. `DaySeries`는 배경에서 계산한다.
 
-기본 CSV 그래프는 115개 Floor·127개 Link이며 기본 승강기 13대의 간선 187개를 추가하면 314개다. 데이터 행 수·생성 순서는 [데이터 안내](../data/DATA.md)에 모은다. 하루 범위는 등교 소요 시간과 실제 이동 종료를 반영해 계산하며 상수로 고정하지 않는다.
+기본 CSV 그래프는 115개 Floor·127개 Link이며 기본 승강기 13대의 간선 187개를 추가하면 314개다. 데이터 행 수·생성 순서는 [데이터 안내](../data/DATA.md)에 모은다. 하루 조회는 기본적으로 09:00부터 가능하다. 등교나 이동이 그보다 일찍 시작되는 데이터는 해당 시점까지 포함하며, 종료 시각은 시간표와 실제 이동 종료를 반영한다.
 
 ## 그래프와 등록 규약
 
@@ -91,7 +115,7 @@ Transit은 간선별 소요 시간을 누적한다. 같은 시각에 이동자�
 
 ## 화면과 출력
 
-Swing 변경은 EDT에서 한다. 하루 추이는 SwingWorker로 계산하고 `pendingSeries`가 같은 요일 중복 작업을 막는다. 성공·실패 모두 진행 상태를 해제한다. 크기·건물 선택 변경 때 층 화면 높이를 갱신하고 paintComponent에서 레이아웃을 바꾸지 않는다.
+Swing 변경은 EDT에서 한다. 챗봇 API 호출은 SwingWorker에서 처리하고 성공·실패·취소 모두 진행 상태를 해제한다. 화면의 요일 탐색은 월~금이며 주말에 현재 시각을 적용하면 월요일로 표시한다. 하단에는 시각 선택과 재생 조작을 표시한다. 크기·건물 선택 변경 때 층 화면 높이를 갱신하고 paintComponent에서 레이아웃을 바꾸지 않는다.
 
 조회 커서는 GUI가 소유한다. 하루 끝 정각을 포함하고 다음 분에 다음 요일로 넘어간다. 실제 시계 갱신은 사용자가 선택한 시점을 덮지 않는다. 프레임 해제 시 재생·시계·크기 보정 타이머를 중지한다.
 

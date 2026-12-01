@@ -17,6 +17,13 @@ import campusflow.simulation.SimulationEngine;
 import campusflow.simulation.SimulationSnapshot;
 import campusflow.simulation.Occupancy;
 import campusflow.simulation.WalkMetrics;
+import campusflow.simulation.query.QueryConversation;
+import campusflow.simulation.query.QueryFlow;
+import campusflow.simulation.query.QueryDataContext;
+import campusflow.simulation.query.QueryPrompt;
+import campusflow.simulation.query.QueryScreenContext;
+import campusflow.simulation.query.QueryService;
+import campusflow.simulation.query.QueryValidator;
 import campusflow.model.WalkScenario;
 
 import javax.swing.SwingUtilities;
@@ -24,6 +31,8 @@ import javax.swing.JLabel;
 import javax.swing.Timer;
 import javax.swing.JPanel;
 import javax.swing.JButton;
+import javax.swing.JTextField;
+import javax.swing.text.JTextComponent;
 import java.awt.Component;
 import java.awt.Container;
 import java.awt.Dimension;
@@ -31,6 +40,7 @@ import java.awt.Font;
 import java.awt.FontMetrics;
 import java.awt.Graphics2D;
 import java.awt.GraphicsEnvironment;
+import java.awt.Rectangle;
 import java.awt.event.ComponentEvent;
 import java.awt.event.MouseEvent;
 import java.awt.image.BufferedImage;
@@ -43,11 +53,9 @@ import java.time.ZoneId;
 import java.awt.event.ActionEvent;
 import java.util.Collections;
 import java.util.Map;
-import java.util.Set;
-import java.util.concurrent.atomic.AtomicInteger;
 
 public class GuiStateTest implements TestSuite {
-    public String getName() { return "Swing layout / day workers / time boundaries"; }
+    public String getName() { return "Swing layout / weekday controls / time boundaries"; }
 
     public void run(Assertions check) throws Exception {
         checkStats(check);
@@ -57,14 +65,7 @@ public class GuiStateTest implements TestSuite {
             campus.addBuilding(building);
             campus.addFloor(new Floor("F" + i, building, "1", 100, 1));
         }
-        AtomicInteger backgroundQueries = new AtomicInteger();
-        SimulationEngine engine = new SimulationEngine(campus, Collections.emptyList()) {
-            @Override
-            public SimulationSnapshot snapshotAt(String day, int minutes) {
-                if (!SwingUtilities.isEventDispatchThread()) backgroundQueries.incrementAndGet();
-                return super.snapshotAt(day, minutes);
-            }
-        };
+        SimulationEngine engine = new SimulationEngine(campus, Collections.emptyList());
         SwingUtilities.invokeAndWait(new Runnable() { public void run() {
             FloorStackPanel panel = new FloorStackPanel(campus, new CongestionAnalyzer());
             panel.setSnapshot(engine.snapshotAt("월", 600));
@@ -91,7 +92,10 @@ public class GuiStateTest implements TestSuite {
         CampusFlowFrame[] frame = new CampusFlowFrame[1];
         try {
             SwingUtilities.invokeAndWait(new Runnable() { public void run() {
-                frame[0] = new CampusFlowFrame(engine, new CampusLayout(),
+                CampusLayout layout = new CampusLayout();
+                Building first = campus.getBuildings().get(0);
+                layout.addPlace(new CampusLayout.Place(first.getName(), PlaceKind.LECTURE, first.getName(), 0, 0));
+                frame[0] = new CampusFlowFrame(engine, layout,
                         Clock.fixed(Instant.parse("2026-10-27T01:35:42Z"), ZoneOffset.UTC));
                 try {
                     check.truth("wall clock starts independently", ((Timer) field(frame[0], "clockTimer").get(frame[0])).isRunning());
@@ -102,17 +106,18 @@ public class GuiStateTest implements TestSuite {
                     check.same("wall clock uses Korean timezone", "현재 시각 10:35:42", ((JLabel) field(frame[0], "clockLabel").get(frame[0])).getText());
                     check.truth("playback is initially stopped", !((Timer) field(frame[0], "timer").get(frame[0])).isRunning());
                     Map<?, ?> days = (Map<?, ?>) field(frame[0], "dayButtons").get(frame[0]);
+                    check.same("five weekday buttons", 5, days.size());
+                    check.truth("Saturday has no weekday button", !days.containsKey("토"));
                     check.truth("current weekday tab is selected", field(days.get("화"), "selected").getBoolean(days.get("화")));
                     SimulationSnapshot initial = (SimulationSnapshot) field(frame[0], "snapshot").get(frame[0]);
                     check.same("initial snapshot weekday", "화", initial.getDay());
                     check.same("initial snapshot minute", 635, initial.getTimeMinutes());
                     StatsPanel stats = (StatsPanel) field(frame[0], "statsPanel").get(frame[0]);
                     check.same("four summary cards above map", 4, stats.getSummaryPanel().getComponentCount());
+                    checkFloatingChat(check, frame[0], campus.getBuildings().get(0));
                     checkDetailNavigation(check, frame[0], campus);
                     call(frame[0], "setDay", String.class, "화");
                     call(frame[0], "setDay", String.class, "월");
-                    Set<?> pending = (Set<?>) field(frame[0], "pendingSeries").get(frame[0]);
-                    check.same("two distinct pending days", 2, pending.size());
                     field(frame[0], "currentMinutes").setInt(frame[0], engine.getDayEndMinutes() - 1);
                     call(frame[0], "step", int.class, 1);
                     check.same("end minute remains on Monday", "월", (String) field(frame[0], "currentDay").get(frame[0]));
@@ -122,29 +127,13 @@ public class GuiStateTest implements TestSuite {
                     call(frame[0], "step", int.class, -1);
                     check.same("reverse wraps to Monday", "월", (String) field(frame[0], "currentDay").get(frame[0]));
                     check.same("reverse reaches inclusive end", engine.getDayEndMinutes(), field(frame[0], "currentMinutes").getInt(frame[0]));
+                    call(frame[0], "step", int.class, -engine.getDayEndMinutes());
+                    check.same("reverse from Monday skips the weekend", "금", (String) field(frame[0], "currentDay").get(frame[0]));
+                    call(frame[0], "step", int.class, 1);
+                    check.same("playback after Friday skips the weekend", "월", (String) field(frame[0], "currentDay").get(frame[0]));
                 } catch (Exception failure) {
                     throw new RuntimeException(failure);
                 }
-            } });
-            boolean[] done = {false};
-            long deadline = System.nanoTime() + 5_000_000_000L;
-            while (!done[0] && System.nanoTime() < deadline) {
-                Thread.sleep(20);
-                SwingUtilities.invokeAndWait(new Runnable() { public void run() {
-                    try {
-                        done[0] = ((Set<?>) field(frame[0], "pendingSeries").get(frame[0])).isEmpty();
-                    } catch (Exception failure) { throw new RuntimeException(failure); }
-                } });
-            }
-            check.truth("workers release pending days", done[0]);
-            check.same("exactly one computation per day",
-                    2 * (engine.getDayEndMinutes() - engine.getDayStartMinutes() + 1), backgroundQueries.get());
-            SwingUtilities.invokeAndWait(new Runnable() { public void run() {
-                try {
-                    check.same("both results cached", 2, ((Map<?, ?>) field(frame[0], "seriesCache").get(frame[0])).size());
-                    call(frame[0], "setDay", String.class, "화");
-                    check.truth("cached day starts no worker", ((Set<?>) field(frame[0], "pendingSeries").get(frame[0])).isEmpty());
-                } catch (Exception failure) { throw new RuntimeException(failure); }
             } });
         } finally {
             SwingUtilities.invokeAndWait(new Runnable() { public void run() {
@@ -166,6 +155,208 @@ public class GuiStateTest implements TestSuite {
         }
     }
 
+    private void checkFloatingChat(Assertions check, CampusFlowFrame frame, Building building) throws Exception {
+        Map<?, ?> views = (Map<?, ?>) field(frame, "viewButtons").get(frame);
+        JPanel history = (JPanel) field(frame, "chatHistory").get(frame);
+        Container layer = (Container) field(frame, "floatingChat").get(frame);
+        JPanel popup = (JPanel) field(layer, "popup").get(layer);
+        JButton launch = (JButton) field(layer, "launcher").get(layer);
+        JButton close = (JButton) field(layer, "close").get(layer);
+        JButton reset = (JButton) field(layer, "reset").get(layer);
+        Component map = (Component) field(frame, "mapPanel").get(frame);
+        Component clock = (Component) field(frame, "timeLabel").get(frame);
+        Component stats = (Component) field(frame, "statsPanel").get(frame);
+        Container clockParent = clock.getParent();
+        Container statsParent = stats.getParent();
+
+        frame.setSize(1280, 800);
+        frame.addNotify();
+        frame.validate();
+        check.truth("launcher is visible and popup is initially closed", launch.isVisible() && !popup.isVisible());
+        check.truth("launcher is at the bottom right", launch.getX() > 800
+                && launch.getY() + launch.getHeight() == layer.getHeight());
+        launch.doClick(0);
+        check.truth("popup opens on top of the visible map", popup.isVisible() && map.isVisible() && !launch.isVisible());
+        check.truth("popup fits above the time controls", popup.getX() >= 0 && popup.getY() >= 0
+                && popup.getY() + popup.getHeight() == layer.getHeight()
+                && !SwingUtilities.isDescendingFrom(clock, layer));
+        check.same("chat header shows the simulation cursor", "화요일 10:35 · 시뮬레이션 기준",
+                ((JLabel) field(layer, "context").get(layer)).getText());
+        check.truth("time controls and stats remain in place",
+                clock.getParent() == clockParent && stats.getParent() == statsParent);
+        check.same("only simulation views appear as tabs", 2, views.size());
+        JPanel suggestions = (JPanel) field(history, "suggestions").get(history);
+        ((JButton) suggestions.getComponent(2)).doClick(0);
+        check.same("comparison suggestion reaches floating input", "월요일 11:00과 13:00 공학관 층별 점유율 비교해줘",
+                ((JTextField) field(history, "input").get(history)).getText());
+        Method addQuestion = history.getClass().getDeclaredMethod("addQuestion", String.class, String.class);
+        addQuestion.setAccessible(true);
+        addQuestion.invoke(history, "교내 혼잡도", "화요일 10:35");
+        close.doClick(0);
+        check.truth("closing the popup restores the launcher and leaves the map", launch.isVisible()
+                && !popup.isVisible() && map.isVisible());
+        launch.doClick(0);
+        check.same("reopening preserves conversation", 1, field(history, "questionCount").getInt(history));
+        call(frame, "step", int.class, 1);
+        check.same("time controls update the open popup", "화요일 10:36 · 시뮬레이션 기준",
+                ((JLabel) field(layer, "context").get(layer)).getText());
+        QueryFlow flow = (QueryFlow) field(frame, "queryFlow").get(frame);
+        QueryPrompt prompt = (QueryPrompt) field(frame, "queryPrompt").get(frame);
+        Field conversation = field(frame, "chatConversation");
+        QueryConversation.Interpreter noNetwork = new QueryConversation.Interpreter() {
+            @Override public String interpret(String ignored) {
+                throw new AssertionError("대화 초기화 검증에서 모델을 호출했습니다.");
+            }
+        };
+        QueryScreenContext screen = new QueryScreenContext("화", 636);
+        QueryConversation.Turn seeded = new QueryConversation()
+                .answer(building.getName() + " 11시 화", screen, prompt, flow, noNetwork);
+        check.truth("verified chat state is available before reset", seeded.answer().getFirstQuery() != null);
+        conversation.set(frame, seeded.conversation());
+        reset.doClick(0);
+        check.same("explicit reset clears conversation", 0, field(history, "questionCount").getInt(history));
+        QueryConversation afterReset = (QueryConversation) conversation.get(frame);
+        QueryFlow.ChatAnswer followUp = afterReset.answer("그럼 " + building.getName() + "은?",
+                screen, prompt, flow, noNetwork).answer();
+        check.truth("clearing the popup also clears the verified query context",
+                followUp.getFirstQuery() == null && followUp.getSummary().contains("이어받을"));
+        call(frame, "step", int.class, -1);
+        check.truth("opening chat does not initialize the HTTP client",
+                field(frame, "sunmoonChat").get(frame) == null);
+        addQuestion.invoke(history, "Hall0 1층 혼잡도", "화요일 10:35");
+        QueryFlow.ChatAnswer answer = new QueryConversation().answerSemantic("Hall0 1층 혼잡도 좀 볼까?",
+                screen, prompt, flow, new QueryConversation.Interpreter() {
+                    @Override public String interpret(String ignored) {
+                        return "{\"action\":\"execute\",\"operation\":\"floor\",\"place\":\"Hall0\",\"floor\":\"F0\","
+                                + "\"at\":{\"day\":\"화\",\"clock\":\"10:35\"},\"metric\":\"occupancy_ratio\"}";
+                    }
+                }).answer();
+        call(history, "showAnswer", QueryFlow.ChatAnswer.class, answer);
+        JButton mapButton = findButton(history, "지도에서 Hall0 위치 보기");
+        JButton floorButton = findButton(history, "Hall0 층별 상세 보기");
+        check.truth("answer shows both destinations without an evidence toggle",
+                mapButton != null && floorButton != null && findButton(history, "근거 펼치기") == null);
+        JLabel notice = (JLabel) field(frame, "startupNoticeLabel").get(frame);
+        notice.setText("조회 가능 시각 안내");
+        notice.setVisible(true);
+        frame.validate();
+        Rectangle popupBounds = popup.getBounds();
+        Rectangle mapBounds = map.getBounds();
+        BufferedImage before = paintMap(map);
+        int centerX = (int) Math.round(field(map, "offsetX").getDouble(map));
+        int centerY = (int) Math.round(field(map, "offsetY").getDouble(map));
+        Method radiusOf = map.getClass().getDeclaredMethod("radiusOf", Building.class);
+        radiusOf.setAccessible(true);
+        int radius = (Integer) radiusOf.invoke(map, building);
+        floorButton.doClick(0);
+        frame.validate();
+        mapButton.doClick(0);
+        frame.validate();
+        check.truth("map navigation keeps chatbot open at the same size and highlights the building",
+                popup.isVisible() && !launch.isVisible() && popupBounds.equals(popup.getBounds())
+                        && map.isVisible() && field(map, "selectedBuilding").get(map) == building);
+        check.truth("map navigation keeps the map viewport unchanged", mapBounds.equals(map.getBounds()));
+        Rectangle changes = changedPixels(before, paintMap(map));
+        Rectangle nodeBounds = new Rectangle(centerX - radius - 2, centerY - radius - 2, 2 * radius + 5, 2 * radius + 5);
+        check.truth("building selection only changes pixels inside the original node outline",
+                !changes.isEmpty() && nodeBounds.contains(changes));
+        floorButton.doClick(0);
+        frame.validate();
+        FloorStackPanel floors = (FloorStackPanel) field(frame, "floorPanel").get(frame);
+        check.truth("floor navigation keeps chatbot open at the same size and selects the destination building",
+                popup.isVisible() && !launch.isVisible() && popupBounds.equals(popup.getBounds())
+                        && floors.getFocused() == building);
+        check.same("answer navigation switches to the floor view", "floor", (String) field(frame, "mode").get(frame));
+        ((JButton) views.get("map")).doClick(0);
+        checkSnapshotCards(check, history);
+        close.doClick(0);
+    }
+
+    private void checkSnapshotCards(Assertions check, JPanel history) throws Exception {
+        Campus campus = new Campus();
+        Building hall = new Building("HALL", "테스트관", PlaceKind.LECTURE, 0, 0);
+        Building gate = new Building("GATE", "테스트 교문", PlaceKind.GATE, 20, 0);
+        campus.addBuilding(hall);
+        campus.addBuilding(gate);
+        Floor one = new Floor("HALL-1F", hall, "1", 100, 2);
+        Floor two = new Floor("HALL-2F", hall, "2", 100, 2);
+        Floor entry = new Floor("GATE-1F", gate, "1", 0, 0);
+        campus.addFloor(one);
+        campus.addFloor(two);
+        campus.addFloor(entry);
+        Link stair = new Link(LinkType.STAIR, one, two, 10, 80);
+        Link walk = new Link(LinkType.WALK, entry, one, 20, 0);
+        campus.addLink(stair);
+        campus.addLink(walk);
+        final Occupancy occupancy = new Occupancy();
+        occupancy.addToFloor(one, 47);
+        occupancy.addToLink(stair, 13);
+        final WalkMetrics walkMetrics = new WalkMetrics(walk, new WalkScenario.Profile(3, 2, "테스트 근거"),
+                0, 0, 0, 0, 2, 5, 0);
+        SimulationEngine engine = new SimulationEngine(campus, Collections.emptyList()) {
+            @Override public SimulationSnapshot snapshotAt(String day, int minute) {
+                return new SimulationSnapshot(day, minute, occupancy, Collections.emptyList(), Collections.emptyList(),
+                        47, 20, 0, Collections.emptyMap(), Map.of(walk, walkMetrics), "");
+            }
+        };
+        CampusLayout layout = new CampusLayout();
+        QueryFlow flow = new QueryFlow(new QueryValidator(campus, layout),
+                new QueryService(campus, engine, engine.getCongestionAnalyzer(), QueryDataContext.localCsv(), layout));
+        JPanel transcript = (JPanel) field(history, "transcript").get(history);
+        QueryFlow.ChatAnswer walkAnswer = flow.answerForChat(
+                "{\"query_type\":\"current_summary\",\"use_screen_time\":true,\"metric\":\"count\",\"targets\":[\"walk\"]}",
+                new QueryScreenContext("화", 660, null, walk));
+        int walkRow = transcript.getComponentCount();
+        call(history, "showAnswer", QueryFlow.ChatAnswer.class, walkAnswer);
+        String walkText = labelText((Container) transcript.getComponent(walkRow));
+        check.truth("walk with zero moving people still shows total and directional queues in the Swing card",
+                walkText.contains("이동 0명 · 진입 대기 7명") && walkText.contains("시작점 2명 · 끝점 5명"));
+        check.truth("walk card hides internal IDs and scenario sources",
+                !walkText.contains("ENGINE-LINK") && !walkText.contains("테스트 근거"));
+
+        QueryFlow.ChatAnswer multiAnswer = flow.answerForChat(
+                "{\"query_type\":\"snapshot_rank\",\"building_id\":\"HALL\",\"day\":\"화\",\"time\":\"11:00\","
+                        + "\"metric\":\"occupancy_ratio\",\"targets\":[\"floor\",\"stair\"]}", null);
+        int multiRow = transcript.getComponentCount();
+        call(history, "showAnswer", QueryFlow.ChatAnswer.class, multiAnswer);
+        String multiText = labelText((Container) transcript.getComponent(multiRow));
+        check.truth("the same Swing card contains floor and stair metrics",
+                multiText.contains("47명 / 100명") && multiText.contains("13명 / 80명")
+                        && multiText.contains("계단") && multiText.contains("층"));
+    }
+
+    private JButton findButton(Container parent, String text) {
+        for (Component child : parent.getComponents()) {
+            if (child instanceof JButton button && text.equals(button.getText())) return button;
+            if (child instanceof Container container) {
+                JButton match = findButton(container, text);
+                if (match != null) return match;
+            }
+        }
+        return null;
+    }
+
+    private BufferedImage paintMap(Component map) {
+        BufferedImage image = new BufferedImage(map.getWidth(), map.getHeight(), BufferedImage.TYPE_INT_RGB);
+        Graphics2D graphics = image.createGraphics();
+        try { map.paint(graphics); } finally { graphics.dispose(); }
+        return image;
+    }
+
+    private Rectangle changedPixels(BufferedImage before, BufferedImage after) {
+        if (before.getWidth() != after.getWidth() || before.getHeight() != after.getHeight()) {
+            return new Rectangle(0, 0, Math.max(before.getWidth(), after.getWidth()),
+                    Math.max(before.getHeight(), after.getHeight()));
+        }
+        Rectangle bounds = new Rectangle(0, 0, -1, -1);
+        for (int y = 0; y < before.getHeight(); y++) {
+            for (int x = 0; x < before.getWidth(); x++) {
+                if (before.getRGB(x, y) != after.getRGB(x, y)) bounds.add(new Rectangle(x, y, 1, 1));
+            }
+        }
+        return bounds;
+    }
+
     private void checkStartupTimes(final Assertions check, final SimulationEngine engine) throws Exception {
         SwingUtilities.invokeAndWait(new Runnable() { public void run() {
             Object[][] cases = {
@@ -173,9 +364,9 @@ public class GuiStateTest implements TestSuite {
                 {"2026-10-27T12:00:00Z", "화", 1080, "조회 가능 범위 밖"},
                 {"2026-10-27T00:00:00Z", "화", 540, ""},
                 {"2026-10-27T09:00:00Z", "화", 1080, ""},
-                {"2026-10-31T02:20:00Z", "토", 680, ""},
-                {"2026-11-01T01:35:00Z", "월", 635, "일요일"},
-                {"2026-10-31T15:01:00Z", "월", 540, "일요일"}
+                {"2026-10-31T02:20:00Z", "월", 680, "주말 화면"},
+                {"2026-11-01T01:35:00Z", "월", 635, "주말 화면"},
+                {"2026-10-31T15:01:00Z", "월", 540, "주말 화면"}
             };
             for (Object[] scenario : cases) {
                 CampusFlowFrame frame = new CampusFlowFrame(engine, new CampusLayout(),
@@ -223,7 +414,7 @@ public class GuiStateTest implements TestSuite {
                 public void show(String message) {
                     sundayNotices[0]++;
                     try {
-                        check.same("Sunday notice precedes replacing Saturday", "토", (String) field(frame[0], "currentDay").get(frame[0]));
+                        check.same("Sunday notice preserves the prior displayed day", "월", (String) field(frame[0], "currentDay").get(frame[0]));
                     } catch (Exception failure) { throw new RuntimeException(failure); }
                 }
             });
@@ -255,10 +446,10 @@ public class GuiStateTest implements TestSuite {
                 clock.setInstant("2026-10-30T23:10:45Z");
                 call(window, "setPlaying", boolean.class, true);
                 current.doClick(0);
-                check.same("now button reads latest Korean weekday", "토", (String) field(window, "currentDay").get(window));
+                check.same("Saturday now opens Monday", "월", (String) field(window, "currentDay").get(window));
                 check.same("early now clamps to data start", 521, field(window, "currentMinutes").getInt(window));
                 JLabel notice = (JLabel) field(window, "startupNoticeLabel").get(window);
-                check.truth("start adjustment reports applied day and time", notice.isVisible() && notice.getText().contains("시작 시각") && notice.getText().contains("토요일 08:41"));
+                check.truth("start adjustment reports applied day and time", notice.isVisible() && notice.getText().contains("시작 시각") && notice.getText().contains("월요일 08:41"));
                 check.truth("now seek pauses playback", !((Timer) field(window, "timer").get(window)).isRunning());
                 check.same("now seek preserves view", "floor", (String) field(window, "mode").get(window));
                 check.truth("now seek preserves focused building", floors.getFocused() == focused);
@@ -389,6 +580,7 @@ public class GuiStateTest implements TestSuite {
         StringBuilder text = new StringBuilder();
         for (Component component : parent.getComponents()) {
             if (component instanceof JLabel) text.append(((JLabel) component).getText()).append(' ');
+            if (component instanceof JTextComponent) text.append(((JTextComponent) component).getText()).append(' ');
             if (component instanceof Container) text.append(labelText((Container) component));
         }
         return text.toString();

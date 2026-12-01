@@ -1,0 +1,379 @@
+package campusflow.simulation.query;
+
+import campusflow.io.Json;
+import campusflow.model.Days;
+import campusflow.model.Schedule;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+/** 모델의 의미 표현을 참조·등록값으로 확정한다. 자연문을 정규식으로 다시 해석하지 않는다. */
+final class SemanticQueryAdapter {
+    record Resolved(QueryRequest request, QueryScreenContext screen, List<ValidatedQuery> queries, String context, boolean usesPending, ValidatedQuery focus) {
+        Resolved(QueryRequest request, QueryScreenContext screen, List<ValidatedQuery> queries, String context, boolean usesPending) {
+            this(request, screen, queries, context, usesPending, null);
+        }
+        Resolved withAnswer(QueryFlow.ChatAnswer answer) {
+            if (!request.buildingRanking()) return this;
+            int leaders = answer.getSnapshotSections().isEmpty() ? 0 : answer.getSnapshotSections().get(0).rows().size();
+            return new Resolved(request, screen, queries, context, usesPending, leaders == 1 ? answer.getFirstQuery() : null);
+        }
+        Resolved { queries = List.copyOf(queries); }
+    }
+    static final class Unavailable extends IllegalArgumentException {
+        Unavailable(String message) { super(message); }
+    }
+    static final class UnchangedRevision extends IllegalArgumentException { }
+    private boolean usesPending;
+    private final QueryFlow flow;
+    private final QueryScreenContext screen;
+    private final QueryScreenContext pending;
+    private final Resolved previous;
+
+    SemanticQueryAdapter(QueryFlow flow, QueryScreenContext screen, QueryScreenContext pending, Resolved previous) {
+        this.flow = flow; this.screen = screen; this.pending = pending; this.previous = previous;
+    }
+
+    /** 정정은 검증된 이전 의미에 명시한 변경만 적용한다. 원문 문장 패턴은 검사하지 않는다. */
+    Resolved revise(Map<String, Object> fields) {
+        if (previous == null) throw new Unavailable("이어받을 조회가 없어요. 조회할 장소와 시점을 알려주세요.");
+        requireKeys(fields, "changes");
+        Map<String, Object> changes = object(fields.get("changes"));
+        requireKeys(changes, "place", "floor", "at", "metric", "subjects", "points", "day", "window", "criterion", "operation");
+        if (changes.isEmpty()) throw invalid();
+        Map<String, Object> candidate = new QueryJsonParser().read(previous.context());
+        boolean selection = "selection".equals(candidate.get("operation"));
+        if (selection) requireKeys(changes, "metric", "at");
+        String rankOperation = null;
+        if (changes.containsKey("operation")) {
+            String before = text(candidate.get("operation"));
+            String next = text(changes.remove("operation"));
+            if (!snapshotOperation(before) || !snapshotOperation(next)) throw invalid();
+            if ("building_rank".equals(before) && !"building_rank".equals(next) && !changes.containsKey("place"))
+                candidate.put("place", previous().getBuilding().getName());
+            boolean nextRank = "most_people".equals(next) || "highest_occupancy".equals(next);
+            if ("building_rank".equals(next)) {
+                candidate.remove("place"); candidate.remove("floor"); candidate.remove("subjects");
+                if ("highest_occupancy".equals(before)) candidate.put("metric", "occupancy_ratio");
+            } else if (nextRank) {
+                rankOperation = next;
+                candidate.remove("floor"); candidate.remove("metric");
+            } else {
+                candidate.remove("subjects");
+                if ("count".equals(next)) { candidate.remove("floor"); candidate.remove("metric"); }
+                else if ("most_people".equals(before) || "highest_occupancy".equals(before))
+                    candidate.put("metric", "most_people".equals(before) ? "count" : "occupancy_ratio");
+            }
+            candidate.put("operation", next);
+        } else if ("count".equals(candidate.get("operation")) && changes.containsKey("floor")) {
+            // 전체 조회에 특정 층 조건을 추가하면 장소·시각을 보존한 층 조회다.
+            candidate.put("operation", "floor");
+        }
+        if (changes.containsKey("criterion")) {
+            String operation = text(candidate.get("operation"));
+            String criterion = text(changes.remove("criterion"));
+            if (!"people".equals(criterion) && !"occupancy".equals(criterion)) throw invalid();
+            if ("building_rank".equals(operation)) {
+                String metric = "people".equals(criterion) ? "count" : "occupancy_ratio";
+                if (changes.containsKey("metric") && !metric.equals(changes.get("metric"))) throw invalid();
+                candidate.put("metric", metric);
+            } else {
+                if (!"most_people".equals(operation) && !"highest_occupancy".equals(operation)) throw invalid();
+                String criterionOperation = "people".equals(criterion) ? "most_people" : "highest_occupancy";
+                if (rankOperation != null && !rankOperation.equals(criterionOperation)) throw invalid();
+                candidate.put("operation", criterionOperation);
+            }
+        }
+        for (String field : Arrays.asList("at", "window")) {
+            if (!(changes.get(field) instanceof Map) || !(candidate.get(field) instanceof Map)) continue;
+            Map<String, Object> update = object(changes.get(field));
+            // 기준 자체를 명시한 시점은 전체 참조다. 시각/요일만 바꾸면 나머지를 보존한다.
+            if ("at".equals(field) && (update.containsKey("basis") || update.containsKey("offset_days"))) continue;
+            Map<String, Object> merged = object(candidate.get(field));
+            merged.putAll(update); changes.put(field, merged);
+        }
+        candidate.putAll(changes);
+        Resolved resolved = selection ? reviseSelection(candidate) : resolve(candidate);
+        // 별칭이나 참조 표기만 바꾼 경우도 실제 조회 조건이 같으면 정정 완료로 실행하지 않는다.
+        if (previous.context().equals(resolved.context())) throw new UnchangedRevision();
+        return resolved;
+    }
+
+    /** 선택 객체는 원래 화면에서 보존하고, 정정한 지표/시각으로만 다시 조회한다. */
+    private Resolved reviseSelection(Map<String, Object> candidate) {
+        QueryScreenContext captured = previous.screen();
+        Map<String, Object> time = at(candidate.get("at"));
+        QueryCondition point = new QueryJsonParser().parseRequest(internal("building_count",
+                previous().getBuilding().getId(), time, Collections.<Object>singletonList("floor"), "count", null), false)
+                .conditions().get(0);
+        QueryScreenContext frozen = new QueryScreenContext(point.getDay(), point.getTimeMinutes(),
+                captured.getSelectedBuilding(), captured.getSelectedFloor(), captured.getSelectedLink());
+        Map<String, Object> selection = new HashMap<String, Object>();
+        selection.put("operation", "selection"); selection.put("metric", candidate.get("metric"));
+        Resolved resolved = new SemanticQueryAdapter(flow, frozen, pending, previous).resolve(selection);
+        return new Resolved(resolved.request(), resolved.screen(), resolved.queries(), resolved.context(),
+                usesPending || resolved.usesPending());
+    }
+
+    Resolved resolve(Map<String, Object> source) {
+        Map<String, Object> fields = new HashMap<String, Object>(source);
+        String operation = text(fields.remove("operation"));
+        boolean selection = "selection".equals(operation);
+        boolean buildingRanking = "building_rank".equals(operation);
+        boolean ranked = "most_people".equals(operation) || "highest_occupancy".equals(operation);
+        String floor = optional(fields.remove("floor"));
+        boolean hasMetric = fields.containsKey("metric");
+        String metric = hasMetric ? text(fields.remove("metric")) : "count";
+        if (buildingRanking && fields.containsKey("criterion")) {
+            String criterion = text(fields.remove("criterion"));
+            if (!"people".equals(criterion) && !"occupancy".equals(criterion)) throw invalid();
+            String normalized = "people".equals(criterion) ? "count" : "occupancy_ratio";
+            if (hasMetric && !metric.equals(normalized)) throw invalid();
+            metric = normalized;
+        }
+        if (ranked) {
+            if (hasMetric) throw invalid();
+            metric = "most_people".equals(operation) ? "count" : "occupancy_ratio";
+        }
+        Object place = fields.remove("place");
+        String building = selection || buildingRanking ? null : place(place);
+        List<Object> subjects = selection || !ranked
+                ? Collections.<Object>singletonList("floor") : subjects(fields.remove("subjects"));
+        List<QueryCondition> conditions = new ArrayList<QueryCondition>();
+        Integer end = null;
+        QueryScreenContext executionScreen = screen;
+        if (buildingRanking) {
+            if (place != null || floor != null) throw invalid();
+            Map<String, Object> time = at(fields.remove("at"));
+            for (String name : flow.semanticBuildings())
+                conditions.add(new QueryJsonParser().parseRequest(internal("building_count", name, time,
+                        subjects, "count", null), false).conditions().get(0));
+            if (conditions.isEmpty()) throw new Unavailable("비교할 등록 강의동이 없습니다.");
+            if (!"count".equals(metric) && !"occupancy_ratio".equals(metric)) throw invalid();
+            // 전체 순위도 기존 건물 등록·시각 검증을 재사용한다.
+        } else if (selection) {
+            if (place != null || floor != null) throw invalid();
+            Map<String, Object> query = internal("current_summary", null, null, subjects, metric, null);
+            query.put("use_screen_time", Boolean.TRUE);
+            conditions.add(new QueryJsonParser().parseRequest(query, false).conditions().get(0));
+        } else if ("peak".equals(operation) || "range".equals(operation)) {
+            String day = day(fields.remove("day"));
+            Object window = fields.remove("window");
+            Map<String, Object> bounds;
+            if ("whole_day".equals(window) || window == null && "peak".equals(operation)) {
+                bounds = new QueryJsonParser().read(flow.semanticTimeWindow());
+            } else bounds = object(window);
+            requireKeys(bounds, "start", "end");
+            String start = text(bounds.get("start")), finish = text(bounds.get("end"));
+            Map<String, Object> at = new HashMap<String, Object>();
+            at.put("day", day); at.put("time", start);
+            Map<String, Object> query = internal("time_range", building, at, subjects, metric, floor);
+            query.put("end_time", finish);
+            QueryRequest request = new QueryJsonParser().parseRequest(query, false);
+            conditions.addAll(request.conditions()); end = request.endMinute();
+        } else if ("compare".equals(operation) || "series".equals(operation)) {
+            Object points = fields.remove("points");
+            if (!(points instanceof List) || ((List<?>) points).size() < 2 || ((List<?>) points).size() > 8
+                    || "compare".equals(operation) && ((List<?>) points).size() != 2) throw invalid();
+            List<Map<String, Object>> times = new ArrayList<Map<String, Object>>();
+            for (Object point : (List<?>) points) times.add(at(point));
+            if ("compare".equals(operation)) {
+                Map<String, Object> query = internal("compare", building, times.get(0), subjects, metric, floor);
+                query.put("comparison_day", times.get(1).get("day"));
+                query.put("comparison_time", times.get(1).get("time"));
+                conditions.add(new QueryJsonParser().parseRequest(query, false).conditions().get(0));
+            } else for (Map<String, Object> time : times) {
+                conditions.add(new QueryJsonParser().parseRequest(internal(floor == null ? "building_count" : "floor_snapshot",
+                        building, time, subjects, metric, floor), false).conditions().get(0));
+            }
+        } else {
+            String type;
+            if ("count".equals(operation)) { type = floor == null ? "building_count" : "floor_snapshot"; if (floor != null) operation = "floor"; }
+            else if ("floor".equals(operation)) { if (floor == null) throw invalid(); type = "floor_snapshot"; }
+            else if (ranked) { if (floor != null) throw invalid(); type = "snapshot_rank"; }
+            else throw invalid();
+            conditions.add(new QueryJsonParser().parseRequest(internal(type, building, at(fields.remove("at")),
+                    subjects, metric, floor), false).conditions().get(0));
+        }
+        if (!fields.isEmpty()) throw invalid();
+        List<ValidatedQuery> validated = new ArrayList<ValidatedQuery>();
+        for (QueryCondition condition : conditions) {
+            try { validated.add(flow.validateSemantic(condition, executionScreen)); }
+            catch (IllegalArgumentException invalid) {
+                throw new Unavailable("조회 장소·층·지표 또는 시각이 지원 범위와 맞지 않아요. 조건을 확인해 주세요.");
+            }
+        }
+        QueryRequest request = new QueryRequest(conditions, end, buildingRanking, metric);
+        return new Resolved(request, executionScreen, validated, context(operation, validated, request), usesPending);
+    }
+
+    private String place(Object value) {
+        String place = text(value);
+        if ("@previous".equals(place)) return previous().getBuilding().getId();
+        if ("@screen".equals(place)) {
+            if (screen != null && screen.getSelectedBuilding() != null) return screen.getSelectedBuilding().getId();
+            if (screen != null && screen.getSelectedFloor() != null) return screen.getSelectedFloor().getBuilding().getId();
+            throw new Unavailable("지도에서 조회할 건물을 선택하거나 건물명을 알려주세요.");
+        }
+        return place;
+    }
+
+    private Map<String, Object> at(Object value) {
+        Map<String, Object> result = new HashMap<String, Object>();
+        if (value instanceof String) {
+            QueryScreenContext reference = reference((String) value);
+            result.put("day", supportedDay(reference.getDay()));
+            result.put("time", Schedule.formatTime(reference.getTimeMinutes()));
+            return result;
+        }
+        Map<String, Object> point = object(value);
+        requireKeys(point, "basis", "day", "offset_days", "clock");
+        String basis = optional(point.get("basis"));
+        QueryScreenContext reference = basis == null ? null : reference(basis);
+        Object explicit = point.get("day"), offset = point.get("offset_days");
+        if (explicit != null && offset != null || reference == null && explicit == null) throw invalid();
+        result.put("day", explicit != null ? supportedDay(text(explicit)) : offsetDay(reference, offset));
+        String clock = !point.containsKey("clock") && reference != null ? "reference" : text(point.get("clock"));
+        if ("reference".equals(clock)) {
+            if (reference == null) throw invalid();
+            clock = Schedule.formatTime(reference.getTimeMinutes());
+        }
+        result.put("time", clock);
+        return result;
+    }
+
+    private String day(Object value) {
+        if (value instanceof String) return supportedDay((String) value);
+        Map<String, Object> spec = object(value);
+        requireKeys(spec, "basis", "offset_days");
+        return offsetDay(reference(text(spec.get("basis"))), spec.get("offset_days"));
+    }
+
+    private String offsetDay(QueryScreenContext base, Object value) {
+        int offset = 0;
+        if (value != null) {
+            if (!(value instanceof Number) || ((Number) value).doubleValue() != ((Number) value).intValue()
+                    || Math.abs(((Number) value).doubleValue()) > 6) throw invalid();
+            offset = ((Number) value).intValue();
+        }
+        int index = "월화수목금토일".indexOf(base.getDay());
+        if (base.getDay().length() != 1 || index < 0) throw invalid();
+        return supportedDay(String.valueOf("월화수목금토일".charAt(Math.floorMod(index + offset, 7))));
+    }
+
+    private String supportedDay(String day) {
+        if ("일".equals(day)) throw new Unavailable("일요일은 조회를 지원하지 않아요. 월요일부터 토요일 중 조회할 요일을 알려주세요.");
+        if (!Days.all().contains(day)) throw invalid();
+        return day;
+    }
+
+    private QueryScreenContext reference(String name) {
+        QueryScreenContext value;
+        if ("screen".equals(name)) value = screen;
+        else if ("pending".equals(name)) { value = pending; usesPending = true; }
+        else if ("previous".equals(name)) {
+            if (previous == null) throw new Unavailable("참조할 이전 조회가 없어요.");
+            ValidatedQuery q = previous.queries().get(0); value = new QueryScreenContext(q.getDay(), q.getTimeMinutes());
+        } else throw invalid();
+        if (value == null) throw new Unavailable("참조할 화면이나 이전 조회가 없어요. 장소와 조회 시점을 알려주세요.");
+        return value;
+    }
+
+    private ValidatedQuery previous() {
+        if (previous == null) throw new Unavailable("이어받을 조회가 없어요. 조회할 장소와 시점을 알려주세요.");
+        if (previous.request().buildingRanking()) {
+            if (previous.focus() == null) throw new Unavailable("이전 건물 순위에 단일 1위가 없어요. 조회할 건물을 알려주세요.");
+            return previous.focus();
+        }
+        return previous.queries().get(0);
+    }
+
+    private static boolean snapshotOperation(String operation) {
+        return "count".equals(operation) || "floor".equals(operation)
+                || "most_people".equals(operation) || "highest_occupancy".equals(operation) || "building_rank".equals(operation);
+    }
+
+    private static Map<String, Object> internal(String type, String place, Map<String, Object> time,
+                                               List<Object> targets, String metric, String floor) {
+        Map<String, Object> out = new HashMap<String, Object>();
+        out.put("query_type", type); out.put("targets", targets); out.put("metric", metric);
+        if (place != null) out.put("building_id", place);
+        if (time != null) out.putAll(time);
+        if (floor != null) out.put("floor", floor);
+        return out;
+    }
+
+    private static List<Object> subjects(Object value) {
+        if (value == null) return Collections.<Object>singletonList("floor");
+        if (!(value instanceof List)) throw invalid();
+        return new ArrayList<Object>((List<?>) value);
+    }
+    private static String optional(Object value) { return value == null ? null : text(value); }
+    private static String text(Object value) {
+        if (!(value instanceof String) || ((String) value).isBlank()) throw invalid();
+        return (String) value;
+    }
+    private static Map<String, Object> object(Object value) {
+        if (!(value instanceof Map)) throw invalid();
+        Map<String, Object> out = new HashMap<String, Object>();
+        for (Map.Entry<?, ?> entry : ((Map<?, ?>) value).entrySet()) {
+            if (!(entry.getKey() instanceof String)) throw invalid();
+            out.put((String) entry.getKey(), entry.getValue());
+        }
+        return out;
+    }
+    private static void requireKeys(Map<String, Object> fields, String... allowed) {
+        Set<String> keys = new HashSet<String>(Arrays.asList(allowed));
+        if (!keys.containsAll(fields.keySet())) throw invalid();
+    }
+    private static IllegalArgumentException invalid() {
+        return new IllegalArgumentException("의미 표현의 필드와 참조 형식을 확인해 주세요.");
+    }
+
+    private static String context(String operation, List<ValidatedQuery> queries, QueryRequest request) {
+        ValidatedQuery q = queries.get(0);
+        boolean ranked = "most_people".equals(operation) || "highest_occupancy".equals(operation);
+        if (request.buildingRanking()) {
+            StringBuilder global = new StringBuilder("{\"operation\":\"building_rank\",\"metric\":")
+                    .append(Json.quote(request.rankingMetric())).append(",\"at\":");
+            appendPoint(global, q.getDay(), q.getTimeMinutes());
+            return global.append('}').toString();
+        }
+        StringBuilder out = new StringBuilder("{\"operation\":").append(Json.quote(operation))
+                .append(",\"place\":").append(Json.quote(q.getBuilding().getName()));
+        if (!ranked && !"count".equals(operation)) out.append(",\"metric\":")
+                .append(Json.quote(q.getMetric().name().toLowerCase(java.util.Locale.ROOT)));
+        if (q.getSelectedFloor() != null) out.append(",\"floor\":").append(Json.quote(q.getSelectedFloor().getDisplayLabel()));
+        if (ranked) {
+            out.append(",\"subjects\":[");
+            for (int i = 0; i < q.getTargets().size(); i++) {
+                if (i > 0) out.append(',');
+                out.append(Json.quote(q.getTargets().get(i).name().toLowerCase(java.util.Locale.ROOT)));
+            }
+            out.append(']');
+        }
+        if (request.endMinute() != null) out.append(",\"day\":").append(Json.quote(q.getDay()))
+                .append(",\"window\":{\"start\":")
+                .append(Json.quote(Schedule.formatTime(q.getTimeMinutes()))).append(",\"end\":")
+                .append(Json.quote(Schedule.formatTime(request.endMinute().intValue()))).append('}');
+        else if (queries.size() > 1 || q.hasComparison()) {
+            out.append(",\"points\":[");
+            for (int i = 0; i < queries.size(); i++) {
+                if (i > 0) out.append(',');
+                appendPoint(out, queries.get(i).getDay(), queries.get(i).getTimeMinutes());
+            }
+            if (q.hasComparison()) { out.append(','); appendPoint(out, q.getComparisonDay(), q.getComparisonTimeMinutes()); }
+            out.append(']');
+        } else { out.append(",\"at\":"); appendPoint(out, q.getDay(), q.getTimeMinutes()); }
+        return out.append('}').toString();
+    }
+    private static void appendPoint(StringBuilder out, String day, int time) {
+        out.append("{\"day\":").append(Json.quote(day)).append(",\"clock\":")
+                .append(Json.quote(Schedule.formatTime(time))).append('}');
+    }
+}

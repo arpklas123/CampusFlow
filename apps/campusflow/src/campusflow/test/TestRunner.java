@@ -44,8 +44,21 @@ public class TestRunner {
         suites.add(new CampusElevatorTimelineTest());
         suites.add(new ElevatorGroupTest());
         suites.add(new CampusGroupElevatorTest());
+        suites.add(new ModeChoiceTest());
+        suites.add(new MultiGroupElevatorTest());
+        suites.add(new CampusJourneyPlannerTest());
+        suites.add(new WalkElevatorTimelineTest());
+        suites.add(new ElevatorAreaLimitTest());
+        suites.add(new ElevatorAreaScenarioTest());
+        suites.add(new ElevatorAppTimelineTest());
+        suites.add(new ElevatorSecondsPlaybackTest());
+        suites.add(new ElevatorLiveChoiceTest());
+        suites.add(new ApplicationOptionsTest());
+        suites.add(new ElevatorChatIntegrationTest());
         suites.add(new DormDisplayNameTest());
+        suites.add(new SunmoonChatTest());
         suites.add(new QueryTest());
+        suites.add(new SemanticChatTest());
 
         int totalChecks = 0;
         int failedSuites = 0;

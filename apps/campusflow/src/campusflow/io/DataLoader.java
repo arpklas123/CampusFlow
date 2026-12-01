@@ -60,19 +60,32 @@ public class DataLoader {
     }
 
     public CampusData load(File directory) throws IOException {
+        return loadModel(new Rows() {
+            @Override
+            public List<Row> read(String table) throws IOException {
+                return readCsv(new File(directory, table + ".csv"));
+            }
+        }, new File(LAYOUT_DIRECTORY), null);
+    }
+
+    interface Rows {
+        List<Row> read(String table) throws IOException;
+    }
+
+    CampusData loadModel(Rows rows, File layoutDirectory, Map<Link, String> linkIds) throws IOException {
         Campus campus = new Campus();
-        loadBuildings(new File(directory, "buildings.csv"), campus);
-        loadFloors(new File(directory, "floors.csv"), campus);
-        loadLinks(new File(directory, "links.csv"), campus);
+        loadBuildings(rows.read("buildings"), campus);
+        loadFloors(rows.read("floors"), campus);
+        loadLinks(rows.read("links"), campus, linkIds);
 
         Map<String, Student> studentsById = new HashMap<String, Student>();
-        List<Student> students = loadStudents(new File(directory, "students.csv"), campus, studentsById);
-        loadTimeTable(new File(directory, "timetable.csv"), campus, studentsById);
+        List<Student> students = loadStudents(rows.read("students"), campus, studentsById);
+        loadTimeTable(rows.read("timetable"), campus, studentsById);
 
         for (Student student : students) {
             student.getTimeTable().sort();
         }
-        return new CampusData(campus, students, loadLayout(new File(LAYOUT_DIRECTORY)));
+        return new CampusData(campus, students, loadLayout(layoutDirectory));
     }
 
     /**
@@ -153,8 +166,8 @@ public class DataLoader {
     }
 
     /** buildingId,name,kind,x,y */
-    private void loadBuildings(File file, Campus campus) throws IOException {
-        for (Row row : readCsv(file)) {
+    private void loadBuildings(List<Row> rows, Campus campus) {
+        for (Row row : rows) {
             row.require(5, "buildingId,name,kind,x,y");
             try {
                 campus.addBuilding(new Building(row.text(0), row.text(1), row.placeKind(2),
@@ -166,8 +179,8 @@ public class DataLoader {
     }
 
     /** floorId,buildingId,floor,capacity,roomCount */
-    private void loadFloors(File file, Campus campus) throws IOException {
-        for (Row row : readCsv(file)) {
+    private void loadFloors(List<Row> rows, Campus campus) {
+        for (Row row : rows) {
             row.require(5, "floorId,buildingId,floor,capacity,roomCount");
             Building building = campus.getBuilding(row.text(1));
             if (building == null) {
@@ -183,8 +196,8 @@ public class DataLoader {
     }
 
     /** type,from,to,distance,capacity */
-    private void loadLinks(File file, Campus campus) throws IOException {
-        for (Row row : readCsv(file)) {
+    private void loadLinks(List<Row> rows, Campus campus, Map<Link, String> linkIds) {
+        for (Row row : rows) {
             row.require(5, "type,from,to,distance,capacity");
             Floor from = campus.getFloor(row.text(1));
             Floor to = campus.getFloor(row.text(2));
@@ -195,16 +208,17 @@ public class DataLoader {
             if (row.linkType(0) == LinkType.ELEVATOR) {
                 throw row.fail("엘리베이터는 호기·정차 층·시간을 elevator_scenario.csv에 지정해야 합니다.");
             }
-            campus.addLink(new Link(row.linkType(0), from, to,
-                    row.decimal(3, "distance"), row.integer(4, "capacity")));
+            Link link = new Link(row.linkType(0), from, to,
+                    row.decimal(3, "distance"), row.integer(4, "capacity"));
+            campus.addLink(link);
+            if (linkIds != null) linkIds.put(link, row.text(5));
         }
     }
 
     /** studentId,name,major,grade,startFloorId,speed */
-    private List<Student> loadStudents(File file, Campus campus,
-                                       Map<String, Student> studentsById) throws IOException {
+    private List<Student> loadStudents(List<Row> rows, Campus campus, Map<String, Student> studentsById) {
         List<Student> students = new ArrayList<Student>();
-        for (Row row : readCsv(file)) {
+        for (Row row : rows) {
             row.require(6, "studentId,name,major,grade,startFloorId,speed");
             Floor start = campus.getFloor(row.text(4));
             if (start == null) {
@@ -219,9 +233,8 @@ public class DataLoader {
     }
 
     /** studentId,day,startTime,endTime,floorId,room,subject */
-    private void loadTimeTable(File file, Campus campus,
-                               Map<String, Student> studentsById) throws IOException {
-        for (Row row : readCsv(file)) {
+    private void loadTimeTable(List<Row> rows, Campus campus, Map<String, Student> studentsById) {
+        for (Row row : rows) {
             row.require(7, "studentId,day,startTime,endTime,floorId,room,subject");
             Student student = studentsById.get(row.text(0));
             if (student == null) {
@@ -284,12 +297,12 @@ public class DataLoader {
      * 행이 손상되면 간선이 하나 사라진 그래프로 시뮬레이션이 그대로 돌았다
      * (docs/DEFECTS.md 결함 3). 이제 어디가 잘못됐는지 한글로 짚고 멈춘다.
      */
-    private static class Row {
+    static class Row {
         private final String fileName;
         private final int lineNumber;
         private final String[] values;
 
-        private Row(String fileName, int lineNumber, String[] values) {
+        Row(String fileName, int lineNumber, String[] values) {
             this.fileName = fileName;
             this.lineNumber = lineNumber;
             this.values = values;
@@ -303,7 +316,7 @@ public class DataLoader {
             }
         }
 
-        private String text(int index) {
+        String text(int index) {
             return values[index];
         }
 
@@ -344,7 +357,7 @@ public class DataLoader {
         }
 
         /** 파일명과 줄 번호를 붙인 예외. */
-        private IllegalArgumentException fail(String message) {
+        IllegalArgumentException fail(String message) {
             return new IllegalArgumentException(
                     fileName + " " + lineNumber + "행: " + message);
         }

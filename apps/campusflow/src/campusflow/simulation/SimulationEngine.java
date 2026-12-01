@@ -8,6 +8,10 @@ import campusflow.model.LinkType;
 import campusflow.model.Schedule;
 import campusflow.model.Student;
 import campusflow.model.WalkScenario;
+import campusflow.model.Elevator;
+import campusflow.model.ElevatorAreaProfile;
+import campusflow.model.ElevatorEventProfile;
+import campusflow.simulation.elevator.CampusElevatorSimulation;
 
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -37,6 +41,8 @@ import java.util.Collections;
  * 쉬는시간마다 층이 텅 비었다가 정각에 갑자기 차오른다.
  */
 public class SimulationEngine {
+    private static final int DEFAULT_DAY_START_MINUTES = 9 * 60;
+
     /** 다음 수업 전 이동을 시작할 수 있는 가장 이른 시점(분). 쉬는시간 길이에 맞춘 값이다. */
     private static final int MOVE_WINDOW_MINUTES = 10;
 
@@ -73,12 +79,20 @@ public class SimulationEngine {
     private final int dayStartMinutes;
     private final int dayEndMinutes;
     private final QueuedSimulation queuedSimulation;
+    private final EventCampusSimulation eventSimulation;
 
     public SimulationEngine(Campus campus, List<Student> students) {
         this(campus, students, null);
     }
 
     public SimulationEngine(Campus campus, List<Student> students, WalkScenario scenario) {
+        this(campus, students, scenario, null, null);
+    }
+
+    /** 명시한 사건 운행/면적 입력을 기존 화면 조회 API에 연결한다. 기존 생성자는 평균 대기 모드다. */
+    public SimulationEngine(Campus campus, List<Student> students, WalkScenario scenario,
+            List<ElevatorEventProfile> profiles, Map<Elevator, ElevatorAreaProfile> areas) {
+        if ((profiles == null) != (areas == null)) throw new IllegalArgumentException("사건 운행과 면적 입력을 함께 지정하세요.");
         this.campus = campus;
         this.students = students;
         this.routeFinder = new RouteFinder(campus);
@@ -96,6 +110,13 @@ public class SimulationEngine {
             }
         }
         routesBySpeed = Collections.unmodifiableMap(routes);
+        eventSimulation = profiles == null ? null : new EventCampusSimulation(campus, students, scenario, profiles, areas);
+        if (eventSimulation != null) {
+            queuedSimulation = null;
+            dayStartMinutes = Math.min(DEFAULT_DAY_START_MINUTES, eventSimulation.start());
+            dayEndMinutes = eventSimulation.end();
+            return;
+        }
 
         int earliest = Integer.MAX_VALUE;
         int latest = Integer.MIN_VALUE;
@@ -107,11 +128,10 @@ public class SimulationEngine {
         }
         // 수업이 하나도 없으면 09:00~18:00으로 둔다.
         //
-        // 하루 시작은 가장 이른 수업에서 이동 창만큼 당긴 시각이었다. 그런데 통근이
-        // 창보다 오래 걸리는 학생은 그보다 일찍 나서므로, 그 출발이 화면과 집계
-        // 바깥에서 일어나 버린다. 가장 오래 걸리는 등교만큼 더 당긴다.
+        // 09:00부터 조회할 수 있게 하고, 등교가 그 전에 시작되는 데이터는 범위를 더 앞당긴다.
         int lead = Math.max(MOVE_WINDOW_MINUTES, longestCommuteMinutes());
-        int start = earliest == Integer.MAX_VALUE ? 9 * 60 : earliest - lead;
+        int start = earliest == Integer.MAX_VALUE ? DEFAULT_DAY_START_MINUTES
+                : Math.min(DEFAULT_DAY_START_MINUTES, earliest - lead);
         int end = latest == Integer.MIN_VALUE ? 18 * 60 : latest;
         queuedSimulation = scenario == null && !hasElevators ? null : new QueuedSimulation(this, scenario);
         this.dayStartMinutes = queuedSimulation == null ? start : Math.min(start, queuedSimulation.start());
@@ -149,6 +169,7 @@ public class SimulationEngine {
      * 그 시각의 캠퍼스 상태. 부작용이 없다.
      */
     public SimulationSnapshot snapshotAt(String day, int timeMinutes) {
+        if (eventSimulation != null) return eventSimulation.snapshot(day, timeMinutes);
         if (queuedSimulation != null) return queuedSimulation.snapshotAt(day, timeMinutes);
         Occupancy occupancy = new Occupancy();
         List<String> logs = new ArrayList<String>();
@@ -316,6 +337,18 @@ public class SimulationEngine {
         return campus;
     }
 
+    /** 사건 운행 전용 초 단위 조회. 위치와 모든 인원 집계를 같은 실제 시각에서 읽는다. */
+    public SimulationSnapshot snapshotAtSeconds(String day, double seconds) {
+        if (eventSimulation == null) throw new IllegalStateException("초 단위 조회는 사건 운행 모드에서 지원합니다.");
+        return eventSimulation.snapshotSeconds(day, seconds);
+    }
+
+    public boolean usesElevatorEvents() { return eventSimulation != null; }
+    public CampusElevatorSimulation getElevatorTimeline(String day) {
+        if (eventSimulation == null) throw new IllegalStateException("사건 운행 모드가 아닙니다.");
+        return eventSimulation.timeline(day);
+    }
+
     public List<Student> getStudents() {
         return students;
     }
@@ -336,7 +369,7 @@ public class SimulationEngine {
         throw new IllegalArgumentException("초기화하지 않은 학생 보행 속도입니다: " + speed);
     }
 
-    /** 데이터에서 계산한 하루 시작 시각. 상수로 박지 않는다. */
+    /** 기본 시작은 09:00이며 등교·이동 데이터가 더 이르면 그 시각까지 포함한다. */
     public int getDayStartMinutes() {
         return dayStartMinutes;
     }

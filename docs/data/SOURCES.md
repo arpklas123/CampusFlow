@@ -1,5 +1,172 @@
 # CampusFlow 구현과 데이터의 자료 출처
 
+## 장소 질문의 개인 조회 오탐 QA (2026-12-01)
+
+사용자 제공 대화 첨부 `orca-paste-1796106712501-4beea3b6-b0f3-49b6-86b9-135549c7238d.png`(대화 원본, 레포 복제 없음), 같은 차단 경로의 다른 오탐 조사·수정 요청 및 프로젝트 파생 검사. 확인일2026-12-01. 적용: QueryPrompt의 이름 후보/공개 위치 표현 구분, SemanticPrompt의 순위 범위 유지/기본 범위, SemanticChatTest/Evaluation, 현행 대화 계약 및 DEFECTS.
+
+외부 언어 모델·문헌·사전을 새로 도입하지 않았다.42개 표본의30개 오탐과 추가18개 공개 변형, 개인/식별정보 혼합18개를 구분해 검사한다. 입력 차단 통과를 실제 의미 해석 성공으로 세지 않는다. 실제 호출의 중간2/3 범위 오류·불필요한 확인과 최종 결과는 DEFECTS에 기록한다. 입력 보호는 휴리스틱이며 일반 한국어 전체의 오탐·미탐 부재를 보증하지 않는다.
+
+## 구어체 건물 순위·답변 대상 문맥 QA (2026-12-01)
+
+사용자 제공 대화 첨부 `orca-paste-1796105656511-cb32bc8c-18b5-4d94-855e-db69f82a4d66.png`(원본은 대화, 저장소 복제 없음) 및 자연스러운 문맥 처리 요청, 프로젝트 파생 구현/평가. 확인일2026-12-01. 적용: SemanticPrompt/Conversation/QueryAdapter, QueryRequest/Validator/Service/Flow, SemanticChatTest/Evaluation, 현행 대화 계약과 공통 DEFECTS.
+
+등록 강의동 전체의 재실/점유율 순위와 단일 1위 건물의 후속 참조는 프로젝트 정책이다. 이동 중 인원·야외/생활관 실인원을 포함한 전교 실측 혼잡도와 구분한다. 실제 모델 표적5/5(5호출), 기존 평가의 지원 계약 갱신 후12/12(12호출)와 중간2/5 실패를 기록했다. 자료/논문/외부 모델을 새로 조사한 작업이 아니며 새 의존성·엘베 연결 구현은 없다. 세부 경계/로그와 최종 검사 수는 DEFECTS를 따른다.
+
+## 층 순위 후속 전환 QA·엘베 챗봇 연결 조사 (2026-12-01)
+
+사용자 제공 스크린샷 `orca-paste-1796104692182-5b511966-3d4b-451a-86c5-c86cbd9c32d0.png`(대화 첨부 원본, 레포 복제 없음), 사용자의 후속 조회 허용 결정, 프로젝트 코드/파생 재현. 확인일2026-12-01. 적용: SemanticQueryAdapter의 건물 전체/특정 층/순위 사이 단일 시점 전환, SemanticPrompt/현행 대화 계약, SemanticChatTest/SemanticChatEvaluation, 공통 결함 기록. 원본은 “어디층이 사람 많음?” 후속의 변환 실패다. 외부 문헌·SDK·데이터 추가는 없다.
+
+파생 검증: 단일 시점 전환 모의 포함 전체35/35·126,422검사, 기존 층 후속4/4·4호출, 최종 순위 후속/독립 질문3/3·3호출. 중간 형식/참조 오류와 단회 평가 한계는 DEFECTS에 보존한다.
+
+엘베 연결 조사는 `apps/campusflow/docs/research/CHATBOT_ELEVATOR_GAP.md`의 코드 경로에 근거한다. 엔진/GUI 호기 스냅샷과 챗봇 전용 조회 미연결을 구분하고 내부 운행 생성 ETA를 임의 시각의 공개 조회 API로 확대 해석하지 않는다. 정적 코드 조사이며 이번 작업에서 엘베 연결 구현·DB 대응 검증은 하지 않았다.
+
+## 층 후속 질문 지표 생략 QA (2026-12-01)
+
+사용자 제공 대화 첨부 스크린샷2건 및 프로젝트 파생 재현. 확인일2026-12-01. 원본은 대화의 orca-paste-1796103347557-260ca2c2-16c5-4b2b-a46f-9295f5a71c45.png / orca-paste-1796103402896-c03506b4-36d0-4256-aa91-ab9130e961aa.png이며 레포에 복제하지 않았다. 적용: SemanticQueryAdapter/SemanticPrompt의 의미 지표 기본값, SemanticChatTest/SemanticChatEvaluation의 후속·화면 시각·기대 층 검증, 현행 계약과 결함 기록.
+
+floor만 거부하던 생략 metric에 기존 공통 count 기본값을 적용하는 프로젝트 정책이다. 명시 점유율/잘못된 지표 검증은 유지한다. 수정 전 실제1/2·모의8실패와 수정 후 실제4/4(5호출·보정1회)/의미238검사/전체126,400검사를 구분한다. 실제 호출은 CSV/평균 엔진이며 사건 모드 숫자·실측·한국어 일반 정확도의 검증이 아니다. 새 외부 문헌·모델·의존성을 추가하지 않았다.
+
+## #142 리뷰 후속 구현 근거 (2026-12-01)
+
+프로젝트 코드리뷰/파생 검증. arpklas123-git의 PR #142 a8b875d 기준 major2건을 원문 확인했다: https://github.com/arpklas123/CampusFlow/pull/142#discussion_r4749125913 · https://github.com/arpklas123/CampusFlow/pull/142#discussion_r4749125916 . 리뷰 작성·확인일2026-12-01. 적용: QueryPrompt의 요청 전체 시각 대조, SemanticConversation 호출부, SemanticQueryAdapter의 원 선택 객체/시각 정정, SemanticChatTest와 현행 계약/결함 기록.
+
+정상 모의 JSON 회귀의 수정 전13실패와 수정 후 의미 경로227개/전체126,389검사·Verify4806 통과를 구분한다. 새 외부 문헌/의존성을 도입하지 않았고 실 LLM/DB를 재호출하지 않았다. 기존 a8b875d의 실 모델12/12·추가5/5가 새 head의 한국어 정확도를 보증한다는 뜻은 아니다. 상세 재현·해소와 보관 로그는 공통 결함 기록을 따른다.
+
+## #142 지표 정정 후속 적용 (2026-12-01)
+
+프로젝트 파생/사용자 QA: 고정 평가6번의 지표 정정 실패를 계기로 revise/changes 의미 명령과 Java의 조건 병합·무변경 거부·보정 경계를 구현했다. 특정 문장/단어 예외는 추가하지 않았다. 기존 NLP-SEM-04의 참조/수정 개념과 Rasa/OpenAI의 이해/실행 분리 참고 범위는 유지하며 논문 알고리즘/제품 SDK를 도입한 것은 아니다. 순위 두 기능 사이의 operation 또는 criterion 표현·1회 보정·그룹 평가/로그 정책은 프로젝트 구현 선택이다.
+
+적용: SemanticConversation/SemanticQueryAdapter/SemanticPrompt, SemanticChatTest/SemanticChatEvaluation, 현행 대화 계약. 확인일2026-12-01. 수정 전3/3·중간1/3·계약 정리 후 표적3/3, 기존12/12·추가정정5/5를 구분한다. 최종 전체 프롬프트3720~3823자 관측과 모의209검사/전체126,371검사는 범용 한국어 정확도·DB/사건 모드 결합 검증이 아니다. 상세는 공통 결함 기록과 Git 제외 고정 평가 프롬프트/원문 응답을 따른다. 새 외부 자료·의존성·실제 개인정보 전송 없음.
+
+## #142 의미 인터페이스 분리 적용 기록 (2026-12-01)
+
+프로젝트 파생/사용자 결정. 현재/제안 비교 HTML 검토 후 기존 PR #142에서 의미 해석과 내부 조회 구성의 분리를 구현했다. 적용 코드: SemanticPrompt·SemanticQueryAdapter·SemanticConversation·QueryPrompt·QueryJsonParser, 검사/평가: SemanticChatTest·SemanticChatEvaluation·GuiStateTest, 현행 계약: apps/campusflow/docs/models/CHATBOT_SEMANTIC_CONVERSATION.md. 자료 확인일2026-12-01.
+
+아래 OpenAI Function calling의 ‘이미 아는 인자는 코드에서 채우기’와 Rasa CALM의 이해/실행 분리 개념을 역할 설계에 참고했다. API/SDK·CALM 모델·서버 제약 디코딩은 도입하지 않았으며 일반 Chat Completions의 의미 JSON/Java 변환이다. offset -6~6·질문600/pending1200/기본프롬프트6800/API8000/응답4000자·중첩8·보정1회·12문장/24호출 평가는 프로젝트 구현 선택이고 문헌 권장 수치를 적용한 것이 아니다.
+
+고정 실 API 평가는10/12→11/12→최종11/12이며 ‘점유율 말고 사람 수로’ 정정 오류1건이 남는다. 최종 프롬프트3235~3647자 관측은 범용 한국어 정확도나 지연 보증이 아니다. 모의 계약 회귀·CSV/평균 엔진 실 모델 평가·Vision/파이프라인 검증을 구분하며 상세는 공통 결함 기록을 따른다. 새 외부 의존성/DB 접근/실제 개인정보 전송 없음. 이전 상태 기록은 당시 시점이며 이 절은 이번 적용 상태를 갱신한다.
+
+## 제안 구조의 제품 선례 재확인 (2026-12-01)
+
+사용자 질문에 따라 의미 해석과 실행 분리의 제품 선례를 원문으로 재확인했다. 현재 코드와 제안 모두 LLM→Java 실행이라는 큰 틀은 같으며, 제안은 의미 인터페이스·참조 확정·실패 분류를 더 분리하는 프로젝트 설계안이다. 아래 제품과 동일한 구현/모델 성능을 구현했거나 도입하기로 결정한 것은 아니다.
+
+| 자료명 | 제공 기관·발행 정보 | 원문·확인일 | 적용 범위·한계 |
+| --- | --- | --- | --- |
+| Introduction to CALM / Dialogue Understanding | Rasa 공식 Learning Center; 문서 발행일 미표기 | https://learning.rasa.com/rasa-pro/introduction-to-calm/ · https://learning.rasa.com/rasa-pro/dialogue-understanding/ · 2026-12-01 본문 확인 | NLP-SEM-08의 추가 공식 근거. LLM이 대화 맥락을 명령/슬롯으로 표현하고 정해진 flows/업무 API가 실행하는 제품 설계 선례다. 우리 peak_time/day reference/whole_day 규격은 이 제품의 규격을 그대로 복사한 것이 아니다. |
+| command-generator-llama-3.1-8b-instruct Model Card | Rasa 공식 모델 배포 계정; 모델 카드 발행일 미확인 | https://huggingface.co/rasa/command-generator-llama-3.1-8b-instruct/blob/main/README.md · 2026-12-01 설명/한계/평가 지표 확인 | 대화→명령(예: StartFlow/SetSlot) 모델이 실제 배포된 구체적 선례. 문서상 영어에서만 시험, 다른 언어 미시험·결과표 미기재라 한국어 성능·정량 개선 근거로 쓰지 않는다. 모델 다운로드/실행/의존성 추가 없음. |
+| Generative versus deterministic | Google Cloud Dialogflow CX 공식 문서; 발행일 미표기, 확인본 기준2026-12-01 | https://docs.cloud.google.com/dialogflow/cx/docs/generative-deterministic · 2026-12-01 본문 확인 | 언어 이해와 응답/대화 흐름의 생성형·결정형 제어를 조합하는 제품 설계 비교. 모든 의도 이해가 LLM이거나 우리 의미 변환 단계와 동일하다고 확대하지 않는다. AWS 콘솔 Q 내부 구현의 근거도 아니다. |
+
+OpenAI function calling의 앱 실행/이미 아는 인자는 코드로 채우기 권고는 아래 일반 설계 비교 절을 따른다. 이번 적용은 사용자 설명과 비교 HTML의 해석 근거이며 운영 코드에 변경 없음.
+
+## 앱 기능 보조 챗봇의 일반 설계 비교 (2026-12-01)
+
+설명/설계 검토용 조사이며 이번 작업에서 운영 코드에 적용하지 않았다. 아래 자료는 우리 학교 API의 기능 지원·한국어 의미 정확도·현재 수치의 검증 자료가 아니다.
+
+| 자료명 | 제공 기관·발행 정보 | 원문·확인일 | 적용 범위·한계 |
+| --- | --- | --- | --- |
+| Function calling | OpenAI 공식 API 문서; 발행일 미표기, 확인본 기준2026-12-01 | https://developers.openai.com/api/docs/guides/function-calling · 2026-12-01 원문 tool calling 흐름/Best practices/Strict mode 확인 | 모델의 도구·인자 선택과 앱 실행 분리, 이미 아는 인자는 코드에서 채우기, 간결한 도구 인터페이스를 사용자 설명/후속 설계 비교에 참고. strict는 구조 준수이며 의미 정답 보증이 아니다. 학교 서버의 tool calling/strict 지원은 미확인. OpenAI SDK/서비스 신규 도입은 결정하지 않았다. |
+| Building effective agents | Anthropic Engineering; 2024-12-19 | https://www.anthropic.com/research/building-effective-agents · 2026-12-01 원문 workflow/agent 구분·단순 구성 권고 확인 | 제한된 앱 조회는 명시적 workflow부터 시작한다는 설계 비교에 참고. 글 자체가 이후 도구 환경 변화 주석을 포함하며 최신 플랫폼 도입 근거로 확대하지 않는다. 우리 구조 추천은 프로젝트 판단이며 업계 보급률 조사 결과가 아니다. |
+
+## #142 상대 요일 QA 적용 (2026-12-01)
+
+프로젝트 파생/사용자 QA 자료. 로컬 스크린샷의 ‘내일 이시간쯤’ 재질문을 재현했다. 월~일 7일 순서의 ±2일 상대 요일과 참조 화면 시각을 제공하는 것은 프로젝트 주간 시간표 조회 정책이며 실제 달력/실측 예측 자료가 아니다. 적용: SemanticConversation·SemanticChatTest·대화 계약. 35/35묶음126,247검사와 Verify를 확인했으며 최종 평균 엔진/학교 CSV 실호출4문장 중3건 카드 실행·일요일1건 실행 차단(일반 안내)을 확인했다. 중간 오류/취소 사례와 모의 검사를 구분하며 상세는 공통 결함 기록을 따른다. 외부 자료/의존성 추가 없음, 기존 NLP-SEM 문헌의 적용 상태는 유지한다.
+
+## #142 사용자 QA 후속 구현 (2026-12-01)
+
+프로젝트 파생/사용자 QA 자료. ‘붐비는데’를 인명으로 오탐하는 경로를 재현해 서술절/등록 장소 검사를 보완했다. 오늘을 화면의 시뮬레이션 요일로 해석하고 엔진 시간 범위를 기존 time_range의 전체 요일 최대 시점 조회에 사용하는 것은 이번 프로젝트의 표시/조회 정책이다. 문헌 수치나 실제 달력 의미 검증이 아니다. 형식/실행 검증 실패 시1회 보완도 프로젝트 구현 선택이며 네이티브 제약 디코딩이 아니다. 기존 NLP-SEM 자료의 근거 상태는 유지한다.
+
+35/35묶음126,237개 검사와 학교 CSV/평균 엔진의 합성 집계 문장 최종2개 실호출을 확인했다. 전후5회에는 실패도 포함되며 실제 개인정보·DB 실접속·범용 한국어 정확도 검증이 아니다. 상세는 공통 품질 기록과 대화 계약을 따른다. 새 외부 자료/의존성은 추가하지 않았다.
+
+
+## #141 사용자 스크린샷 문장 재현 추가 (2026-11-30)
+
+사용자 제공 로컬 스크린샷2건의 일반 집계 문장을 학교 CSV/기본 평균 엔진·월17:06 고정 조건에서 재생했다. 학교 LLM4회에서 부적합 비교 필드/점유율 지표 오해석을 확인하고, 지시 보완 후4회에서 인원순 해석 등을 재확인했다. 앞선13사례와 별도이며 사건 모드 수치·모든 문장 정확도·전교 건물 순위/상대 날짜 기능 검증이 아니다. 새 외부 문헌은 추가하지 않았고 상세는 공통 품질 이력의 스크린샷 QA 절을 따른다.
+
+## #141 LLM 중심 대화 경로 구현 (2026-11-30)
+
+아래 초기 조사/간극 분석은 당시 상태다. #140 머지 `2851f6e` 위에서 [구현 계약](../../apps/campusflow/docs/models/CHATBOT_SEMANTIC_CONVERSATION.md)의 자유 문장→LLM action/조건→Java 실행 검증→기존 카드 경로를 구현했다. NLP-SEM-01~06은 의도/슬롯·맥락·평가 개념 참고, NLP-SEM-07의 서버 구조화 출력은 미사용/지원 미확인, NLP-SEM-08~12는 역할 분담/제품 사용감 참고다. 원 논문의 학습기·디코딩 알고리즘이나 AWS 내부 구현을 재현한 것은 아니다. 사용자 결정은 카드/이동 유지와 LLM 중심 해석이며,600/8000/4000자·단일 모델 호출·설명 topic·좁은 장소/HH:mm 검사 등은 프로젝트 구현 선택이다.
+
+학교 CSV/기본 평균 엔진·합성 집계 질문6개로 학교 LLM 실호출을 확인했다. 단회2.1~7.2초는 관측이며 일반 한국어 정확도/성능 보증이 아니다. 신규 모의 경계 검사60개와 실호출/GUI 검증을 구분한다. 입력의 일반 어휘 관문을 대체했지만 임의 미등록 이름/민감정보의 완전 비전송을 보장하지 않음을 계약에 명시했다. 대표 개인 조회 차단은 기존 로컬 식별/패턴 검사로 유지한다. 실제 개인정보를 전송하거나 DB 접속을 검증하지 않았으며 비밀값을 직접 열어 검증하지 않았다. 로그는 Git 제외 `apps/campusflow/build/semantic/`다.
+
+
+추가13회 실호출의 성공/실패 구분과 약1.9~11.5초 관측은 구현 계약의 추가 기록을 따른다. 초기6사례 성공을 전체 모델 정확도로 확대하지 않는다.
+
+## 챗봇 목표 대비 현황의 프로젝트 경로 검증 (2026-11-30)
+
+프로젝트 파생 확인. 기준 `origin/develop=f6aa44e`와 미병합 PR #140(`ab5853e`)을 읽고 [자연어 조사 문서의 간극 분석](../../apps/campusflow/docs/research/CHATBOT_SEMANTIC_PARSING_REFERENCES.md#8-현재-구현과-합의한-목표의-간극-2026-11-30)을 추가했다. 현재 카드/지도 이동을 유지하고 LLM 중심의 자연어 해석으로 바꾸려는 사용자 결정과 대비한 분석이다. 임시 ChatGapProbe의 원본/로그는 Git 제외 실행 worktree `develop-db-preview/apps/campusflow/build/research/`에 둔다. 학교 CSV/기본 평균 엔진과 모의 Interpreter로10입력의 직접 처리/거절/모델 진입을 확인했다. 실제 학교 LLM/DB 응답·한국어 정확도·전체 회귀 통과를 검증한 결과가 아니며 새 외부 자료/계수를 채택하지 않았다. 운영 코드는 수정하지 않았다.
+
+## AWS 웹 콘솔 Amazon Q 사례 확인 (2026-11-30)
+
+사용자가 의도한 제품 레퍼런스는 IDE 코딩 도구가 아니라 AWS Management Console의 Amazon Q Developer 대화 경험이다. 공식 공개 설명을 확인한 조사 기록이며 내부 구현을 역추정하거나 학교 API의 같은 기능 지원을 확인한 것은 아니다. 아래는 초기7건/추가공식2건과 별도 공식3건이다. IDE용 자료는 이 적용 판단의 기준으로 채택하지 않았다.
+
+| ID·자료명 | 제공 기관·기준일 | 원문·확인 범위·확인일 | 적용 후보와 한계 |
+|---|---|---|---|
+| NLP-SEM-10 · Introducing agentic capabilities for Amazon Q Developer Chat in the AWS Management Console and chat applications | AWS, 2025-06-02 공개 공지 | [원문](https://aws.amazon.com/about-aws/whats-new/2025/06/agentic-capabilities-amazon-q-developer-chat-aws-management-console-chat-applications/); 다단계 추론·복수 정보원·도구/API 선택 설명 확인2026-11-30 | 문장 한 번을 단일 조건으로 바꾸는 방식보다 필요한 조회를 선택/조합하는 읽기 전용 캠퍼스 도우미의 제품 참고. 실제 서비스의 비공개 모델/프롬프트/도구 루프 구현을 확인한 것은 아니다. |
+| NLP-SEM-11 · New and improved Amazon Q Developer experience in the AWS Management Console and chat applications | Brendan Jenkins / AWS DevOps & Developer Productivity Blog, 2025-05-30 게시 | [원문](https://aws.amazon.com/blogs/devops/new-and-improved-amazon-q-developer-experience-in-the-aws-management-console/); 리소스 관계/설정/여러 정보원 분석·문제 해결 소개 확인2026-11-30 | 시스템 문서 설명과 현재 리소스 조회/분석을 같은 대화에서 다루는 경험을 참고. 캠퍼스의 모델 설명·상태 조회·결과 비교로 대응하는 것은 프로젝트 제안이며 원인 추정의 검증 근거가 아니다. |
+| NLP-SEM-12 · Amazon Q Developer in console is now the AWS assistant | AWS, 2026-11-05 공개 공지 | [원문](https://aws.amazon.com/about-aws/whats-new/2026/11/q-developer-renamed-aws-assistant/); 콘솔/모바일 제품 이름 변경 공지 확인2026-11-30 | 사용자가 지칭한 콘솔 제품과 현재 명칭 대응에만 참고. SDK/서비스 도입이나 IDE 제품 지원 상태와 혼동하지 않는다. |
+
+적용 검토는 [자연어 의미 해석 조사](../../apps/campusflow/docs/research/CHATBOT_SEMANTIC_PARSING_REFERENCES.md)의 AWS 콘솔 사례 절에 기록한다. 기존 #141을 다단계 실행기 구현으로 확정 확대하지 않았으며 도구 범위/비용은 별도 설계 판단이다.
+
+## 서비스형 챗봇의 LLM·실행 분리 사례 추가 확인 (2026-11-30)
+
+초기 자연어 의미 해석 조사7건에 이은 공식 문서2건의 별도 확인이다. 상태는 조사/설계 참고·미구현이며 시장 점유율이나 업계 전체의 빈도를 입증하는 자료는 아니다.
+
+| ID·자료명 | 제공 기관·기준 | 원문·확인 범위·확인일 | 적용 후보와 한계 |
+|---|---|---|---|
+| NLP-SEM-08 · Designing the Logic Behind Conversations | Rasa 공식 문서; 발행일 미표기, 확인본2026-11-30 | [원문](https://rasa.com/docs/learn/concepts/dialogue-management); How dialogue management works/Anatomy of a flow 확인, 2026-11-30 | CALM은 LLM이 대화 의도를 내부 명령으로 표현하고 대화 관리기가 정해진 업무 흐름/백엔드를 실행한다. LLM 이해와 실행 로직을 분리하는 실제 제품 설계 사례로 참고한다. Rasa 도입·모든 문장 경로 하드코딩·우리 정확도 검증을 뜻하지 않는다. |
+| NLP-SEM-09 · Tool use with Claude | Anthropic 공식 문서; 발행일 미표기, 확인본2026-11-30 | [원문](https://platform.claude.com/docs/en/agents-and-tools/tool-use/overview); client tool의 schema/tool_use/tool_result 왕복 예제 확인, 2026-11-30 | 모델이 도구/매개변수를 선택하고 앱이 실행 결과를 돌려주어 답변하는 패턴의 사례다. 우리 JSON 조회 조건은 역할 분담이 유사하나 네이티브 tool calling과 동일한 구현은 아니다. 학교 API의 tool calling 지원이나 Claude 도입은 확인/결정하지 않았다. |
+
+적용 문서는 [자연어 의미 해석 참고 조사](../../apps/campusflow/docs/research/CHATBOT_SEMANTIC_PARSING_REFERENCES.md)의 사례 비교 절이다. 자유 대화·문서 검색·서비스 도구 실행을 구분하는 설명에만 사용하고 운영 코드는 바꾸지 않았다.
+
+## 챗봇 자연어 의미 해석 전환 참고 조사 (2026-11-30)
+
+**상태: 조사 완료·설계 후보, 운영 코드 미적용.** 사용자는 허용 어휘 중심의 질문 수용에서 자연어 의미 해석으로 전환할 근거 조사와 이슈화를 요청했다. 코드 기준은 `develop=f6aa44e`다. 조사/개선 이슈는 [#141](https://github.com/arpklas123/CampusFlow/issues/141)이다. 상세 검토는 [자연어 의미 해석 참고 조사](../../apps/campusflow/docs/research/CHATBOT_SEMANTIC_PARSING_REFERENCES.md)를 따른다. 아래 7건은 논문6편/공식 문서1건이며, 서지정보와 원문의 해당 절을 구분해 확인했다. 기존 구현의 근거 상태를 소급 변경하거나 우리 한국어/학교 API 정확도를 검증한 자료로 취급하지 않는다.
+
+| ID·자료명 | 저자/제공 기관·연도/기준 | 원문·확인 범위·확인일 | 적용 후보와 한계 |
+|---|---|---|---|
+| NLP-SEM-01 · Semantic Parsing for Task Oriented Dialog using Hierarchical Representations | Sonal Gupta, Rushin Shah, Mrinal Mohit, Anuj Kumar, Mike Lewis; EMNLP2018, ACL | [서지](https://aclanthology.org/D18-1300/) / [PDF](https://aclanthology.org/D18-1300.pdf); 서지·초록·§2 표현/실행 구조 확인, 2026-11-30 | 문헌 참고. 질문을 의도와 슬롯으로 구성하는 개념을 QueryCondition 후보 설계에 참고한다. 원 논문의 계층 트리/학습기/영어 데이터는 도입하지 않았으며 우리 JSON 설계나 한국어 정확도의 직접 검증이 아니다. |
+| NLP-SEM-02 · Constrained Language Models Yield Few-Shot Semantic Parsers | Richard Shin 외9명; EMNLP2021, ACL | [서지](https://aclanthology.org/2021.emnlp-main.608/) / [PDF](https://aclanthology.org/2021.emnlp-main.608.pdf); 서지·초록·§2–3 방법/제약 디코딩·논의 해당 부분 확인, 2026-11-30 | 문헌 참고. 자연 발화를 제한된 의미 표현으로 변환하는 few-shot 접근의 근거다. 원 방법은 영어형 canonical utterance와 제약 디코딩을 사용한다. 학교 API에 프롬프트와 JSON 파서만 붙여 같은 방법/성능을 구현했다고 주장하지 않는다. |
+| NLP-SEM-03 · Grammar-Constrained Decoding for Structured NLP Tasks without Finetuning | Saibo Geng, Martin Josifoski, Maxime Peyrard, Robert West; EMNLP2023, ACL | [서지](https://aclanthology.org/2023.emnlp-main.674/) / [PDF](https://aclanthology.org/2023.emnlp-main.674.pdf); 서지·초록·§2 문법/입력 의존 제약·§4 CP/Table3 확인, 2026-11-30 | 문헌 참고. 입력 문장 어휘 제한과 모델 출력 구조 제한을 구분한다. 입력별 후보 집합 제약도 참고 대상이다. 형식 유효성과 과제 정확도는 별도이며, 학교 서버의 토큰 디코딩 제어 가능 여부는 미확인이다. |
+| NLP-SEM-04 · Task-Oriented Dialogue as Dataflow Synthesis | Jacob Andreas 외; TACL2020, MIT Press/ACL, 8:556–571 | [서지](https://aclanthology.org/2020.tacl-1.36/) / [PDF](https://aclanthology.org/2020.tacl-1.36.pdf); 서지·초록·§2/§4–6 reference/revision·실패 후 확인 해당 부분 확인, 2026-11-30 | 문헌 참고. 이전 조건 참조·일부 조건 수정·누락 확인을 구조화한 대화 상태로 다루는 개념을 참고한다. 전체 dataflow 그래프나 프로그램 합성 실행기는 과한 도입 후보로 보류한다. 현재 QueryConversation의 조건 상태를 확장하는 것은 프로젝트 판단이다. |
+| NLP-SEM-05 · An Evaluation Dataset for Intent Classification and Out-of-Scope Prediction | Stefan Larson 외10명; EMNLP-IJCNLP2019, ACL | [서지](https://aclanthology.org/D19-1131/) / [PDF](https://aclanthology.org/D19-1131.pdf); 서지·초록·§3.3 지표/§4 결과 확인, 2026-11-30 | 문헌 참고. 지원 의도 정확도와 범위 밖 질문 거절 성능을 따로 평가하는 기준이다. 영어150의도 분류 자료이며 한국어 프라이버시 필터·개인정보 차단 정확도의 근거가 아니다. 데이터셋/분류기를 내려받거나 학습하지 않았다. |
+| NLP-SEM-06 · KLUE: Korean Language Understanding Evaluation | Sungjoon Park 외; NeurIPS Datasets and Benchmarks2021 | [서지](https://datasets-benchmarks-proceedings.neurips.cc/paper/2021/hash/98dce83da57b0395e163467c9dae521b-Abstract-round2.html) / [PDF](https://datasets-benchmarks-proceedings.neurips.cc/paper/2021/file/98dce83da57b0395e163467c9dae521b-Paper-round2.pdf); 저자/학회·초록·Table1 및 §2 KLUE-DST/JGA/slot micro F1 확인, 2026-11-30 | 문헌 참고·한국어 평가 자료. 한국어 대화 상태의 슬롯-값 쌍과 턴 전체 일치율/슬롯별 지표를 캠퍼스 평가 설계에 참고한다. WoS의 여행 도메인과 우리 캠퍼스·운행 질의는 다르다. KLUE 모델/데이터를 도입하거나 학교 LLM 성능을 측정하지 않았다. |
+| NLP-SEM-07 · Structured Outputs, vLLM 공식 문서 | vLLM 프로젝트; 발행일 미표기, latest 문서 확인본 기준2026-11-30 | [공식 원문](https://docs.vllm.ai/en/latest/features/structured_outputs/); Online Serving의 json/grammar/response_format 예제 확인, 2026-11-30 | 공식 기술 문서·조건부 구현 참고. 서버 측 JSON Schema/문법 제약 기능 후보다. 학교 API의 서버 종류·버전·response_format 지원은 미확인이다. 예제의 Python/OpenAI SDK는 도입하지 않고 기존 Java HTTP 유지가 우선이다. latest 문서는 변할 수 있다. |
+
+사용자 결정 추가(2026-11-30): 자유 문장 의미 해석·맥락·확인 질문은 LLM 중심으로 설계하고 Java는 실행 계약/등록값 검증과 계산을 맡는다. 입력 어휘 관문과 중복 의도 추론을 대체하는 방향이며 문헌의 실증 결과로 취급하지 않는다.
+
+적용 후보: QueryPrompt/QueryQuestion/QueryConversation의 질문 해석과 QueryJsonParser/QueryValidator/QueryFlow의 검증 경계를 재설계한다. QueryService/SimulationEngine의 숫자 계산은 유지한다. 구현 전 한국어 동의 표현·문장 변형·누락/모호성·후속 질문·지원 밖/개인 조회의 평가셋과 외부 전송 범위를 확정해야 한다. 임의 SQL/모델 생성 수치·자가 보고 confidence를 실행 허가로 쓰는 정책은 채택하지 않았다. 논문별 학습·데이터·구현 코드를 실행하지 않았고 실 API 시험도 하지 않았다.
+
+## 챗봇·사건 모드 통합 결정 (2026-11-30)
+
+사용자가 최신 develop의 LLM 통합과 엘베를 우선 로컬 수정/검증하도록 요청했고, 검증 후 기존 PR #138에 함께 포함하도록 요청했다. [통합 계약](../../apps/campusflow/docs/models/ELEVATOR_CHAT_INTEGRATION.md)은 `develop=6a34d0d`/`elevator=75576d6` 코드와 기존 계약을 대조한 프로젝트 설계다. 데이터/운행 옵션 분리·DB 설정 버전의 사건 CSV 포함·분 질의 시 화면 정각 정렬·평일 순환/09:00 조회를 연결했다. 새로운 외부 문헌/현장 수치나 모델 계수는 채택하지 않았다. 확인일2026-11-30이며 실제 DB/학교 LLM 실호출은 하지 않고 합성 입력과 학교 CSV로 검증한다. 앞선 끝층 근사·면적80%·상하행 가중치의 근거/한계는 유지한다.
+
+## 현재 상태 ETA·실제 분기점 선택 구현 (2026-11-30)
+
+**프로젝트 파생/사용자 결정·미보정 근사.** 사용자는 고정 예상30초 대신 현재 호기/줄 기반 예측을 사용하고, 계단 계산·기존 배차는 유지한 채 실제 도착 시 선택하도록 승인했다. 사용자 제공 GPT 대화의 대기 분해/가상 호출 제안을 현재 코드로 검토해 구현했다. 외부 논문의 실증식·학습 계수로 취급하지 않는다.
+
+| 자료·제공자·기준일 | 원본·확인일 | 적용과 한계 |
+|---|---|---|
+| ELEV-ETA-01: 현재 상태 기반 가상 호출 제안, 사용자 제공 대화/프로젝트 설계,2026-11-30 | [구현 계약](../../apps/campusflow/docs/models/ELEVATOR_LIVE_CHOICE.md), 현재 저장소 `SingleCarSimulation`/`GroupElevatorSimulation`/`ModeChoicePlanner`/`CampusJourneyPlanner`; 확인2026-11-30 | 현재 그룹 상태·진행 사건을 독립 복제해 기존 배차/운행 규칙으로 승차 시작/하차 완료를 예측. 미래 신규 호출·학생 콜백·미탑승 실제 목적층을 제외한다. 미탑승자는 호출 방향 끝층으로 근사하고 사용 인원을 결과에 표시한다. 이 근사/20,000사건 기술 상한은 논문 추정값이 아니며 현장 보정/보수적 ETA 상한도 아니다. |
+| ELEV-ETA-02: 학교 CSV의 기존/동적 선택 비교, 프로젝트 파생 계산,2026-11-30 | Git 제외 `apps/campusflow/build/live-choice/`의 로그·도우미, 위 계약의 측정 절; 확인2026-11-30 | 8,826명 합성 학생/현재 그래프·기존 사양/가상 운행/호기별 면적80% 입력을 재사용했다. 선택된 엘베 대기 오차·단회 생성시간·인원/정원 보존을 검사했다. 같은 모델 내부 결과이며 현장 정확도·계단 선택자의 반사실 대기·다른 장비 성능을 검증하지 않는다. |
+
+기존 문헌의 층수/맥락 개념을 이번 근사의 수치 검증으로 확대하지 않는다. 연구 문서의 비선형 계단 부담·새 지각 우선/동률·대기 중 취소는 미구현 제안으로 유지한다. 기존 고정 API/기본 평균 대기 실행/운영 CSV는 유지하고 명시적 사건 앱 경로만 현재 상태 선택을 사용한다. 다른 worktree의 출처 통합 보류는 유지한다.
+
+**동일 작업의 균형 검토(2026-11-30).** 사용자 요청으로 [구현 계약의 선택 균형 절](../../apps/campusflow/docs/models/ELEVATOR_LIVE_CHOICE.md#계단엘베-선택-균형-검토-2026-11-30)에 현재 주간 실행의37,100선택을 층 차이/방향/건물별로 재집계했다. 분석 원본은 Git 제외 `build/live-choice/BalanceAudit.java`/`analyze_balance.py`/JSONL이고 새로운 외부 자료가 아닌 프로젝트 파생 계산이다. 강제 계단7,641구간을 분리하고 직접 주행의 대기 경계를 대수적으로 계산했다. 고층 공학관의 예상 대기/미탑승 목적층 근사·선택된 엘베의 전체 시간 오차와 계단 기준선 비교를 한계로 기록했다. 이용률의 현장 검증/목표 비율 보정이나 미선택 수단의 전역 반사실 실험이 아니며 운영 코드/CSV는 변경하지 않았다.
+
+## 엘베 칸 초 단위 Swing 재생의 표현 규칙 (2026-11-30)
+
+**프로젝트 구현/표시 정책.** 자료명: 엘베 칸 초 단위 조회·재생 계약. 작성: CampusFlow 프로젝트, 기준/확인일2026-11-30. 원본은 [구현 계약](../../apps/campusflow/docs/models/ELEVATOR_SECONDS_PLAYBACK.md), 적용은 SimulationEngine/EventCampusSimulation/SimulationSnapshot·CampusFlowFrame/TimelinePanel/FloorStackPanel·CSV ReportGenerator다. 새 외부 문헌/수치·의존성을 추가하지 않고 기존 단일 호기의 실제 이동/승하차 기록을 같은 double 초로 읽는다. 인원은 보간하지 않으며 칸 위치만 기록의 이동 시간·기존 층고 가정을 사용한다.
+
+100ms 표시 요청·단조 경과시간×배속·초 단위 커서/분 추이·밀리초 CSV·등록층 레일/문 단계 도식은 UI/출력 계약이며 학교 실측값이 아니다. 1배는 실제1초당 시뮬레이션1초다. 동봉 가상 그룹/문4+4초·1인승하차0초/선택 비용·호기별 면적80%의 근거 상태는 아래 기록과 같고 이번 작업에서 보정/승격하지 않는다. 레일을 실제 승강로 길이/대기 공간으로 해석하지 않는다. 화면 갱신률이나 모든 짧은 단계의 노출을 보증하지 않는다. 별도 연구 worktree의 출처 대조·통합 보류는 유지한다.
+
+## 앱 사건 운행 연결의 가상 입력 (2026-11-29)
+
+**사용자 요청/프로젝트 임시가정.** 자료명: CampusFlow 앱 연결용 가상 사건 시나리오. 작성: 프로젝트 구현, 기준/확인일2026-11-29. 보관 원본은 [elevator_event_scenario.csv](../../apps/campusflow/data/elevator_event_scenario.csv), 적용은 ElevatorEventLoader/ElevatorEventProfile·EventCampusSimulation·Main/Export·층/통계 화면이며 [계약](../../apps/campusflow/docs/models/ELEVATOR_APP_TIMELINE.md)을 따른다. 새 외부 자료·문헌 수치·의존성은 추가하지 않았다. 기존 아래 사건 운행/선택/공통 시간축 개념과 호기별 면적 출처를 재사용한다.
+
+활성13대를 동일 정차층 기준 가상8그룹으로 명시한 구성과 초기1층/0초는 실제 제어 그룹·초기 관측값이 아니다. 기존 사용자 승인 합산8초를 문 열기4초+닫기4초/1인승하차0초로 분리한 것은 이번 연결의 임시가정이며 세부 시간까지 사용자가 승인하거나 측정한 것으로 확대하지 않는다. 상하행 가중치1·예상대기30초·출발여유600초는 미보정 가상 실행 입력이다. 예상 대기를 실제 대기에 중복 가산하지 않는다. 기존 호기별 파생 면적·1인0.21㎡ 가정·사용자 결정 순간80%의 근거 상태는 아래 학교 면적 기록과 같으며 합산하지 않는다. `--elevator-events`로 명시적으로 선택할 때만 적용한다.
+
+학교 시간표/CSV로 전 요일 집계 연결과 호기별 상한을 검사한 결과는 고정 시나리오의 소프트웨어 검증이다. 실제 학교 선택률·문 시간·대기열 공간/초 단위 표시 정확도 검증은 아니다. 별도 연구 worktree의 자료 대조·통합 보류는 유지한다.
+
 ## 모노레포 경로 재배치 반영 (2026-11-16)
 
 구현/문서의 적용 경로를 `apps/campusflow`·`apps/vision` 소유 구조에 맞췄다. 원천 파일·자료의 내용과 근거 확인 상태는 변경하지 않았고 출처 원본은 이 파일 하나로 유지한다. 별도 표기 없는 Java 데이터·도구의 상대 경로는 CampusFlow 앱 루트 기준이다. 과거 검증 로그/미추적 영상·가중치의 저장 위치는 작성 당시 경로이며 이번 작업에서 사용자 로컬 파일을 자동 이동하지 않았다. 경로 대응과 검증 범위는 [재배치 안내](../RELOCATION.md)를 따른다.
@@ -144,6 +311,49 @@
 2026-11-25 3a 적용 추가: 기존 ELEV-SIM-05~06의 수요/배차/차량 분리와 현재 상태 기반 후보 비교 개념을 `apps/campusflow/src/campusflow/simulation/elevator/ElevatorGroup.java`, `GroupElevatorSimulation.java`에 참고했다. [그룹 배차 기준](../../apps/campusflow/docs/models/ELEVATOR_GROUP_DISPATCH.md)의 미완료 요청/정원 → 직접 주행 시간 → ID 평가는 문헌 평가식 복제나 검증된 ETA가 아닌 **프로젝트 가상 정책**이다. 승객별 배정/미완료 수 관측·동일 정차층·배정 고정·호출 정각 완료 전 상태 사용을 임시 모델 가정으로 구분한다. 현장 그룹 대응이나 선택 비율의 근거가 아니다. 정책은 난수/목표 이용 비율/미탑승 목적층을 사용하지 않는다. 예시 정원 1명·서비스 각 1초는 합성 검사 수치다. 기존 캠퍼스 어댑터는 단일 호기이며, 그룹의 버튼 통합/재배정·캠퍼스 다호기·수단 선택·Main/GUI는 미연결이다. 외부 코드/수치를 복사하거나 새 자료를 추가 조사하지 않았다.
 
 2026-11-25 3b 연결 추가: 기존 ELEV-SIM-01의 시간표 수요/운행 사건 연결과 ELEV-SIM-05~06의 수요/배차/차량 경계 개념을 `SingleCarSimulation.Timeline`, `GroupElevatorSimulation.Session`, `CampusElevatorSimulation` 그룹 생성자에 적용했다. [캠퍼스 시간축](../../apps/campusflow/docs/models/CAMPUS_ELEVATOR_TIMELINE.md)에 원인 하차 뒤 후속 호출, 같은 시각의 미처리 차량 완료를 미리 읽지 않는 순서, 계획/실제 배정 간선의 구분을 명시했다. 3a의 평가식과 승객별 식별/미완료 수 관측 가정을 유지하며 논문 평가식·현장 제어기로 확대하지 않는다. 한 명시적 그룹만 연결하며 복수 그룹·버튼 통합/재배정·수단 선택·Main/GUI는 후속이다. 예시 18/18/40초 도착 등은 합성 입력의 회귀 결과이고 현장 검증값이 아니다. 외부 자료의 추가 조사·수치/코드 복사·의존성 도입은 하지 않았다.
+
+### 선택 정책 코드 적용 (2026-11-29)
+
+**사용자 결정·임시가정.** 사용자가 승인한 `보행 + 방향별 가중치 × 계단시간`과 `보행 + 예상 대기 + 예상 승차 이후 시간`의 최소 비용 비교를 `ModeChoiceSettings`, `ModeChoicePlanner`, `ModeChoiceJourneyPlan`에 구현했다. 적용 계약은 [선택 모델](../../apps/campusflow/docs/models/ELEVATOR_MODE_CHOICE.md)이다. 가중치·예상 대기·예측 기준 호기·근거를 모두 명시하며 고정 기본 수치나 난수 선택률은 없다. 동률 보행·계단 우선, 계획 생성 시 선택 고정, 한 그룹/한 번 승차/WALK 접근·이탈은 프로젝트 정책이다. 실제 시간은 기존 사건 엔진으로 계산하며 선택 비용을 실제 시간에 더하지 않는다. 확인일은 2026-11-29이며 사용자 승인 대화와 해당 구현/검사 파일이 기록이다. 별도 외부 원문 URL은 없다.
+
+기존 ELEV-CHOICE-01~03은 선택 맥락을 검토한 조사 기록이며 문헌의 확률 모형·계수·개입 효과를 이 결정론적 수식이나 선문대 수치의 검증으로 사용하지 않는다. 새 외부 자료 조사·코드/수치 복사는 하지 않았다. 별도 연구 브랜치의 한국 자료 추가와 다른 작업자의 출처 변경은 이번 코드 적용 기록에 합치지 않았으며 추후 머지 전 대조한다. 예시 계단 40m·속도 1m/s·승차/닫힘/열림/하차 1/2/3/4초와 예상 대기 21/22초는 합성 회귀 검사값이고 실제 학교/운영 기본값이 아니다. 기존 조사만 한 상태의 기록은 당시 이력으로 보존한다.
+
+### 복수 그룹·구간 선택 연결 (2026-11-29)
+
+**사용자 결정·임시가정.** #128 이후 다음 단계 진행 승인에 따라 `ElevatorNetwork`, `SegmentedJourneyPlan`, `CampusElevatorSimulation` 네트워크 생성자와 공유 `GroupElevatorSimulation.Session`을 연결했다. 적용 범위는 [복수 그룹 모델](../../apps/campusflow/docs/models/MULTI_GROUP_ELEVATOR_MODEL.md)이다. 명시적 그룹 소유·동일 실행 시작 시각·명시적 출입층/실외 WALK 경로·구간별 고정 선택은 프로젝트 입력 계약이며 실제 학교 그룹/출입구/제어기 대응을 확정하지 않는다. 이전 선택 비용식과 실제 시간의 분리를 유지한다. 사용자 승인 대화 및 해당 코드/검사/모델 문서가 기록이며 확인일은 2026-11-29, 별도 외부 원문 URL은 없다.
+
+기존 ELEV-SIM-01의 시간표와 사건 운행 연결, ELEV-SIM-05~06의 배차/차량 상태 분리 개념을 여러 명시적 그룹의 공통 큐로 확장했다. 새 문헌·외부 코드/수치·의존성을 추가하지 않았다. 합성 예시의 두 그룹·정원 각 1명·8m 주행·1m/s·각 서비스 1초/11초·실외 보행 5초와 31/61/131초 결과는 회귀 검사 입력/결과다. 실측이나 현장 정확도 검증값이 아니다. 단일 선택기의 WALK 접근/한 번 승차/WALK 이탈 범위는 유지하고 여러 구간을 조립한다. 모든 출입구/그룹 조합의 전역 최적 경로나 학교 전수 실행을 구현했다고 확대하지 않는다. 별도 한국 자료 연구 worktree와 다른 작업자의 출처 변경 대조는 여전히 별도 후속이다.
+
+### 학교 그래프·시간표 자동 계획 적용 (2026-11-29)
+
+**사용자 결정·임시가정.** #129 이후 진행 요청과 별도 시나리오 필요성에 대한 확인에 따라 추가 CSV 없이 기존 등록 그래프/시간표와 명시적 그룹·선택 설정을 받는 `CampusJourneyPlanner`를 연결했다. [자동 계획 계약](../../apps/campusflow/docs/models/CAMPUS_JOURNEY_PLANNER.md)을 따른다. 유일한 외부 WALK 연결층을 모델 출입층으로 사용하고 모호할 때 명시를 요구하는 규칙, 그룹 간 같은 계단 가중치로 비용/동률 비교, 미활성 건물의 내부 계단 대체 경로, 명시적 출발 여유로부터 계획 출발 계산은 프로젝트 입력/생성 정책이다. 실제 출입구/제어 그룹의 확인이나 문헌 공식의 복제를 뜻하지 않는다. 사용자 승인 대화와 해당 코드/문서/검사가 기록이며 확인일은 2026-11-29, 별도 외부 원문 URL은 없다.
+
+`CampusJourneyPlannerDataCheck`는 저장소 CSV의 합성 학생 8,826명/활성 호기 13대를 로딩하고 동일 stop 집합 8개 검증용 그룹·초기 1층·시작 0초·서비스 각 1초·가중치 1·예상 대기 30초·출발 여유 600초를 검사에만 명시한다. 수업 이동 52,007건 완료/승차 14,763건/6요일 1,734시점 인원·차량 큐/객실·정원 보존은 이 고정 설정의 연결 결과이며 해당 수치를 운영 기본값·현장 정확도/선택률·모든 설정의 성능으로 승격하지 않는다. 학교 개별 건축물대장과 실제 정차층/내부 면적은 여전히 미확보/별도 확인이며 운영 CSV의 가정을 변경하지 않았다. 새 외부 자료·의존성은 추가하지 않았고 한국 선택 자료 및 병목/면적 추가 조사는 별도 연구 worktree로 보존한다.
+
+### 보행 처리율·실제 엘리베이터 공통 시간축 연결 (2026-11-29, #131)
+
+**사용자 결정·임시가정.** #132 재리뷰 이후 진행 요청으로 기존 `WalkScenario` 처리율 점 대기와 실제 네트워크 운행을 `CampusElevatorSimulation`의 선택적 생성자에 연결했다. 적용 계약은 [공통 시간축](../../apps/campusflow/docs/models/WALK_ELEVATOR_TIMELINE.md)이다. 기존 WALK 양방향 공유 FCFS 진입 규칙, 초 단위 간격 `60/명당분용량`, 미지정/0 처리율을 미정으로 다루는 정책을 유지한다. 요청 ID 동률·원인 사건 이후의 후속 요청·정확한 초 경계 조회는 프로젝트 규칙이며 새로운 문헌 공식/학교 제어 정책을 복제한 것이 아니다. 사용자 승인 대화와 관련 코드/문서가 기록이며 확인일은 2026-11-29다.
+
+기존 4절 보행 문헌의 수요/처리율/밀도/대기 구분과 ELEV-SIM-01·05~06의 시간표·배차·차량 사건 분리 개념을 연결하되 새로운 외부 원문/수치/코드·의존성을 추가하지 않았다. 별도 병목/면적 조사 worktree는 미통합 상태로 보존한다. 접근 2m/10초 간격·출구 3m/20초 간격·호기2대/정원1/각 서비스1초의 18/38/58초 결과는 합성 회귀값이다. 학교 CSV 연결은 기존 `data/walk_scenario.csv`의 현장 미검증 폭/처리율과 기존 검사 가상 그룹/시간 입력을 사용했다. 이동52,007건·승차14,763건·1,740시점 보존은 이 고정 설정의 연결 결과이며 실제 폭/대기 공간/정차층/선택률·현장 정확도 검증으로 확대하지 않는다. 운영 CSV나 객실 면적 자료를 변경/확정하지 않았다.
+
+### 객실 면적 제한 코드 적용 (2026-11-29, #131)
+
+Peters Research의 공식 도움말 *How does Elevate calculate the number of people in an elevator?* ([원문](https://elevate-desktop.freshdesk.com/support/solutions/articles/203000003305-how-does-elevate-calculate-the-number-of-people-in-an-elevator-), 수정2025-08-06), *Capacity factor by area* ([원문](https://elevate-desktop.freshdesk.com/support/solutions/articles/203000003236-capacity-factor-by-area), 수정2025-08-06), *Car area* ([원문](https://elevate-desktop.freshdesk.com/support/solutions/articles/203000003183-car-area), 수정2025-04-02)의 공개 공식 본문을 2026-11-29 조사에서 확인했다. 객실 바닥면적·1인 면적·면적 점유 한도를 질량/등록 사양과 구분하고 다음 승객이 한도를 넘으면 탑승시키지 않는 개념을 참고했다. 제품 기본 수치·사무실 관측 사례·계산용 평균 부하율을 학교 기본값이나 매 운행의 강제 점유 목표로 채택하지 않았다. 표준 전문 직접 확인과 구분한다.
+
+**문헌 참고/사용자 결정·임시가정.** `ElevatorAreaLimit`·선택적 `ElevatorRunSettings` 입력·단일 호기의 모든 정원 판단·그룹 배차 분모·스냅샷에 적용했다. 계약은 [면적 제한](../../apps/campusflow/docs/models/ELEVATOR_AREA_LIMIT.md)이다. 동일 1인 면적의 `min(등록 정원, floor(사용 가능 면적×허용 비율/1인 면적))`, 10진수 경계 계산, 유효0 거부·미적용null/NaN·면적설정별 근거 기록은 프로젝트 정책이다. 새 외부 라이브러리를 도입하지 않았다.
+
+초기 코어 구현 시점의 조사 JSON에는 객실 내부 면적 열이 없었고 학교 적용을 보류했다. 이후 아래 재게시 치수와 명시적 시나리오를 연결했다. 등록5명/합성 면적1㎡/1인0.4㎡/허용80%의 유효2명·14/15/37초 하차는 합성 회귀 예시이며 학교 실측값이 아니다. 기존 한국/병목·면적 전체 조사 문서의 다른 작업자 출처 대조/통합은 별도 후속이다. 추후 연구 기록을 합칠 때 이 코드 적용 기록과 서지를 중복 집계하지 않는다.
+
+### 인증키 발급 없는 조회 경로 추가 확인 (2026-11-29)
+
+| 자료·제공자·기준일 | 확인 범위·적용 | 근거 상태·한계 |
+|---|---|---|
+| 시설관리 위키, [승강기 정보 조회](https://fmwiki.co.kr/elevator/index.php), 발행일 미확인, 결과 조회시각 2026-11-29 | [공과대학 5038697](https://fmwiki.co.kr/elevator/index.php?no=5038697) 등 기존 20대 모두의 고유번호·학교명·설치위치를 기존 조사 JSON과 대조하고 카 폭(mm)/안길이(mm)·문 폭/높이를 확인했다. [보관 JSON](../../apps/campusflow/data/research/elevator_cabin_dimensions_republished_2026-11-29.json)은 선택 필드·개별 URL·조회시각·파생 면적을 보존한다. 활성 13대의 면적을 `data/elevator_area_scenario.csv`에 호기별로 연결했다. | **공단 API를 출처로 표기한 제3자 재게시**. 공단 원본 개별 응답 직접 확인/실측과 구분한다. 표시 단위 mm와 직사각형 면적을 사용했으며 내부 유효 면적의 정의·제외 영역은 미확인이다. 관리주체/점검자 연락정보나 전체 검사 이력은 보관 JSON에 포함하지 않는다. |
+| 한국승강기안전공단, [건물별승강기제원정보 조회 서비스](https://www.data.go.kr/data/15151220/openapi.do), 등록 2025-11-04/수정 2025-11-06, 확인 2026-11-29 | 공식 안내는 카 폭/안길이와 출입구 폭/높이를 제공한다고 명시한다. | 서비스 메타데이터만 확인했다. 인증키가 필요한 공식 API를 호출하거나 로컬 .env/비밀값을 읽지 않았다. 위키 재게시 값을 공식 원본 응답으로 표시하지 않는다. |
+| 국가승강기정보센터/공단, [공개 조회](https://www.elevator.go.kr/opn/MainPage.do), 게시일 미확인, 확인 2026-11-29 | 공개 HTML과 해당 페이지의 제원 호출 `elvtrSpec2`에서 공과대학 호기의 하중/정원/속도 3개 응답을 확인했다. | 이 공개 호출에는 카 치수가 없었다. 다른 공식 서비스의 치수 부재로 확대하지 않는다. 브라우저 캡처 대신 공개 HTTP 응답을 확인한 조사다. |
+| Peters Research, [인원 계산 도움말](https://elevate-desktop.freshdesk.com/support/solutions/articles/203000003305-how-does-elevate-calculate-the-number-of-people-in-an-elevator-)·[면적 상한 도움말](https://elevate-desktop.freshdesk.com/support/solutions/articles/203000003236-capacity-factor-by-area), 수정 2025-08-06, 재확인 2026-11-29 | 0.21㎡/명은 유럽 사무실용 제품 기본값이며 지역·건물 유형별 조정이 필요하다는 설명을 확인했다. 계산용 평균 80%와 매 순간의 탑승 상한을 구분한다. | **문헌/제품 참고**. 이번 CSV의 0.21㎡/명은 비교에서 이어 사용한 프로젝트 임시가정이다. 한국 대학생/가방/학교 선호의 실측값이나 권장값으로 확정하지 않는다. |
+
+**사용자 결정/임시가정과 적용 상태.** 사용자는 각 호기별 적용을 확인하고 작업 진행을 요청했으며, 후속으로 순간 면적 상한 **80%**를 선택했다. `폭×안길이/1,000,000`으로 계산한 직사각형 면적 전부를 사용 가능 면적으로 취급하는 가정과 1인0.21㎡를 각 CSV 행의 근거에 명시했다. `ElevatorAreaLoader → ElevatorAreaProfile → ElevatorAreaLimit.fromProfile → 각 호기의 실행 설정`으로 연결하며 합산 면적/그룹 공통 정원은 만들지 않는다. 본관1/인문사회관/산학협력관은 각각9명, 그 밖의 활성 호기는 각각10명이다. 80%는 사용자 선택의 **순간 상한**이며 문헌의 평균 부하율을 학교 실측 정책으로 옮긴 것이 아니다. 명시적으로 파일을 선택한 실행에만 적용하고 기존 등록 사양·활성 상태·평균 대기 GUI는 바꾸지 않는다. 계약과 값은 [학교 면적 시나리오](../../apps/campusflow/docs/models/SCHOOL_ELEVATOR_AREA_SCENARIO.md)에 있다. 별도 연구 worktree의 전체 문헌 대조/통합 보류는 유지한다.
 
 ## 6 코드에 들어간 수치와 근거가 부족한 가정
 
@@ -325,3 +535,9 @@ MySQL 관리자·팀원 가이드의 적용 경로는 `apps/campusflow/docs/guid
 | Tailscale, [사용자 초대](https://tailscale.com/docs/features/sharing/how-to/invite-any-user), [계정 전환](https://tailscale.com/docs/features/client/fast-user-switching) | Users 가입과 Machines 기기 등록·Mac 프로필 전환 | 계정 가입과 기기의 서버 연결을 각각 확인 |
 
 사용자 확인 자료로 MySQL 설치·적재, 팀원별 접속·학생/시간표 건수 조회, 조회 전용 권한, 재부팅 후 팀원 재접속·조회를 기록한다. 6개 테이블 전체·한글·참조 관계와 학교 내부/외부별 상세 검증 기록은 이슈 #97의 후속 항목이다. GUI의 DB 직접 조회와 vision 원격 전송 구현 완료로 확대 해석하지 않는다. 별도 초기 적재 패키지는 원천 CSV 전수 대조 및 로컬 MySQL 26.7 검증을 수행했으며 학교 서버 8.0.31의 직접 실행 검증은 사용자 보고 기준이다.
+
+## MySQL 읽기 전용 런타임 입력 (2026-11-24)
+
+- Oracle, *MySQL Connector/J Developer Guide, Security*, 게시일 미확인, 2026-11-24 확인. `MySqlDataLoader`의 암호화 연결 설정에 적용했다. `REQUIRED`는 TLS를 요구하며 서버 인증서의 신원까지 검증하는 모드는 아니다. 팀의 기존 사설 접속 경로와 조회 계정을 전제로 한다. [공식 원문](https://dev.mysql.com/doc/connector-j/en/connector-j-connp-props-security.html)
+- Oracle, *Java SE 21 API, java.sql.Connection*, Java SE 21, 2026-11-24 확인. `MySqlDataLoader`에서 읽기 모드, 트랜잭션 격리, 자동 커밋 및 종료 처리의 JDBC 계약을 참고했다. 팀 계정의 DB 권한과 JDBC API 설정은 별개다. [공식 원문](https://docs.oracle.com/en/java/javase/21/docs/api/java.sql/java/sql/Connection.html)
+- 팀 프로젝트 MySQL `campusflow`의 여섯 테이블과 추적 중인 지도·보행·승강기 설정 CSV를 2026-11-24 확인했다. DB 입력과 설정 파일 내용에 각각 SHA-256 식별자를 부여한다. 이 값은 읽은 내용의 식별자이며 적재 시점이나 실측 정확도의 증명이 아니다. 기존 CSV와의 대조 범위는 `--db-check`의 여섯 시점과 두 챗봇 질의다.
