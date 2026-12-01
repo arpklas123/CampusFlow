@@ -45,7 +45,7 @@ public final class QueryPrompt {
                     + "지금|현재|오늘|내일|어제|모레|그제|아까|방금|이따|나중|(?:이번|다음|지난)(?:주|달|학기)?|[월화수목금토일](?:요일)?|오전|오후|정오|자정|"
                     + "그럼|그러면|그렇다면|그래서|혹시|혹시나|일단|그러니까|"
                     + "혼잡도?|점유율|인원|재실|위치|"
-                    + "강의실|강의동|생활관|도서관|식당|승강기|엘리베이터|엘베|출입구|정류장|교문|주차장)");
+                    + "강의실|강의동|생활관|도서관|식당|승강기|엘리베이터|엘베|호기|출입구|정류장|교문|주차장)");
     private static final Pattern PRIVATE_CONTACT_OR_RECORD = Pattern.compile(
             "(?:[@＠]|연락처|번호|주소|전화|이메일|메일|휴대\\s*폰|핸드\\s*폰|"
                     + "생년월일|계좌|개인\\s*기록|시간표|성적표|출석\\s*기록|"
@@ -148,6 +148,31 @@ public final class QueryPrompt {
             }
             if (!matchesTime) throw new IllegalArgumentException("명시 시각과 해석이 다릅니다.");
         }
+    }
+
+    void verifySemanticReadAnchors(String question, CampusReadRequest view) {
+        String remaining = Normalizer.normalize(question, Normalizer.Form.NFKC);
+        String found = null; int names = 0;
+        for (String name : placesByLength()) {
+            Matcher match = QueryQuestion.registeredPlacePattern(name).matcher(remaining);
+            if (match.find()) { found = name; names++; remaining=match.replaceAll(" "); }
+        }
+        if (names == 1 && new QueryValidator(campus,layout).resolveBuilding(found) != view.building())
+            throw new IllegalArgumentException("명시 장소와 해석이 다릅니다.");
+        Matcher time=Pattern.compile("(?<![0-9])([01][0-9]|2[0-3]):([0-5][0-9])(?![0-9])").matcher(question);
+        int count=0, minute=-1;
+        while(time.find()){count++;minute=Integer.parseInt(time.group(1))*60+Integer.parseInt(time.group(2));}
+        if(count==1&&minute!=view.minute())throw new IllegalArgumentException("명시 시각과 해석이 다릅니다.");
+    }
+
+    String semanticElevators() {
+        StringBuilder out=new StringBuilder("[");
+        for(campusflow.model.Elevator car:campus.getElevators()){
+            if(out.length()>1)out.append(',');
+            out.append("{\"place\":").append(campusflow.io.Json.quote(car.getBuilding().getName()))
+                    .append(",\"car\":").append(campusflow.io.Json.quote(car.getId())).append('}');
+        }
+        return out.append(']').toString();
     }
 
     public String build(String question) {

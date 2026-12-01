@@ -128,6 +128,156 @@ public final class QueryService {
         return new QueryResult(point, snapshot, floors, stairs, walks, dataContext, queryId);
     }
 
+    CampusReadRequest validateRead(CampusReadRequest view) {
+        if (view == null || view.kind() == null || !campusflow.model.Days.all().contains(view.day()) || "일".equals(view.day()))
+            throw new IllegalArgumentException("월요일부터 토요일 중 조회 시점을 알려주세요.");
+        if (view.minute() < 0 || view.minute() >= 1440) throw new IllegalArgumentException("하루 안의 조회 시각이 필요합니다.");
+        checkTimeRange(view.minute());
+        Building building = view.building();
+        campusflow.model.Elevator car = view.car();
+        if (building != null && !campus.getBuildings().contains(building)) throw new IllegalArgumentException("등록 건물이 필요합니다.");
+        if (car != null) {
+            if (!campus.getElevators().contains(car) || building != null && car.getBuilding() != building)
+                throw new IllegalArgumentException("건물과 등록 호기 대응을 확인해 주세요.");
+            building = car.getBuilding();
+        }
+        if (view.kind() == CampusReadRequest.Kind.RANK) {
+            if (building != null || car != null || view.subject() == null || view.metric() == null
+                    || view.subject() == QueryCondition.Target.WALK && view.metric() != QueryCondition.Metric.COUNT)
+                throw new IllegalArgumentException("전체 순위의 대상/지표를 확인해 주세요. 보행로는 이동 인원순만 지원합니다.");
+            if (view.subject() == QueryCondition.Target.WALK && layout == null)
+                throw new IllegalArgumentException("보행로 표시명을 확인할 지도 배치가 필요합니다.");
+        } else if (view.subject() != null || view.metric() != QueryCondition.Metric.COUNT
+                || view.kind() == CampusReadRequest.Kind.SUMMARY && (building != null || car != null))
+            throw new IllegalArgumentException("요약/호기 현황의 허용 조건을 확인해 주세요.");
+        return new CampusReadRequest(view.kind(), view.day(), view.minute(), view.subject(), view.metric(), building, car);
+    }
+
+    campusflow.model.Elevator resolveReadCar(String id) {
+        for (campusflow.model.Elevator car : campus.getElevators()) if (car.getId().equals(id)) return car;
+        throw new IllegalArgumentException("활성 등록 호기를 찾을 수 없습니다. 건물 또는 호기 식별자를 확인해 주세요.");
+    }
+
+    CampusReadResult read(CampusReadRequest input) {
+        requireKnownDataOrigin();
+        CampusReadRequest view = validateRead(input);
+        SimulationSnapshot snapshot = engine.snapshotAt(view.day(), view.minute());
+        String time = view.day() + "요일 " + Schedule.formatTime(view.minute());
+        if (view.kind() == CampusReadRequest.Kind.SUMMARY) {
+            int total = snapshot.getInClassCount() + snapshot.getWaitingCount() + snapshot.getMovingCount();
+            String detail = "수업 중 " + snapshot.getInClassCount() + "명\n수업 전후 층 체류 " + snapshot.getWaitingCount()
+                    + "명\n이동 중 " + snapshot.getMovingCount() + "명 (진입·승강장 대기 포함)\n진입·승강장 대기 "
+                    + snapshot.getOccupancy().getTotalQueued() + "명 (이동 중 인원의 하위 집계)";
+            return new CampusReadResult(time + " 기준 시뮬레이션 집계 인원은 " + total + "명입니다. 수업 중 " + snapshot.getInClassCount()
+                    + "명 · 수업 전후 층 체류 " + snapshot.getWaitingCount() + "명 · 이동 중 " + snapshot.getMovingCount() + "명입니다. "
+                    + "수업 중·수업 전후 체류·이동 중의 합이며 실제 교내 모든 사람을 센 값은 아닙니다.", detail, null, null, List.of());
+        }
+        if (view.kind() == CampusReadRequest.Kind.ELEVATOR) return elevatorRead(view, snapshot, time);
+        List<QueryEvidenceRow> rows = new ArrayList<QueryEvidenceRow>();
+        Occupancy occupancy = snapshot.getOccupancy();
+        if (view.subject() == QueryCondition.Target.FLOOR) {
+            for (Floor floor : campus.getFloors()) if (floor.getBuilding().isLecture()) {
+                rows.add(new QueryEvidenceRow(floor.getId(), display(floor.getBuilding()) + " " + floor.getDisplayLabel(),
+                        occupancy.getFloorCount(floor), floor.getCapacity(), floor.getCapacity() > 0,
+                        analyzer.getFloorRatio(floor, occupancy), analyzer.analyzeFloor(floor, occupancy), 0));
+            }
+        } else for (Link link : campus.getLinks()) {
+            boolean stair = view.subject() == QueryCondition.Target.STAIR;
+            if (link.getType() != (stair ? LinkType.STAIR : LinkType.WALK)) continue;
+            if (stair && (!link.getFrom().getBuilding().isLecture() || !link.getTo().getBuilding().isLecture())) continue;
+            String name = stair ? link.getName() : layout.linkDisplayName(link);
+            int capacity = stair ? link.getCapacity() : 0;
+            rows.add(new QueryEvidenceRow(linkId(link), name, occupancy.getLinkCount(link), capacity, capacity > 0,
+                    stair ? analyzer.getLinkRatio(link, occupancy) : Double.NaN,
+                    stair ? analyzer.analyzeLink(link, occupancy) : null, 0));
+        }
+        List<QueryEvidenceRow> leaders = new ArrayList<QueryEvidenceRow>();
+        for (QueryEvidenceRow row : rank(rows, view.metric())) if (row.getRank() == 1 && row.getCount() > 0
+                && (view.metric() == QueryCondition.Metric.COUNT || row.isRatioAvailable())) leaders.add(row);
+        String scope = view.subject() == QueryCondition.Target.FLOOR ? "등록 강의동 전체 층"
+                : view.subject() == QueryCondition.Target.STAIR ? "등록 강의동 전체 계단" : "등록 보행로 전체";
+        String basis = view.metric() == QueryCondition.Metric.COUNT ? "인원" : "점유율";
+        if (leaders.isEmpty()) return new CampusReadResult(time + " 기준 " + scope + "에 표시할 " + basis + " 순위가 없습니다. "
+                + "모든 집계 인원이 0명이거나 해당 비율을 계산할 용량 정보가 없습니다.", "", null, view.subject(), List.of());
+        StringBuilder summary = new StringBuilder(time).append(" 기준 ").append(scope).append(" 중 ").append(basis).append("이 가장 높은 곳은 ");
+        for (int i = 0; i < leaders.size(); i++) {
+            QueryEvidenceRow row = leaders.get(i);
+            if (i > 0) summary.append(", ");
+            summary.append(row.getDisplayName()).append(" (").append(row.getCount()).append("명");
+            if (row.isRatioAvailable()) summary.append(String.format(java.util.Locale.ROOT, ", %.1f%%", row.getRatio()*100));
+            summary.append(')');
+        }
+        summary.append(leaders.size() > 1 ? "입니다. 공동 1위입니다." : "입니다.");
+        if (view.subject() == QueryCondition.Target.WALK) summary.append(" 구간 내 이동 인원순이며 진입 대기 인원순과 다릅니다.");
+        return new CampusReadResult(summary.toString(), "같은 시점의 " + scope + " " + rows.size() + "개를 비교한 시뮬레이션 결과입니다.",
+                rankNavigation(view, leaders.get(0)), view.subject(), leaders);
+    }
+
+    private ValidatedQuery rankNavigation(CampusReadRequest view, QueryEvidenceRow row) {
+        QueryValidator validator = new QueryValidator(campus, layout == null ? new CampusLayout() : layout);
+        if (view.subject() == QueryCondition.Target.FLOOR) {
+            Floor floor = campus.getFloor(row.getTargetId());
+            return validator.validate(new QueryCondition(QueryCondition.Type.FLOOR_SNAPSHOT, view.day(), view.minute(), false,
+                    null, -1, false, floor.getBuilding().getId(), List.of(QueryCondition.Target.FLOOR), view.metric(), floor.getDisplayLabel()), null);
+        }
+        for (Link link : campus.getLinks()) if (linkId(link).equals(row.getTargetId())) {
+            QueryScreenContext screen = new QueryScreenContext(view.day(), view.minute(), (Floor)null, link);
+            return validator.validate(new QueryCondition(QueryCondition.Type.CURRENT_SUMMARY, null, -1, true,
+                    null, -1, false, null, List.of(view.subject()), view.metric(), null), screen);
+        }
+        throw new IllegalArgumentException("순위의 등록 대상을 확인할 수 없습니다.");
+    }
+
+    private String display(Building building) {
+        if (layout == null || "본관".equals(building.getName())) return building.getName();
+        CampusLayout.Place place = layout.findByBuilding(building.getName());
+        return place != null && place.isLecture() ? place.getDisplayName() : layout.displayName(building.getName());
+    }
+
+    private CampusReadResult elevatorRead(CampusReadRequest view, SimulationSnapshot snapshot, String time) {
+        StringBuilder detail = new StringBuilder();
+        int cars = 0, onboard = 0, queued = 0, missing = 0;
+        Building only = null; boolean several = false;
+        for (campusflow.model.Elevator car : campus.getElevators()) {
+            if (view.building() != null && car.getBuilding() != view.building() || view.car() != null && car != view.car()) continue;
+            cars++;
+            if (only == null) only = car.getBuilding(); else if (only != car.getBuilding()) several = true;
+            detail.append(display(car.getBuilding())).append(" · 호기 ").append(car.getId()).append('\n');
+            campusflow.simulation.elevator.ElevatorCarSnapshot state = snapshot.getElevatorStates().get(car);
+            if (engine.usesElevatorEvents()) {
+                if (state == null) { missing++; detail.append("이 시점 호기 상태 미제공 · 탑승/대기 미정\n\n"); continue; }
+                onboard += state.getOnboardCount(); queued += state.getQueuedCount();
+                detail.append("탑승 ").append(state.getOnboardCount()).append("명 / 유효 한도 ").append(state.getBoardingCapacity())
+                        .append("명 · 등록 정원 ").append(state.getRatedCapacity()).append("명\n승강장 대기 ").append(state.getQueuedCount()).append("명\n")
+                        .append(state.getFloor() == null ? "층간 이동" : "현재 " + state.getFloor().getDisplayLabel())
+                        .append(" · ").append(switch(state.getDirection()) { case UP -> "상행"; case DOWN -> "하행"; case IDLE -> "방향 없음"; })
+                        .append(" · ").append(switch(state.getPhase()) { case IDLE -> "대기"; case MOVING -> "주행"; case OPENING -> "문 열기"; case UNLOADING -> "하차"; case BOARDING -> "승차"; case CLOSING -> "문 닫기"; });
+                if (state.getTargetFloor() != null) detail.append(" · 목표 ").append(state.getTargetFloor().getDisplayLabel());
+                detail.append('\n');
+                if (Double.isFinite(state.getAreaOccupancyRatio())) detail.append(String.format(java.util.Locale.ROOT, "면적 점유율 %.1f%%\n", state.getAreaOccupancyRatio()*100));
+                else detail.append("면적 점유율 미적용\n");
+            } else {
+                int demand = snapshot.getOccupancy().getElevatorDemand(car), waiting = snapshot.getOccupancy().getElevatorQueued(car);
+                onboard += demand; queued += waiting;
+                detail.append("이용 수요 ").append(demand).append("명 · 승강장 대기 ").append(waiting).append("명 · 등록 정원 ").append(car.getCapacity())
+                        .append("명\n평균 대기 모델의 이용 수요이며 실제 객실 탑승/위치/문 상태가 아닙니다.\n");
+            }
+            detail.append('\n');
+        }
+        if (cars == 0) return new CampusReadResult(time + " 기준 조회 범위에 활성 등록 엘리베이터가 없습니다.", "미등록·비활성 호기의 탑승/대기를 0명으로 추정하지 않습니다.", null, null, List.of());
+        String scope = view.building() == null ? "활성 등록 엘리베이터 전체" : display(view.building()) + " 엘리베이터";
+        String summary = time + " 기준 " + scope + " " + cars + "대의 현황입니다. "
+                + (engine.usesElevatorEvents() ? (cars == missing ? "모든 호기 상태 미제공 · 탑승/대기 합계 미정."
+                    : "상태 확인 " + (cars-missing) + "대 · 확인된 호기의 모델 탑승 합계 " + onboard + "명 · 승강장 대기 합계 " + queued + "명.")
+                    : "평균 대기 모델 이용 수요 합계 " + onboard + "명 · 승강장 대기 합계 " + queued + "명. 실제 객실 탑승 인원이 아닙니다.");
+        if (missing > 0) summary += " 상태 미제공 " + missing + "대는 합계에서 제외했습니다.";
+        ValidatedQuery navigation = null;
+        if (!several && only != null) navigation = new QueryValidator(campus, layout == null ? new CampusLayout() : layout).validate(
+                new QueryCondition(QueryCondition.Type.BUILDING_COUNT, view.day(), view.minute(), false, null, -1, false,
+                        only.getId(), List.of(QueryCondition.Target.FLOOR), QueryCondition.Metric.COUNT, null), null);
+        return new CampusReadResult(summary, detail.toString().strip(), navigation, null, List.of());
+    }
+
     record BuildingRank(List<QueryEvidenceRow> rows) { }
 
     /** 등록 강의동의 같은 스냅샷을 비교한다. LLM은 후보나 숫자를 만들지 않는다. */

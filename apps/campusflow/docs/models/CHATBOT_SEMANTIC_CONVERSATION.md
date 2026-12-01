@@ -32,6 +32,9 @@ SwingWorker / QueryConversation.answerSemantic
 
 | operation | 의미와 조건 | Java의 내부 변환 |
 | --- | --- | --- |
+| campus_summary | 전체 집계 인원과 구성. at | [전체 읽기 계약](CHATBOT_CAMPUS_VIEWS.md) |
+| campus_rank | 전체 층/계단/보행로 1위. at, subjects 하나, 선택 metric/criterion | 같은 스냅샷의 전체 범위 비교 |
+| elevator | 전체/건물/등록 호기 현황. at, 선택 place/car | 사건 상태와 평균 이용 수요 구분 |
 | count | 건물 인원. place, at; 특정 floor 동반 시 층 조회 | BUILDING_COUNT 또는 FLOOR_SNAPSHOT, targets=floor |
 | building_rank | 등록 강의동 전체의 인원/점유율 1위. at, 선택 metric 또는 criterion | 앱이 전체 등록 강의동 조건 구성, 단일 스냅샷에서 정렬 |
 | floor | 특정 층. place, floor, at, 선택 metric(기본 count) | FLOOR_SNAPSHOT, targets=floor |
@@ -45,7 +48,7 @@ SwingWorker / QueryConversation.answerSemantic
 
 place는 등록 이름/별칭 또는 @screen/@previous다. Java의 기존 등록 장소 검증기를 통해 객체로 연결한다. 카탈로그는 모든 등록 장소명과 별칭을 중복 제거한 목록으로 제공하며 ID 객체/중복 설명을 전송하지 않는다. 후보를 일부만 골라 누락시키는 검색 단계는 이번에 도입하지 않았다.
 
-subjects는 순위 기능에만 허용하며 기본 floor, 명시적으로 요구한 경우 stair/walk를 포함한다. most_people/highest_occupancy의 metric은 기능 의미로 확정하므로 모델이 추가한 metric은 거부한다. building_rank는 metric=count/occupancy_ratio 또는 criterion=people/occupancy를 허용하며 둘을 쓰면 일치해야 한다. floor를 포함한 비순위 조회의 생략 metric은 count이며, 명시 metric은 count/occupancy_ratio 중 하나여야 한다. 점유율 요청/문맥을 이어받으려면 모델이 occupancy_ratio를 명시한다. 내부 조회 파서의 필수 metric 검사는 유지하며 의미 어댑터에서 기본값을 채운다. 건물 전체/보행로는 기존 count 제한을 유지한다. 복수 건물 직접 비교·엘베 전용 조회·추천/원인 진단·문장으로 직접 화면 이동은 추가하지 않았다.
+subjects는 순위 기능에만 허용하며 기본 floor, 명시적으로 요구한 경우 stair/walk를 포함한다. most_people/highest_occupancy의 metric은 기능 의미로 확정하므로 모델이 추가한 metric은 거부한다. building_rank는 metric=count/occupancy_ratio 또는 criterion=people/occupancy를 허용하며 둘을 쓰면 일치해야 한다. floor를 포함한 비순위 조회의 생략 metric은 count이며, 명시 metric은 count/occupancy_ratio 중 하나여야 한다. 점유율 요청/문맥을 이어받으려면 모델이 occupancy_ratio를 명시한다. 내부 조회 파서의 필수 metric 검사는 유지하며 의미 어댑터에서 기본값을 채운다. 건물 전체/보행로는 기존 count 제한을 유지한다. 복수 건물 직접 비교·임의 호출 ETA·추천/원인 진단·문장으로 직접 화면 이동은 추가하지 않았다.
 
 ## 시간 참조와 상태
 
@@ -111,7 +114,7 @@ CSV/기본 평균 엔진·고정 화면의 공개 집계12문장, 최대24호출
 {"action":"revise","changes":{"operation":"most_people"}}
 ```
 
-changes는 place/floor/at/metric/subjects/points/day/window를 허용한다. 순위 기능끼리의 기준 변경은 operation=most_people|highest_occupancy 또는 의미상 같은 criterion=people|occupancy로 표현할 수 있다. 두 표현이 함께 오면 반드시 일치해야 한다. 단일 시점 count/floor/most_people/highest_occupancy/building_rank 사이의 전환을 changes.operation으로 허용한다. count에 changes.floor를 추가하면 floor로 전환한다. 장소·요일·시각을 보존하고 새 기능에 맞지 않는 이전 floor/metric/subjects는 해제한다. 순위 지표는 기능이 결정하며 순위에서 특정 층으로 전환하면 이전 순위 지표를 보존한다. changes에 새로 명시한 floor/metric 모순은 숨기지 않고 거부한다. 그 외 조회 종류로 바꾸려면 execute로 새 조회를 구성한다. 순위에 내부 metric을 임의 추가하는 규칙은 여전히 거부한다. 이전 조회가 없으면 추측하지 않고 안내한다.
+changes는 place/floor/at/metric/subjects/points/day/window를 허용한다. 순위 기능끼리의 기준 변경은 operation=most_people|highest_occupancy 또는 의미상 같은 criterion=people|occupancy로 표현할 수 있다. 두 표현이 함께 오면 반드시 일치해야 한다. 단일 시점 count/floor/most_people/highest_occupancy/building_rank/campus_summary/campus_rank/elevator 사이의 전환을 changes.operation으로 허용한다. count에 changes.floor를 추가하면 floor로 전환한다. 장소·요일·시각을 보존하고 새 기능에 맞지 않는 이전 floor/metric/subjects는 해제한다. 순위 지표는 기능이 결정하며 순위에서 특정 층으로 전환하면 이전 순위 지표를 보존한다. changes에 새로 명시한 floor/metric 모순은 숨기지 않고 거부한다. 그 외 조회 종류로 바꾸려면 execute로 새 조회를 구성한다. 순위에 내부 metric을 임의 추가하는 규칙은 여전히 거부한다. 이전 조회가 없으면 추측하지 않고 안내한다.
 
 검증된 이전 의미 상태를 복사해 변경을 적용하고 기존 어댑터/실행 검증을 재사용한다. at/window 객체에서 일부 필드만 바꾸면 다른 필드는 유지한다. at에 basis/offset_days가 명시되면 기준을 지정한 전체 참조로 처리한다. 실패한 정정은 확정 상태를 변경하지 않는다. 기존 pending 보존/초기화 정책은 유지한다.
 
@@ -167,3 +170,8 @@ selection의 확정 상태는 읽기용 place/floor/at를 포함하므로 새 se
 실제 등록 식별자/이름, 개인정보·연락처·인증정보 검사는 이 완화보다 먼저 적용한다. 미등록 이름+지금+어디의 이름 검사를 유지하고 공개 문장이 섞인 개인 질의18개도 호출 전 차단한다. 이는 개인정보 전송 보호의 휴리스틱 보완이며 자연어 조회 의도를 정규식으로 해석하거나 모든 한국어 오탐/미탐을 없앤 구조가 아니다.
 
 전체 건물 순위 후 명시적 대상 변경 없이 혼잡 기준을 묻는 후속은 전체 범위를 유지한다. 건물 내부 층 순위로 바꾸려면 특정 건물 지시어나 층/간선 범위가 필요하다. 대상이 없는 단일 시점의 최다/최고 혼잡 장소 질문에는 등록 강의동 전체 순위 기본 범위를 안내한다. 단순 “몇 명” 질문의 누락 장소 확인과 구분한다. 실제 한국어 평가는 전송 전 차단 검사60+18개와 별도로 수행한다.
+
+
+## 전체 범위·호기 읽기 후속 (2026-12-01)
+
+현행 [전체 읽기 계약](CHATBOT_CAMPUS_VIEWS.md)에 따라 전체 요약·범위 순위·엘베 현황을 연결했다. 이전 절에서 ‘엘베 전용 조회 미지원’이라고 쓴 기록은 #143 당시 범위이며 현재 현황 조회와 구분한다. 임의 호출 ETA는 여전히 미지원이다. 공개 장소/호기 ID 카탈로그는 유지하면서 중복 프롬프트 설명을 줄였고, 입력 보호의 약한 위치 이름 검사에 ‘호기’ 공개 명사를 포함했다.

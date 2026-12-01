@@ -1,5 +1,12 @@
 # CampusFlow 구현과 데이터의 자료 출처
 
+## 챗봇 전체 요약·전체 순위·호기 현황 연결 (2026-12-01)
+
+사용자의 미연결 조회 확인 후 ‘엘베 현황·학교 전체 요약·전체 범위 순위’ 우선 구현 결정과 프로젝트 파생 코드/평가. 기준/확인일2026-12-01. 원본: 대화의 작업 승인과 기존 QueryService/SimulationSnapshot/Occupancy/ElevatorCarSnapshot/StatsPanel, apps/campusflow/docs/research/CHATBOT_ELEVATOR_GAP.md(#143 조사 당시). 적용: CampusReadRequest/Result·QueryService/Flow·SemanticQueryAdapter/Prompt/Conversation·QueryPrompt·ChatHistoryPanel, CampusViewsTest/Evaluation, 현행 계약과 아키텍처/결함 기록.
+
+새 외부 문헌·SDK·모델·원천 수치·DB 스키마를 도입하지 않는다. 학교 호기 ID/사양/면적/시나리오 출처는 기존 엘베 자료 항목을 재사용하며 현황 질의 연결을 실측 검증으로 확대하지 않는다. 전체 집계/전체 범위·순위 지표·ID 식별/없는 상태 정책은 프로젝트 구현 선택이다. 새 실모델9문장9/9(9호출)은 CSV/평균 모드 단회 평가이며 사건 호기 값은 별도 합성 사건 스냅샷 검사다. 실패/보완 및 최종 검증 수는 DEFECTS에 구분한다.
+
+
 ## 장소 질문의 개인 조회 오탐 QA (2026-12-01)
 
 사용자 제공 대화 첨부 `orca-paste-1796106712501-4beea3b6-b0f3-49b6-86b9-135549c7238d.png`(대화 원본, 레포 복제 없음), 같은 차단 경로의 다른 오탐 조사·수정 요청 및 프로젝트 파생 검사. 확인일2026-12-01. 적용: QueryPrompt의 이름 후보/공개 위치 표현 구분, SemanticPrompt의 순위 범위 유지/기본 범위, SemanticChatTest/Evaluation, 현행 대화 계약 및 DEFECTS.
