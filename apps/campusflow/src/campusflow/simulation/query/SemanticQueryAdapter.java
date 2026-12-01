@@ -44,10 +44,22 @@ final class SemanticQueryAdapter {
         String rankOperation = null;
         if (changes.containsKey("operation")) {
             String before = text(candidate.get("operation"));
-            rankOperation = text(changes.remove("operation"));
-            if ((!"most_people".equals(before) && !"highest_occupancy".equals(before))
-                    || (!"most_people".equals(rankOperation) && !"highest_occupancy".equals(rankOperation))) throw invalid();
-            candidate.put("operation", rankOperation);
+            String next = text(changes.remove("operation"));
+            if (!snapshotOperation(before) || !snapshotOperation(next)) throw invalid();
+            boolean nextRank = "most_people".equals(next) || "highest_occupancy".equals(next);
+            if (nextRank) {
+                rankOperation = next;
+                candidate.remove("floor"); candidate.remove("metric");
+            } else {
+                candidate.remove("subjects");
+                if ("count".equals(next)) { candidate.remove("floor"); candidate.remove("metric"); }
+                else if ("most_people".equals(before) || "highest_occupancy".equals(before))
+                    candidate.put("metric", "most_people".equals(before) ? "count" : "occupancy_ratio");
+            }
+            candidate.put("operation", next);
+        } else if ("count".equals(candidate.get("operation")) && changes.containsKey("floor")) {
+            // 전체 조회에 특정 층 조건을 추가하면 장소·시각을 보존한 층 조회다.
+            candidate.put("operation", "floor");
         }
         if (changes.containsKey("criterion")) {
             String operation = text(candidate.get("operation"));
@@ -238,6 +250,11 @@ final class SemanticQueryAdapter {
     private ValidatedQuery previous() {
         if (previous == null) throw new Unavailable("이어받을 조회가 없어요. 조회할 장소와 시점을 알려주세요.");
         return previous.queries().get(0);
+    }
+
+    private static boolean snapshotOperation(String operation) {
+        return "count".equals(operation) || "floor".equals(operation)
+                || "most_people".equals(operation) || "highest_occupancy".equals(operation);
     }
 
     private static Map<String, Object> internal(String type, String place, Map<String, Object> time,

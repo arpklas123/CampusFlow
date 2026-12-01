@@ -1,5 +1,13 @@
 # CampusFlow 구현과 데이터의 자료 출처
 
+## 층 순위 후속 전환 QA·엘베 챗봇 연결 조사 (2026-12-01)
+
+사용자 제공 스크린샷 `orca-paste-1796104692182-5b511966-3d4b-451a-86c5-c86cbd9c32d0.png`(대화 첨부 원본, 레포 복제 없음), 사용자의 후속 조회 허용 결정, 프로젝트 코드/파생 재현. 확인일2026-12-01. 적용: SemanticQueryAdapter의 건물 전체/특정 층/순위 사이 단일 시점 전환, SemanticPrompt/현행 대화 계약, SemanticChatTest/SemanticChatEvaluation, 공통 결함 기록. 원본은 “어디층이 사람 많음?” 후속의 변환 실패다. 외부 문헌·SDK·데이터 추가는 없다.
+
+파생 검증: 단일 시점 전환 모의 포함 전체35/35·126,422검사, 기존 층 후속4/4·4호출, 최종 순위 후속/독립 질문3/3·3호출. 중간 형식/참조 오류와 단회 평가 한계는 DEFECTS에 보존한다.
+
+엘베 연결 조사는 `apps/campusflow/docs/research/CHATBOT_ELEVATOR_GAP.md`의 코드 경로에 근거한다. 엔진/GUI 호기 스냅샷과 챗봇 전용 조회 미연결을 구분하고 내부 운행 생성 ETA를 임의 시각의 공개 조회 API로 확대 해석하지 않는다. 정적 코드 조사이며 이번 작업에서 엘베 연결 구현·DB 대응 검증은 하지 않았다.
+
 ## 층 후속 질문 지표 생략 QA (2026-12-01)
 
 사용자 제공 대화 첨부 스크린샷2건 및 프로젝트 파생 재현. 확인일2026-12-01. 원본은 대화의 orca-paste-1796103347557-260ca2c2-16c5-4b2b-a46f-9295f5a71c45.png / orca-paste-1796103402896-c03506b4-36d0-4256-aa91-ab9130e961aa.png이며 레포에 복제하지 않았다. 적용: SemanticQueryAdapter/SemanticPrompt의 의미 지표 기본값, SemanticChatTest/SemanticChatEvaluation의 후속·화면 시각·기대 층 검증, 현행 계약과 결함 기록.

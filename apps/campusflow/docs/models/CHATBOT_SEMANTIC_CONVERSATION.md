@@ -110,7 +110,7 @@ CSV/기본 평균 엔진·고정 화면의 공개 집계12문장, 최대24호출
 {"action":"revise","changes":{"operation":"most_people"}}
 ```
 
-changes는 place/floor/at/metric/subjects/points/day/window를 허용한다. 순위 기능끼리의 기준 변경은 operation=most_people|highest_occupancy 또는 의미상 같은 criterion=people|occupancy로 표현할 수 있다. 두 표현이 함께 오면 반드시 일치해야 한다. 다른 조회 종류로 바꾸려면 execute로 새 조회를 구성한다. 순위에 내부 metric을 임의 추가하는 규칙은 여전히 거부한다. 이전 조회가 없으면 추측하지 않고 안내한다.
+changes는 place/floor/at/metric/subjects/points/day/window를 허용한다. 순위 기능끼리의 기준 변경은 operation=most_people|highest_occupancy 또는 의미상 같은 criterion=people|occupancy로 표현할 수 있다. 두 표현이 함께 오면 반드시 일치해야 한다. 단일 시점 count/floor/most_people/highest_occupancy 사이의 전환을 changes.operation으로 허용한다. count에 changes.floor를 추가하면 floor로 전환한다. 장소·요일·시각을 보존하고 새 기능에 맞지 않는 이전 floor/metric/subjects는 해제한다. 순위 지표는 기능이 결정하며 순위에서 특정 층으로 전환하면 이전 순위 지표를 보존한다. changes에 새로 명시한 floor/metric 모순은 숨기지 않고 거부한다. 그 외 조회 종류로 바꾸려면 execute로 새 조회를 구성한다. 순위에 내부 metric을 임의 추가하는 규칙은 여전히 거부한다. 이전 조회가 없으면 추측하지 않고 안내한다.
 
 검증된 이전 의미 상태를 복사해 변경을 적용하고 기존 어댑터/실행 검증을 재사용한다. at/window 객체에서 일부 필드만 바꾸면 다른 필드는 유지한다. at에 basis/offset_days가 명시되면 기준을 지정한 전체 참조로 처리한다. 실패한 정정은 확정 상태를 변경하지 않는다. 기존 pending 보존/초기화 정책은 유지한다.
 
@@ -141,3 +141,8 @@ selection의 확정 상태는 읽기용 place/floor/at를 포함하므로 새 se
 평가기의 Case에 화면 분 시각과 기대 층을 넣어 장소·시점·지표뿐 아니라 실제 등록 층도 채점한다. --live --group floor-followup은 위2문장과 점유율/시각 변경을 포함한4단계다. 수정 전1/2(3호출), 수정 후4/4(5호출)를 확인했으며 후속 점유율 전환의 보정1회를 포함한다. 기본12문장 묶음과 별도다. 모든 호출은 학교 CSV/기본 평균 엔진·공개 집계 질문이고 앱의 사건 모드 숫자를 실측 재현한 것은 아니다.
 
 모의 회귀는 수정 전8실패, 수정 후 의미 경로238개/전체35묶음126,400검사와 Verify4,806시점 검사를 통과했다. 이 결과와 실제 모델의4문장 결과를 구분한다. 원문 프롬프트/응답은 Git 제외 build/semantic-evaluation/20261201-143803-841(이전),20261201-144205-176(이후)에 보관했다. 사용자 앱은 자동 재시작하지 않았다.
+
+
+## #143 층 순위 후속 보완 (2026-12-01)
+
+건물 전체·특정 층·층 순위 사이의 단일 시점 전환을 revise로 허용한다. 실제 재현은 보건의료관 인원 조회→“어디층이 사람 많음?”이며 독립 질문의 지원 여부와 구분한다. 최종 표적3/3·3호출, 모의 의미260검사/전체126,422검사 통과. 중간2/3 결과와 모델의 대상 재질문/subjects 형식 오류는 공통 결함 기록에 보존했다. 일반 자연어 정확도 보증이 아니다. 엘베 전용 연결 현황은 [별도 조사](../research/CHATBOT_ELEVATOR_GAP.md)를 따른다.

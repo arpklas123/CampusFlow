@@ -39,8 +39,41 @@ public final class SemanticChatTest implements TestSuite {
         QueryConversation.Turn placeRevision=turn(first.conversation(),"그 시간 본관으로 바꿔",new QueryScreenContext("화",900),f,model);
         check.same("장소 정정은 나머지 시각 보존",840,placeRevision.answer().getFirstQuery().getTimeMinutes());
         check.same("장소 정정 대상은 등록 객체","B",placeRevision.answer().getFirstQuery().getBuilding().getId());
+        model.response="{\"action\":\"revise\",\"changes\":{\"floor\":\"3층\"}}";
+        QueryConversation.Turn addFloor=turn(first.conversation(),"3층은?",new QueryScreenContext("화",900),f,model);
+        check.truth("전체 조회에 층 추가는 특정 층 조회",addFloor.answer().getFirstQuery()!=null&&addFloor.answer().getFirstQuery().getType()==QueryCondition.Type.FLOOR_SNAPSHOT);
+        check.same("층 추가도 원 시점 보존",840,addFloor.answer().getFirstQuery().getTimeMinutes());
+        for(String rankOperation:Arrays.asList("most_people","highest_occupancy")){
+            model.response="{\"action\":\"revise\",\"changes\":{\"operation\":"+Json.quote(rankOperation)+"}}";
+            int before=model.calls;
+            QueryConversation.Turn transition=turn(first.conversation(),"어느 층이 가장 많아?",new QueryScreenContext("화",900),f,model);
+            ValidatedQuery q=transition.answer().getFirstQuery();
+            check.truth("건물 인원에서 층 순위로 전환",q!=null&&q.getType()==QueryCondition.Type.SNAPSHOT_RANK);
+            check.same("순위 전환 장소 보존","A",q.getBuilding().getId());
+            check.same("순위 전환 요일 보존","월",q.getDay());
+            check.same("순위 전환 시각 보존",840,q.getTimeMinutes());
+            check.truth("새 순위 기능이 지표 결정",q.getMetric()==("most_people".equals(rankOperation)?QueryCondition.Metric.COUNT:QueryCondition.Metric.OCCUPANCY_RATIO));
+            check.same("유효한 전환은 보정 불필요",before+1,model.calls);
+        }
+        model.response="{\"action\":\"execute\",\"operation\":\"floor\",\"place\":\"공학관\",\"floor\":\"3층\",\"at\":\"screen\",\"metric\":\"occupancy_ratio\"}";
+        QueryConversation.Turn floorSeed=turn(new QueryConversation(),"공학관 3층 점유율",f.screen,f,model);
+        model.response="{\"action\":\"revise\",\"changes\":{\"operation\":\"most_people\"}}";
+        QueryConversation.Turn floorRank=turn(floorSeed.conversation(),"어느 층이 사람 가장 많아?",new QueryScreenContext("화",900),f,model);
+        check.truth("층 순위 전환은 이전 특정 층 한정 해제",floorRank.answer().getFirstQuery()!=null&&floorRank.answer().getFirstQuery().getSelectedFloor()==null);
+        check.truth("층 점유율에서 인원 순위로 전환",QueryCondition.Metric.COUNT==floorRank.answer().getFirstQuery().getMetric());
+        check.same("층 순위 전환도 원 시각 보존",632,floorRank.answer().getFirstQuery().getTimeMinutes());
+        for(String extra:Arrays.asList(",\"floor\":\"3층\"",",\"metric\":\"count\"",",\"sql\":\"select\"")){
+            model.response="{\"action\":\"revise\",\"changes\":{\"operation\":\"most_people\""+extra+"}}";
+            check.truth("순위 전환에서 새 모순 필드와 미허용 필드는 거부",turn(first.conversation(),"순위로 바꿔",f.screen,f,model).answer().getFirstQuery()==null);
+        }
         model.response="{\"action\":\"execute\",\"operation\":\"most_people\",\"place\":\"공학관\",\"at\":\"screen\"}";
         QueryConversation.Turn ranked=turn(new QueryConversation(),"공학관 인원 많은 층",f.screen,f,model);
+        model.response="{\"action\":\"revise\",\"changes\":{\"operation\":\"count\"}}";
+        QueryConversation.Turn wholeAgain=turn(ranked.conversation(),"건물 전체는?",f.screen,f,model);
+        check.truth("순위에서 전체 인원 전환",wholeAgain.answer().getFirstQuery()!=null&&wholeAgain.answer().getFirstQuery().getType()==QueryCondition.Type.BUILDING_COUNT);
+        model.response="{\"action\":\"revise\",\"changes\":{\"operation\":\"floor\",\"floor\":\"3층\"}}";
+        QueryConversation.Turn rankedFloor=turn(ranked.conversation(),"3층만 보면?",f.screen,f,model);
+        check.truth("순위에서 특정 층 전환",rankedFloor.answer().getFirstQuery()!=null&&rankedFloor.answer().getFirstQuery().getType()==QueryCondition.Type.FLOOR_SNAPSHOT);
         model.response="{\"action\":\"revise\",\"changes\":{\"criterion\":\"occupancy\"}}";
         QueryConversation.Turn ratioRevision=turn(ranked.conversation(),"점유율 기준으로 바꿔",new QueryScreenContext("화",900),f,model);
         check.truth("순위 지표 변경은 의미 값으로 확정",ratioRevision.answer().getFirstQuery().getMetric()==QueryCondition.Metric.OCCUPANCY_RATIO);
@@ -75,7 +108,7 @@ public final class SemanticChatTest implements TestSuite {
         int noPreviousCalls=model.calls;
         check.truth("이전 조회 없는 정정은 안내",turn(new QueryConversation(),"인원으로 바꿔",f.screen,f,model).answer().getFirstQuery()==null);
         check.same("없는 이전 조회에 보정 호출 없음",noPreviousCalls+1,model.calls);
-        for(String badPatch:Arrays.asList("{}","{\"criterion\":\"invented\"}","{\"criterion\":\"people\",\"sql\":\"select\"}","{\"operation\":\"count\"}")){
+        for(String badPatch:Arrays.asList("{}","{\"criterion\":\"invented\"}","{\"criterion\":\"people\",\"sql\":\"select\"}","{\"operation\":\"peak\"}")){
             model.response="{\"action\":\"revise\",\"changes\":"+badPatch+"}";
             check.truth("정정 필드와 값도 동일한 실행 경계로 제한",turn(ratioRevision.conversation(),"조건 정정",f.screen,f,model).answer().getFirstQuery()==null);
         }

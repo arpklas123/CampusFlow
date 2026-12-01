@@ -53,6 +53,12 @@ public final class SemanticChatEvaluation {
         new Case("floor-time", "floor-followup", "시각만 오후 두 시로", "화", 874, "공학관", "화", 840, QueryCondition.Type.FLOOR_SNAPSHOT, QueryCondition.Metric.OCCUPANCY_RATIO, "", "3층")
     };
 
+    private static final Case[] RANK_FOLLOWUPS = {
+        new Case("rank-base", "rank-followup", "지금 보건의료관에 사람 몇명있어", "화", 889, "보건의료관", "화", 889, QueryCondition.Type.BUILDING_COUNT, QueryCondition.Metric.COUNT, ""),
+        new Case("rank-followup", "rank-followup", "어디층이 사람 많음?", "목", 900, "보건의료관", "화", 889, QueryCondition.Type.SNAPSHOT_RANK, QueryCondition.Metric.COUNT, ""),
+        new Case("rank-standalone", "rank-standalone", "보건의료관에서 어느 층이 사람 가장 많아?", "화", 889, "보건의료관", "화", 889, QueryCondition.Type.SNAPSHOT_RANK, QueryCondition.Metric.COUNT, "")
+    };
+
     public static void main(String[] args) throws Exception {
         if (args.length == 0 || !"--live".equals(args[0])) {
             System.out.println("실 API는 --live를 명시해야 실행합니다. CSV/기본 평균 엔진·고정 화면·12문장·최대24호출.");
@@ -61,7 +67,7 @@ public final class SemanticChatEvaluation {
         }
         String filter = args.length == 3 && "--group".equals(args[1]) ? args[2] : "";
         if (args.length != 1 && filter.isEmpty()) throw new IllegalArgumentException("--live [--group rank] 형식으로 실행하세요.");
-        Case[] selected = "revision".equals(filter) ? REVISIONS : "floor-followup".equals(filter) ? FLOOR_FOLLOWUPS : CASES;
+        Case[] selected = "revision".equals(filter) ? REVISIONS : "floor-followup".equals(filter) ? FLOOR_FOLLOWUPS : "rank-followup".equals(filter) ? RANK_FOLLOWUPS : CASES;
         boolean known = filter.isEmpty();
         for (Case sample : selected) if (sample.group().equals(filter)) known = true;
         if (!known) throw new IllegalArgumentException("등록된 평가 그룹을 지정하세요.");
@@ -77,7 +83,8 @@ public final class SemanticChatEvaluation {
         int total = 0, correct = 0, queryCases = 0, correctQueries = 0, missingQuery = 0, noticeCases = 0, correctNotices = 0;
         QueryConversation conversation = new QueryConversation(); String group = "";
         for (Case sample : selected) {
-            if (!filter.isEmpty() && !filter.equals(sample.group())) continue;
+            if (!filter.isEmpty() && !filter.equals(sample.group())
+                    && !("rank-followup".equals(filter) && "rank-standalone".equals(sample.group()))) continue;
             total++; api.caseId = sample.id();
             if (!group.equals(sample.group())) { conversation = new QueryConversation(); group = sample.group(); }
             long start = System.nanoTime(); int before = api.calls; api.trace.setLength(0);
