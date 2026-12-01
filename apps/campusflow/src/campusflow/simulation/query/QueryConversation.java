@@ -20,6 +20,7 @@ public final class QueryConversation {
 
     private final ValidatedQuery previous;
     private final Pending pending;
+    private final SemanticConversation semantic;
 
     private record Pending(QueryCondition draft, QueryQuestion.MissingField field, String message,
                            QueryScreenContext screen) {}
@@ -31,6 +32,18 @@ public final class QueryConversation {
     private QueryConversation(ValidatedQuery previous, Pending pending) {
         this.previous = previous;
         this.pending = pending;
+        this.semantic = new SemanticConversation();
+    }
+
+    private QueryConversation(SemanticConversation semantic) {
+        this.previous = null; this.pending = null; this.semantic = semantic;
+    }
+
+    /** 앱의 자유 문장은 LLM이 해석하고 기존 조회/카드 계약으로 합류한다. */
+    public Turn answerSemantic(String question, QueryScreenContext screen, QueryPrompt prompt, QueryFlow flow,
+                               Interpreter interpreter) throws IOException, InterruptedException {
+        SemanticConversation.Turn turn = semantic.answer(question, screen, prompt, flow, interpreter);
+        return new Turn(turn.answer(), new QueryConversation(turn.conversation()));
     }
 
     public interface Interpreter {

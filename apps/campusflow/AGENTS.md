@@ -1,5 +1,10 @@
 # CampusFlow 작업 지침
 
+## LLM 중심 자유 문장 해석 (#141, 2026-11-30)
+
+[대화 계약](docs/models/CHATBOT_SEMANTIC_CONVERSATION.md)을 따른다. 앱은 QueryConversation.answerSemantic으로 LLM에 화면/이전 확정 조건/pending을 전달하고 execute/clarify/explain/unsupported를 기존 조회·카드에 연결한다. 입력 보호/실행 검증을 유지하고 일반 어휘 관문·전체 문장 중복 해석은 앱 진입 조건으로 쓰지 않는다. 기존 룰 기반 API는 비교용이다. 현재35묶음이며 입력 보호의 알려진 한계·모의 검사/실API 사례를 구분한다.
+
+
 ## 챗봇·사건 모드 통합 (2026-11-30)
 
 [통합 계약](docs/models/ELEVATOR_CHAT_INTEGRATION.md)을 따른다. 데이터(CSV/DB)와 운행(기존/사건) 옵션을 독립 해석하고 같은 엔진 생성 경로/출처 설정을 쓴다. 챗봇 분 질의 때 화면을 정각에 멈춰 맥락을 캡처하고 답변 이동은 초 커서도 갱신한다. GUI 평일 순환/09:00 조회와 실제 출발 전 미계상을 유지한다. 현재34묶음이고 아래 개별 단계 수치는 당시 기준이다.

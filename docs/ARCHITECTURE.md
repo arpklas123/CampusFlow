@@ -1,5 +1,7 @@
 # 모노레포 아키텍처
 
+2026-11-30 #141: [LLM 중심 대화 계약](../apps/campusflow/docs/models/CHATBOT_SEMANTIC_CONVERSATION.md)은 자유 문장/맥락을 SemanticConversation의 LLM action 해석으로 넘기고, Java의 실행 검증·기존 QueryService/ChatAnswer·수치 카드/이동을 재사용한다. 기존 룰 기반 API와 앱 경로를 구분한다. 범용 도구 루프·계산 엔진 변경은 포함하지 않는다.
+
 2026-11-30 통합: [챗봇·사건 모드 계약](../apps/campusflow/docs/models/ELEVATOR_CHAT_INTEGRATION.md)은 데이터 입력과 운행 모드를 독립 선택해 Main의 공통 엔진 공장으로 연결한다. 기존 질의는 분 단위를 유지하고 GUI를 같은 정각으로 맞춰 캡처한다. 사건 재생/답변 이동의 초 커서·평일 순환과 DB 설정 근거를 연결하며 비전/DB 스키마/모델 계수는 바꾸지 않는다. PR #138에 통합 수정과 검증을 함께 포함한다.
 
 2026-11-30 후속: Java 사건 모드의 [현재 상태 ETA/도착 시 선택](../apps/campusflow/docs/models/ELEVATOR_LIVE_CHOICE.md)은 LiveJourneyPlan의 구간 의도→실제 도착 CHOICE→그룹 관측의 독립 가상 실행→기존 가중 비용 비교→실제 요청/이동으로 연결한다. 계단/배차·기본 평균 대기 실행은 유지한다. 미탑승 목적층은 방향 끝층 근사로 표시하며 미래 입력/실제 콜백을 예측에 복제하지 않는다. 주간 생성 뒤 조회는 계속 읽기 전용이고 DB/비전 경계는 변경하지 않는다.

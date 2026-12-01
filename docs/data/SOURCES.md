@@ -1,5 +1,63 @@
 # CampusFlow 구현과 데이터의 자료 출처
 
+## #141 사용자 스크린샷 문장 재현 추가 (2026-11-30)
+
+사용자 제공 로컬 스크린샷2건의 일반 집계 문장을 학교 CSV/기본 평균 엔진·월17:06 고정 조건에서 재생했다. 학교 LLM4회에서 부적합 비교 필드/점유율 지표 오해석을 확인하고, 지시 보완 후4회에서 인원순 해석 등을 재확인했다. 앞선13사례와 별도이며 사건 모드 수치·모든 문장 정확도·전교 건물 순위/상대 날짜 기능 검증이 아니다. 새 외부 문헌은 추가하지 않았고 상세는 공통 품질 이력의 스크린샷 QA 절을 따른다.
+
+## #141 LLM 중심 대화 경로 구현 (2026-11-30)
+
+아래 초기 조사/간극 분석은 당시 상태다. #140 머지 `2851f6e` 위에서 [구현 계약](../../apps/campusflow/docs/models/CHATBOT_SEMANTIC_CONVERSATION.md)의 자유 문장→LLM action/조건→Java 실행 검증→기존 카드 경로를 구현했다. NLP-SEM-01~06은 의도/슬롯·맥락·평가 개념 참고, NLP-SEM-07의 서버 구조화 출력은 미사용/지원 미확인, NLP-SEM-08~12는 역할 분담/제품 사용감 참고다. 원 논문의 학습기·디코딩 알고리즘이나 AWS 내부 구현을 재현한 것은 아니다. 사용자 결정은 카드/이동 유지와 LLM 중심 해석이며,600/8000/4000자·단일 모델 호출·설명 topic·좁은 장소/HH:mm 검사 등은 프로젝트 구현 선택이다.
+
+학교 CSV/기본 평균 엔진·합성 집계 질문6개로 학교 LLM 실호출을 확인했다. 단회2.1~7.2초는 관측이며 일반 한국어 정확도/성능 보증이 아니다. 신규 모의 경계 검사60개와 실호출/GUI 검증을 구분한다. 입력의 일반 어휘 관문을 대체했지만 임의 미등록 이름/민감정보의 완전 비전송을 보장하지 않음을 계약에 명시했다. 대표 개인 조회 차단은 기존 로컬 식별/패턴 검사로 유지한다. 실제 개인정보를 전송하거나 DB 접속을 검증하지 않았으며 비밀값을 직접 열어 검증하지 않았다. 로그는 Git 제외 `apps/campusflow/build/semantic/`다.
+
+
+추가13회 실호출의 성공/실패 구분과 약1.9~11.5초 관측은 구현 계약의 추가 기록을 따른다. 초기6사례 성공을 전체 모델 정확도로 확대하지 않는다.
+
+## 챗봇 목표 대비 현황의 프로젝트 경로 검증 (2026-11-30)
+
+프로젝트 파생 확인. 기준 `origin/develop=f6aa44e`와 미병합 PR #140(`ab5853e`)을 읽고 [자연어 조사 문서의 간극 분석](../../apps/campusflow/docs/research/CHATBOT_SEMANTIC_PARSING_REFERENCES.md#8-현재-구현과-합의한-목표의-간극-2026-11-30)을 추가했다. 현재 카드/지도 이동을 유지하고 LLM 중심의 자연어 해석으로 바꾸려는 사용자 결정과 대비한 분석이다. 임시 ChatGapProbe의 원본/로그는 Git 제외 실행 worktree `develop-db-preview/apps/campusflow/build/research/`에 둔다. 학교 CSV/기본 평균 엔진과 모의 Interpreter로10입력의 직접 처리/거절/모델 진입을 확인했다. 실제 학교 LLM/DB 응답·한국어 정확도·전체 회귀 통과를 검증한 결과가 아니며 새 외부 자료/계수를 채택하지 않았다. 운영 코드는 수정하지 않았다.
+
+## AWS 웹 콘솔 Amazon Q 사례 확인 (2026-11-30)
+
+사용자가 의도한 제품 레퍼런스는 IDE 코딩 도구가 아니라 AWS Management Console의 Amazon Q Developer 대화 경험이다. 공식 공개 설명을 확인한 조사 기록이며 내부 구현을 역추정하거나 학교 API의 같은 기능 지원을 확인한 것은 아니다. 아래는 초기7건/추가공식2건과 별도 공식3건이다. IDE용 자료는 이 적용 판단의 기준으로 채택하지 않았다.
+
+| ID·자료명 | 제공 기관·기준일 | 원문·확인 범위·확인일 | 적용 후보와 한계 |
+|---|---|---|---|
+| NLP-SEM-10 · Introducing agentic capabilities for Amazon Q Developer Chat in the AWS Management Console and chat applications | AWS, 2025-06-02 공개 공지 | [원문](https://aws.amazon.com/about-aws/whats-new/2025/06/agentic-capabilities-amazon-q-developer-chat-aws-management-console-chat-applications/); 다단계 추론·복수 정보원·도구/API 선택 설명 확인2026-11-30 | 문장 한 번을 단일 조건으로 바꾸는 방식보다 필요한 조회를 선택/조합하는 읽기 전용 캠퍼스 도우미의 제품 참고. 실제 서비스의 비공개 모델/프롬프트/도구 루프 구현을 확인한 것은 아니다. |
+| NLP-SEM-11 · New and improved Amazon Q Developer experience in the AWS Management Console and chat applications | Brendan Jenkins / AWS DevOps & Developer Productivity Blog, 2025-05-30 게시 | [원문](https://aws.amazon.com/blogs/devops/new-and-improved-amazon-q-developer-experience-in-the-aws-management-console/); 리소스 관계/설정/여러 정보원 분석·문제 해결 소개 확인2026-11-30 | 시스템 문서 설명과 현재 리소스 조회/분석을 같은 대화에서 다루는 경험을 참고. 캠퍼스의 모델 설명·상태 조회·결과 비교로 대응하는 것은 프로젝트 제안이며 원인 추정의 검증 근거가 아니다. |
+| NLP-SEM-12 · Amazon Q Developer in console is now the AWS assistant | AWS, 2026-11-05 공개 공지 | [원문](https://aws.amazon.com/about-aws/whats-new/2026/11/q-developer-renamed-aws-assistant/); 콘솔/모바일 제품 이름 변경 공지 확인2026-11-30 | 사용자가 지칭한 콘솔 제품과 현재 명칭 대응에만 참고. SDK/서비스 도입이나 IDE 제품 지원 상태와 혼동하지 않는다. |
+
+적용 검토는 [자연어 의미 해석 조사](../../apps/campusflow/docs/research/CHATBOT_SEMANTIC_PARSING_REFERENCES.md)의 AWS 콘솔 사례 절에 기록한다. 기존 #141을 다단계 실행기 구현으로 확정 확대하지 않았으며 도구 범위/비용은 별도 설계 판단이다.
+
+## 서비스형 챗봇의 LLM·실행 분리 사례 추가 확인 (2026-11-30)
+
+초기 자연어 의미 해석 조사7건에 이은 공식 문서2건의 별도 확인이다. 상태는 조사/설계 참고·미구현이며 시장 점유율이나 업계 전체의 빈도를 입증하는 자료는 아니다.
+
+| ID·자료명 | 제공 기관·기준 | 원문·확인 범위·확인일 | 적용 후보와 한계 |
+|---|---|---|---|
+| NLP-SEM-08 · Designing the Logic Behind Conversations | Rasa 공식 문서; 발행일 미표기, 확인본2026-11-30 | [원문](https://rasa.com/docs/learn/concepts/dialogue-management); How dialogue management works/Anatomy of a flow 확인, 2026-11-30 | CALM은 LLM이 대화 의도를 내부 명령으로 표현하고 대화 관리기가 정해진 업무 흐름/백엔드를 실행한다. LLM 이해와 실행 로직을 분리하는 실제 제품 설계 사례로 참고한다. Rasa 도입·모든 문장 경로 하드코딩·우리 정확도 검증을 뜻하지 않는다. |
+| NLP-SEM-09 · Tool use with Claude | Anthropic 공식 문서; 발행일 미표기, 확인본2026-11-30 | [원문](https://platform.claude.com/docs/en/agents-and-tools/tool-use/overview); client tool의 schema/tool_use/tool_result 왕복 예제 확인, 2026-11-30 | 모델이 도구/매개변수를 선택하고 앱이 실행 결과를 돌려주어 답변하는 패턴의 사례다. 우리 JSON 조회 조건은 역할 분담이 유사하나 네이티브 tool calling과 동일한 구현은 아니다. 학교 API의 tool calling 지원이나 Claude 도입은 확인/결정하지 않았다. |
+
+적용 문서는 [자연어 의미 해석 참고 조사](../../apps/campusflow/docs/research/CHATBOT_SEMANTIC_PARSING_REFERENCES.md)의 사례 비교 절이다. 자유 대화·문서 검색·서비스 도구 실행을 구분하는 설명에만 사용하고 운영 코드는 바꾸지 않았다.
+
+## 챗봇 자연어 의미 해석 전환 참고 조사 (2026-11-30)
+
+**상태: 조사 완료·설계 후보, 운영 코드 미적용.** 사용자는 허용 어휘 중심의 질문 수용에서 자연어 의미 해석으로 전환할 근거 조사와 이슈화를 요청했다. 코드 기준은 `develop=f6aa44e`다. 조사/개선 이슈는 [#141](https://github.com/arpklas123/CampusFlow/issues/141)이다. 상세 검토는 [자연어 의미 해석 참고 조사](../../apps/campusflow/docs/research/CHATBOT_SEMANTIC_PARSING_REFERENCES.md)를 따른다. 아래 7건은 논문6편/공식 문서1건이며, 서지정보와 원문의 해당 절을 구분해 확인했다. 기존 구현의 근거 상태를 소급 변경하거나 우리 한국어/학교 API 정확도를 검증한 자료로 취급하지 않는다.
+
+| ID·자료명 | 저자/제공 기관·연도/기준 | 원문·확인 범위·확인일 | 적용 후보와 한계 |
+|---|---|---|---|
+| NLP-SEM-01 · Semantic Parsing for Task Oriented Dialog using Hierarchical Representations | Sonal Gupta, Rushin Shah, Mrinal Mohit, Anuj Kumar, Mike Lewis; EMNLP2018, ACL | [서지](https://aclanthology.org/D18-1300/) / [PDF](https://aclanthology.org/D18-1300.pdf); 서지·초록·§2 표현/실행 구조 확인, 2026-11-30 | 문헌 참고. 질문을 의도와 슬롯으로 구성하는 개념을 QueryCondition 후보 설계에 참고한다. 원 논문의 계층 트리/학습기/영어 데이터는 도입하지 않았으며 우리 JSON 설계나 한국어 정확도의 직접 검증이 아니다. |
+| NLP-SEM-02 · Constrained Language Models Yield Few-Shot Semantic Parsers | Richard Shin 외9명; EMNLP2021, ACL | [서지](https://aclanthology.org/2021.emnlp-main.608/) / [PDF](https://aclanthology.org/2021.emnlp-main.608.pdf); 서지·초록·§2–3 방법/제약 디코딩·논의 해당 부분 확인, 2026-11-30 | 문헌 참고. 자연 발화를 제한된 의미 표현으로 변환하는 few-shot 접근의 근거다. 원 방법은 영어형 canonical utterance와 제약 디코딩을 사용한다. 학교 API에 프롬프트와 JSON 파서만 붙여 같은 방법/성능을 구현했다고 주장하지 않는다. |
+| NLP-SEM-03 · Grammar-Constrained Decoding for Structured NLP Tasks without Finetuning | Saibo Geng, Martin Josifoski, Maxime Peyrard, Robert West; EMNLP2023, ACL | [서지](https://aclanthology.org/2023.emnlp-main.674/) / [PDF](https://aclanthology.org/2023.emnlp-main.674.pdf); 서지·초록·§2 문법/입력 의존 제약·§4 CP/Table3 확인, 2026-11-30 | 문헌 참고. 입력 문장 어휘 제한과 모델 출력 구조 제한을 구분한다. 입력별 후보 집합 제약도 참고 대상이다. 형식 유효성과 과제 정확도는 별도이며, 학교 서버의 토큰 디코딩 제어 가능 여부는 미확인이다. |
+| NLP-SEM-04 · Task-Oriented Dialogue as Dataflow Synthesis | Jacob Andreas 외; TACL2020, MIT Press/ACL, 8:556–571 | [서지](https://aclanthology.org/2020.tacl-1.36/) / [PDF](https://aclanthology.org/2020.tacl-1.36.pdf); 서지·초록·§2/§4–6 reference/revision·실패 후 확인 해당 부분 확인, 2026-11-30 | 문헌 참고. 이전 조건 참조·일부 조건 수정·누락 확인을 구조화한 대화 상태로 다루는 개념을 참고한다. 전체 dataflow 그래프나 프로그램 합성 실행기는 과한 도입 후보로 보류한다. 현재 QueryConversation의 조건 상태를 확장하는 것은 프로젝트 판단이다. |
+| NLP-SEM-05 · An Evaluation Dataset for Intent Classification and Out-of-Scope Prediction | Stefan Larson 외10명; EMNLP-IJCNLP2019, ACL | [서지](https://aclanthology.org/D19-1131/) / [PDF](https://aclanthology.org/D19-1131.pdf); 서지·초록·§3.3 지표/§4 결과 확인, 2026-11-30 | 문헌 참고. 지원 의도 정확도와 범위 밖 질문 거절 성능을 따로 평가하는 기준이다. 영어150의도 분류 자료이며 한국어 프라이버시 필터·개인정보 차단 정확도의 근거가 아니다. 데이터셋/분류기를 내려받거나 학습하지 않았다. |
+| NLP-SEM-06 · KLUE: Korean Language Understanding Evaluation | Sungjoon Park 외; NeurIPS Datasets and Benchmarks2021 | [서지](https://datasets-benchmarks-proceedings.neurips.cc/paper/2021/hash/98dce83da57b0395e163467c9dae521b-Abstract-round2.html) / [PDF](https://datasets-benchmarks-proceedings.neurips.cc/paper/2021/file/98dce83da57b0395e163467c9dae521b-Paper-round2.pdf); 저자/학회·초록·Table1 및 §2 KLUE-DST/JGA/slot micro F1 확인, 2026-11-30 | 문헌 참고·한국어 평가 자료. 한국어 대화 상태의 슬롯-값 쌍과 턴 전체 일치율/슬롯별 지표를 캠퍼스 평가 설계에 참고한다. WoS의 여행 도메인과 우리 캠퍼스·운행 질의는 다르다. KLUE 모델/데이터를 도입하거나 학교 LLM 성능을 측정하지 않았다. |
+| NLP-SEM-07 · Structured Outputs, vLLM 공식 문서 | vLLM 프로젝트; 발행일 미표기, latest 문서 확인본 기준2026-11-30 | [공식 원문](https://docs.vllm.ai/en/latest/features/structured_outputs/); Online Serving의 json/grammar/response_format 예제 확인, 2026-11-30 | 공식 기술 문서·조건부 구현 참고. 서버 측 JSON Schema/문법 제약 기능 후보다. 학교 API의 서버 종류·버전·response_format 지원은 미확인이다. 예제의 Python/OpenAI SDK는 도입하지 않고 기존 Java HTTP 유지가 우선이다. latest 문서는 변할 수 있다. |
+
+사용자 결정 추가(2026-11-30): 자유 문장 의미 해석·맥락·확인 질문은 LLM 중심으로 설계하고 Java는 실행 계약/등록값 검증과 계산을 맡는다. 입력 어휘 관문과 중복 의도 추론을 대체하는 방향이며 문헌의 실증 결과로 취급하지 않는다.
+
+적용 후보: QueryPrompt/QueryQuestion/QueryConversation의 질문 해석과 QueryJsonParser/QueryValidator/QueryFlow의 검증 경계를 재설계한다. QueryService/SimulationEngine의 숫자 계산은 유지한다. 구현 전 한국어 동의 표현·문장 변형·누락/모호성·후속 질문·지원 밖/개인 조회의 평가셋과 외부 전송 범위를 확정해야 한다. 임의 SQL/모델 생성 수치·자가 보고 confidence를 실행 허가로 쓰는 정책은 채택하지 않았다. 논문별 학습·데이터·구현 코드를 실행하지 않았고 실 API 시험도 하지 않았다.
+
 ## 챗봇·사건 모드 통합 결정 (2026-11-30)
 
 사용자가 최신 develop의 LLM 통합과 엘베를 우선 로컬 수정/검증하도록 요청했고, 검증 후 기존 PR #138에 함께 포함하도록 요청했다. [통합 계약](../../apps/campusflow/docs/models/ELEVATOR_CHAT_INTEGRATION.md)은 `develop=6a34d0d`/`elevator=75576d6` 코드와 기존 계약을 대조한 프로젝트 설계다. 데이터/운행 옵션 분리·DB 설정 버전의 사건 CSV 포함·분 질의 시 화면 정각 정렬·평일 순환/09:00 조회를 연결했다. 새로운 외부 문헌/현장 수치나 모델 계수는 채택하지 않았다. 확인일2026-11-30이며 실제 DB/학교 LLM 실호출은 하지 않고 합성 입력과 학교 CSV로 검증한다. 앞선 끝층 근사·면적80%·상하행 가중치의 근거/한계는 유지한다.

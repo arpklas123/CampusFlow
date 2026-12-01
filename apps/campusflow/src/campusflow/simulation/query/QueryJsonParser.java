@@ -27,7 +27,26 @@ public final class QueryJsonParser {
     }
 
     QueryRequest parseRequest(String json, boolean questionUsesScreenTime) {
-        Map<String, Object> values = read(json);
+        return parseRequest(read(json), questionUsesScreenTime);
+    }
+
+    QueryRequest parseRequest(Map<String, Object> values, boolean questionUsesScreenTime) {
+        if ("series".equals(values.get("query_type"))) {
+            Object days = values.remove("days"), times = values.remove("times");
+            if (!(days instanceof List) || !(times instanceof List) || ((List<?>) days).size() < 2
+                    || ((List<?>) days).size() > 8 || ((List<?>) days).size() != ((List<?>) times).size())
+                throw new IllegalArgumentException("시점 목록은 같은 길이의 요일/시각 2~8개가 필요합니다.");
+            if (values.containsKey("day") || values.containsKey("time") || values.containsKey("use_screen_time"))
+                throw new IllegalArgumentException("시점 목록에 단일 시점을 함께 지정할 수 없습니다.");
+            List<QueryCondition> conditions = new ArrayList<QueryCondition>();
+            for (int i = 0; i < ((List<?>) days).size(); i++) {
+                Map<String, Object> point = new HashMap<String, Object>(values);
+                point.put("query_type", values.containsKey("floor") ? "floor_snapshot" : "building_count");
+                point.put("day", ((List<?>) days).get(i)); point.put("time", ((List<?>) times).get(i));
+                conditions.add(parse(point, false));
+            }
+            return new QueryRequest(conditions, null);
+        }
         if (!"time_range".equals(values.get("query_type"))) {
             return QueryRequest.single(parse(values, questionUsesScreenTime));
         }
@@ -41,7 +60,7 @@ public final class QueryJsonParser {
         return QueryRequest.range(start, end);
     }
 
-    private Map<String, Object> read(String json) {
+    Map<String, Object> read(String json) {
         if (json == null || json.length() > MAX_LENGTH) {
             throw new IllegalArgumentException("조회 조건 JSON 길이가 올바르지 않습니다.");
         }
