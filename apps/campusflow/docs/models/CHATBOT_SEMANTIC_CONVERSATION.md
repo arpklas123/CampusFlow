@@ -34,6 +34,7 @@ SwingWorker / QueryConversation.answerSemantic
 | --- | --- | --- |
 | campus_summary | 전체 집계 인원과 구성. at | [전체 읽기 계약](CHATBOT_CAMPUS_VIEWS.md) |
 | campus_rank | 전체 층/계단/보행로 1위. at, subjects 하나, 선택 metric/criterion | 같은 스냅샷의 전체 범위 비교 |
+| route_compare | 같은 건물 계단/직통 승강기 시간 비교. place/from_floor/to_floor/at, 선택 arrive_by | [기존 엔진 재사용 계약](CHATBOT_ROUTE_COMPARISON.md) |
 | elevator | 전체/건물/등록 호기 현황. at, 선택 place/car | 사건 상태와 평균 이용 수요 구분 |
 | count | 건물 인원. place, at; 특정 floor 동반 시 층 조회 | BUILDING_COUNT 또는 FLOOR_SNAPSHOT, targets=floor |
 | building_rank | 등록 강의동 전체의 인원/점유율 1위. at, 선택 metric 또는 criterion | 앱이 전체 등록 강의동 조건 구성, 단일 스냅샷에서 정렬 |
@@ -48,7 +49,7 @@ SwingWorker / QueryConversation.answerSemantic
 
 place는 등록 이름/별칭 또는 @screen/@previous다. Java의 기존 등록 장소 검증기를 통해 객체로 연결한다. 카탈로그는 모든 등록 장소명과 별칭을 중복 제거한 목록으로 제공하며 ID 객체/중복 설명을 전송하지 않는다. 후보를 일부만 골라 누락시키는 검색 단계는 이번에 도입하지 않았다.
 
-subjects는 순위 기능에만 허용하며 기본 floor, 명시적으로 요구한 경우 stair/walk를 포함한다. most_people/highest_occupancy의 metric은 기능 의미로 확정하므로 모델이 추가한 metric은 거부한다. building_rank는 metric=count/occupancy_ratio 또는 criterion=people/occupancy를 허용하며 둘을 쓰면 일치해야 한다. floor를 포함한 비순위 조회의 생략 metric은 count이며, 명시 metric은 count/occupancy_ratio 중 하나여야 한다. 점유율 요청/문맥을 이어받으려면 모델이 occupancy_ratio를 명시한다. 내부 조회 파서의 필수 metric 검사는 유지하며 의미 어댑터에서 기본값을 채운다. 건물 전체/보행로는 기존 count 제한을 유지한다. 복수 건물 직접 비교·임의 호출 ETA·추천/원인 진단·문장으로 직접 화면 이동은 추가하지 않았다.
+subjects는 순위 기능에만 허용하며 기본 floor, 명시적으로 요구한 경우 stair/walk를 포함한다. most_people/highest_occupancy의 metric은 기능 의미로 확정하므로 모델이 추가한 metric은 거부한다. building_rank는 metric=count/occupancy_ratio 또는 criterion=people/occupancy를 허용하며 둘을 쓰면 일치해야 한다. floor를 포함한 비순위 조회의 생략 metric은 count이며, 명시 metric은 count/occupancy_ratio 중 하나여야 한다. 점유율 요청/문맥을 이어받으려면 모델이 occupancy_ratio를 명시한다. 내부 조회 파서의 필수 metric 검사는 유지하며 의미 어댑터에서 기본값을 채운다. 건물 전체/보행로는 기존 count 제한을 유지한다. 같은 건물의 직통 승강기/계단 예상 시간은 route_compare로 지원한다. 개인 피로·취향 추천, 복수 건물·환승 비교, 원인 진단과 직접 화면 이동은 지원하지 않는다.
 
 ## 시간 참조와 상태
 
@@ -181,4 +182,6 @@ selection의 확정 상태는 읽기용 place/floor/at를 포함하므로 새 se
 
 사용자 QA에서 이동수단 추천 질문을 LLM이 임의의 대안 비교 선택지로 되묻고, 동의 답변 뒤 실행할 수 없는 compare 조건을 만들었다. 현재 확인 문구는 앱이 소유한다. missing의 허용 값은 place/floor/at/day/clock/points/window/car/metric/subjects이며 기능별로 제한한다. 기능 자체가 불분명할 때만 operation=query,missing=[scope]다. count에 floor, elevator에 ETA 등 부적합한 확인 슬롯과 자유 message를 거부하고 최대1회 형식 보정을 거친다. 원래 요청과 확인 당시 화면을 보존하는 pending 규칙은 유지한다.
 
-미지원의 짧은 동의/재요청에는 직전 거절 맥락을 전달하지만 지원되는 새 질문으로 사용자가 명시 전환하면 정상 실행한다. 의미 분류 자체는 여전히 모델이 담당하며 모든 미지원 문장을 자동 판별했다는 보장은 아니다. 승강기/계단 시간 비교의 실제 지원은 별도 후속 작업으로 진행한다.
+미지원의 짧은 동의/재요청에는 직전 거절 맥락을 전달하지만 지원되는 새 질문으로 사용자가 명시 전환하면 정상 실행한다. 의미 분류 자체는 여전히 모델이 담당하며 모든 미지원 문장을 자동 판별했다는 보장은 아니다. 승강기/계단 시간 비교는 후속 [이동 시간 계약](CHATBOT_ROUTE_COMPARISON.md)으로 지원한다. 당시 확인 문구 변경과 계산부 연결 기록은 구분한다.
+
+route_compare 후속 확인은 clarify의 basis=previous/changes 또는 revise의 누락 조건 경로로 들어간다. Java가 확정 경로와 변경 중인 요일을 draft로 보관하고 시각 보완만 합친다. basis=new인 새 질문은 이전 대상을 이어받지 않는다. 상세는 CHATBOT_ROUTE_COMPARISON.md를 따른다.

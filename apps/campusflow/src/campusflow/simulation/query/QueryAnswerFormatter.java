@@ -7,6 +7,73 @@ import java.util.List;
 
 /** 검증된 조회 결과만으로 만드는 화면용 정형 한국어 답변. */
 public final class QueryAnswerFormatter {
+    String summarizeRoute(RouteComparisonResult result, String placeDisplayName) {
+        RouteComparisonRequest r=result.request();
+        String heading=r.day()+"요일 "+campusflow.model.Schedule.formatTime(r.departureMinute())+" 출발 · "+placeDisplayName+" "+r.origin().getDisplayLabel()+" → "+r.destination().getDisplayLabel()+". ";
+        if(r.origin()==r.destination())return heading+"같은 층이므로 층간 이동이 필요 없습니다.";
+        if(r.answer()!=RouteComparisonRequest.Answer.COMPARE) {
+            if(result.elevatorSeconds()==null)return heading+"승강기 예상 시간은 미정입니다.";
+            return heading+switch(r.answer()) {
+                case WAIT -> "승강기 예상 대기시간은 "+seconds(result.waitingSeconds())+"입니다. 시뮬레이션 예측입니다.";
+                case ARRIVAL -> "승강기"+arrival(r,result.elevatorSeconds())+"입니다. 시뮬레이션 예측입니다.";
+                case TRAVEL -> "승강기 예상 소요시간은 "+seconds(result.elevatorSeconds())+"입니다. 시뮬레이션 예측입니다.";
+                default -> throw new IllegalArgumentException();
+            };
+        }
+        if(result.stairSeconds()==null || result.elevatorSeconds()==null)return heading+"일부 경로의 예상 시간이 미정이어서 어느 수단이 빠른지 확정할 수 없습니다.";
+        double difference=result.elevatorSeconds()-result.stairSeconds();
+        return heading+"예상 소요시간은 계단 "+seconds(result.stairSeconds())+", 승강기 "+seconds(result.elevatorSeconds())+"입니다. "
+                +(Math.abs(difference)<0.05?"시간 기준으로 비슷합니다.":(difference>0?"계단이":"승강기가")+" 약 "+seconds(Math.abs(difference))+" 빠릅니다.")
+                +" 시뮬레이션 시간 기준 비교입니다.";
+    }
+    String formatRoute(RouteComparisonResult result) {
+        RouteComparisonRequest r=result.request();
+        if(r.origin()==r.destination())return "같은 층이므로 층간 이동이 필요 없습니다. 교실까지의 층내 이동은 이 비교에 포함하지 않습니다.";
+        if(r.answer()!=RouteComparisonRequest.Answer.COMPARE) {
+            if(result.elevatorSeconds()==null)return result.elevatorReason();
+            return switch(r.answer()) {
+                case WAIT -> "예상 대기 "+seconds(result.waitingSeconds());
+                case ARRIVAL -> "승강기"+arrival(r,result.elevatorSeconds());
+                case TRAVEL -> "승강기 "+seconds(result.elevatorSeconds())+" (대기 "+seconds(result.waitingSeconds())+")";
+                default -> throw new IllegalArgumentException();
+            };
+        }
+        StringBuilder out=new StringBuilder("계단: ").append(result.stairSeconds()==null?"미정 · "+result.stairReason():seconds(result.stairSeconds()));
+        if(result.stairSeconds()!=null)out.append(arrival(r,result.stairSeconds()));
+        out.append("\n승강기: ");
+        if(result.elevatorSeconds()==null)out.append("미정 · ").append(result.elevatorReason());
+        else {
+            out.append(seconds(result.elevatorSeconds())).append(" (대기 ").append(seconds(result.waitingSeconds())).append(")")
+                    .append(arrival(r,result.elevatorSeconds()));
+        }
+        return out.toString();
+    }
+    String routeAssumptions(RouteComparisonResult result) {
+        RouteComparisonRequest r=result.request();
+        if(r.origin()==r.destination())return "";
+        StringBuilder out=new StringBuilder();
+        if(result.elevatorSeconds()!=null)out.append("승강기 호기 ").append(result.elevatorId()).append(" · 탑승 시작~하차 완료 ")
+                .append(seconds(result.ridingSeconds())).append('\n');
+        if(r.answer()==RouteComparisonRequest.Answer.COMPARE)out.append("\n계단은 등록 등가 거리 / 보행속도 ").append(String.format(java.util.Locale.ROOT,"%.2f",RouteComparisonService.WALKING_SPEED))
+                .append("m/s 기준입니다. 개인 체력·피로, 계단 혼잡 지연, 승강장까지 별도 접근 거리는 반영하지 않습니다.");
+        if(result.eventMode())out.append("\n승강기는 출발 시점에 알려진 호기 상태·대기열만 복제한 가상 1인 예측입니다. 미래 신규 호출은 제외하고 미탑승 목적층 ")
+                .append(result.unknownDestinations()).append("건은 호출 방향 끝층으로 근사합니다. 실제 도착을 보장하지 않습니다.");
+        else out.append("\n승강기는 등록 평균 대기·주행·문 시간의 고정 시나리오이며 현재 대기열 기반 예측이 아닙니다.");
+        if(r.answer()==RouteComparisonRequest.Answer.COMPARE)out.append("\n같은 건물 안의 계단 경로와 양쪽 층에 정차하는 직통 승강기를 비교합니다. 환승·건물 간 경로는 제외합니다.");
+        return out.toString();
+    }
+    private static String seconds(double seconds) { return String.format(java.util.Locale.ROOT,"%.1f초",seconds); }
+    private static String arrival(RouteComparisonRequest r,double duration) {
+        long value=(long)Math.ceil(r.departureMinute()*60.0+duration);
+        String clock=String.format(java.util.Locale.ROOT,"%02d:%02d:%02d",value%86400/3600,value%3600/60,value%60);
+        String text=" · 예상 도착 "+(value>=86400?"다음 날 ":"")+clock;
+        if(r.deadlineMinute()!=null) {
+            double slack=r.deadlineMinute()*60.0-r.departureMinute()*60.0-duration;
+            text+=" · 도착 기한 "+campusflow.model.Schedule.formatTime(r.deadlineMinute())+" 대비 "+seconds(Math.abs(slack))+(slack>=0?" 여유":" 초과");
+        }
+        return text;
+    }
+
     /** 비교 결과의 방향만 짧게 요약한다. 정확한 수치와 출처는 별도 근거로 제공한다. */
     public String summarizeComparison(QueryComparisonResult result) {
         ValidatedQuery first = result.getFirst().getQuery();

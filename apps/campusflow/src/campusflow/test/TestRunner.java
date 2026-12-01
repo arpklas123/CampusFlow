@@ -60,6 +60,8 @@ public class TestRunner {
         suites.add(new QueryTest());
         suites.add(new SemanticChatTest());
         suites.add(new CampusViewsTest());
+        suites.add(new ElevatorObservedEtaTest());
+        suites.add(new RouteComparisonTest());
 
         int totalChecks = 0;
         int failedSuites = 0;

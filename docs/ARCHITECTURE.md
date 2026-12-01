@@ -1,5 +1,7 @@
 # 모노레포 아키텍처
 
+2026-12-01 후속: [챗봇 시간 비교](../apps/campusflow/docs/models/CHATBOT_ROUTE_COMPARISON.md)는 LLM의 route_compare 조건을 검증한 뒤 기존 RouteFinder/Link 시간과 관측 상태를 복원한 독립 Session.estimate로 연결한다. 실제 학생의 가중 선택 비용과 시간 기준 비교를 구분하며 원본 운행은 변경하지 않는다. 출발/도착 기한을 구분하고 기존 카드/등록 목적층 이동을 재사용한다.
+
 2026-12-01 #143 후속: [전체 읽기 계약](../apps/campusflow/docs/models/CHATBOT_CAMPUS_VIEWS.md)은 CampusReadRequest/Result로 학교 전체 요약·전체 층/계단/보행로 순위·엘베 현황을 기존 엔진의 같은 스냅샷에 연결한다. 전체를 뜻하는 가짜 건물이나 운행 부작용 없이 기존 카드와 실제 등록 대상 이동을 재사용한다. 사건 탑승과 평균 수요/미제공 상태를 구분하며 시간 기준·DB/비전·운행 수식 경계는 유지한다.
 
 

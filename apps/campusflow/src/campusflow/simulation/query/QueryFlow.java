@@ -178,6 +178,19 @@ public final class QueryFlow {
         return executeRequest(request, screen, null, false);
     }
 
+    RouteComparisonRequest validateRoute(RouteComparisonRequest request) { return service.validateRoute(request); }
+    Floor resolveRouteFloor(Building building,String floor) { return validator.resolveFloor(building,floor); }
+    private ChatAnswer routeAnswer(RouteComparisonRequest request) {
+        RouteComparisonResult result=service.compareRoute(request);
+        String json="{\"query_type\":\"floor_snapshot\",\"building_id\":"+campusflow.io.Json.quote(request.building().getId())
+                +",\"floor\":"+campusflow.io.Json.quote(request.destination().getLabel())+",\"day\":"+campusflow.io.Json.quote(request.day())
+                +",\"time\":"+campusflow.io.Json.quote(Schedule.formatTime(request.departureMinute()))+",\"targets\":[\"floor\"],\"metric\":\"count\"}";
+        ValidatedQuery navigation=validator.validate(parser.parse(json),null);
+        String detail=formatter.formatRoute(result);
+        String assumptions=formatter.routeAssumptions(result);
+        return new ChatAnswer(formatter.summarizeRoute(result,navigation.getPlaceDisplayName()),detail+"\n"+assumptions,navigation,null,null,detail,List.of(),assumptions);
+    }
+
     CampusReadRequest validateRead(CampusReadRequest view) { return service.validateRead(view); }
     Building resolveReadPlace(String text) { return validator.resolveBuilding(text); }
     campusflow.model.Elevator resolveReadCar(String id) { return service.resolveReadCar(id); }
@@ -229,6 +242,7 @@ public final class QueryFlow {
 
     private ChatAnswer executeRequest(QueryRequest request, QueryScreenContext screen, QueryQuestion question,
                                       boolean fromModel) throws InterruptedException {
+        if (request.route() != null) return routeAnswer(request.route());
         if (request.view() != null) return readAnswer(request.view());
         List<ValidatedQuery> queries = new ArrayList<ValidatedQuery>();
         for (QueryCondition condition : request.conditions()) {
@@ -457,6 +471,7 @@ public final class QueryFlow {
         private final QueryEvidenceRow leadEvidence;
         private final String comparisonValues;
         private final List<SnapshotSection> snapshotSections;
+        private final String details;
 
         ChatAnswer(String summary, String evidence) {
             this(summary, evidence, null, null);
@@ -479,6 +494,11 @@ public final class QueryFlow {
 
         private ChatAnswer(String summary, String evidence, ValidatedQuery firstQuery, ValidatedQuery secondQuery,
                            QueryEvidenceRow leadEvidence, String comparisonValues, List<SnapshotSection> snapshotSections) {
+            this(summary,evidence,firstQuery,secondQuery,leadEvidence,comparisonValues,snapshotSections,"");
+        }
+        private ChatAnswer(String summary,String evidence,ValidatedQuery firstQuery,ValidatedQuery secondQuery,
+                           QueryEvidenceRow leadEvidence,String comparisonValues,List<SnapshotSection> snapshotSections,String details) {
+            this.details=details;
             this.summary = summary;
             this.evidence = evidence;
             this.firstQuery = firstQuery;
@@ -492,9 +512,10 @@ public final class QueryFlow {
 
         ChatAnswer withContext(String context) {
             return new ChatAnswer(context + "\n" + summary, evidence, firstQuery, secondQuery, leadEvidence,
-                    comparisonValues, snapshotSections);
+                    comparisonValues, snapshotSections,details);
         }
         public String getEvidence() { return evidence; }
+        public String getDetails() { return details; }
         public ValidatedQuery getFirstQuery() { return firstQuery; }
         public ValidatedQuery getSecondQuery() { return secondQuery; }
         public QueryEvidenceRow getLeadEvidence() { return leadEvidence; }

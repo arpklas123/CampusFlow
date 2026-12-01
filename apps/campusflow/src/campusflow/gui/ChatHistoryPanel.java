@@ -194,6 +194,17 @@ final class ChatHistoryPanel extends JPanel {
             JPanel destinations = new JPanel();
             destinations.setLayout(new BoxLayout(destinations, BoxLayout.Y_AXIS));
             destinations.setOpaque(false);
+            if(!answer.getDetails().isBlank()) {
+                final MessageText details=new MessageText(answer.getDetails(),Theme.MUTED,12,290);
+                details.setVisible(false);
+                final JButton toggle=button("계산 기준 보기 ▾",false);
+                toggle.addActionListener(new ActionListener(){public void actionPerformed(ActionEvent event){
+                    boolean visible=!details.isVisible();details.setVisible(visible);
+                    toggle.setText(visible?"계산 기준 접기 ▴":"계산 기준 보기 ▾");
+                    destinations.revalidate();destinations.repaint();
+                }});
+                destinations.add(toggle);destinations.add(details);destinations.add(Box.createVerticalStrut(4));
+            }
             addDestination(destinations, first, second != null);
             addDestination(destinations, second, true);
             if (destinations.getComponentCount() > 0) result.add(destinations, BorderLayout.SOUTH);

@@ -128,6 +128,14 @@ public final class QueryService {
         return new QueryResult(point, snapshot, floors, stairs, walks, dataContext, queryId);
     }
 
+    public RouteComparisonRequest validateRoute(RouteComparisonRequest request) {
+        return new RouteComparisonService(campus,engine).validate(request);
+    }
+    public RouteComparisonResult compareRoute(RouteComparisonRequest request) {
+        requireKnownDataOrigin();
+        return new RouteComparisonService(campus,engine).compare(request);
+    }
+
     CampusReadRequest validateRead(CampusReadRequest view) {
         if (view == null || view.kind() == null || !campusflow.model.Days.all().contains(view.day()) || "일".equals(view.day()))
             throw new IllegalArgumentException("월요일부터 토요일 중 조회 시점을 알려주세요.");

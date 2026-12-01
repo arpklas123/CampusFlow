@@ -111,10 +111,10 @@ public final class SemanticChatTest implements TestSuite {
             check.truth("임의 확인 문장/미지원 기능/불필요한 조건은 노출하지 않음",rejected.getFirstQuery()==null&&!rejected.getSummary().contains("비교해 드릴까요"));
         }
         model.response="{\"action\":\"unsupported\",\"reason\":\"route_choice\"}";
-        QueryConversation.Turn declined=turn(new QueryConversation(),"승강기가 나아 계단이 나아?",f.screen,f,model);
-        check.truth("미지원 이유는 앱의 구체적 안내",declined.answer().getSummary().contains("도착 마감 시각")&&declined.answer().getSummary().contains("아직 지원하지 않습니다"));
+        QueryConversation.Turn declined=turn(new QueryConversation(),"내 체력에 승강기가 나아 계단이 나아?",f.screen,f,model);
+        check.truth("미지원 이유는 앱의 구체적 안내",declined.answer().getSummary().contains("개인 체력")&&declined.answer().getSummary().contains("지원하지 않습니다"));
         QueryConversation.Turn follow=turn(declined.conversation(),"ㅇㅇ 비교좀",new QueryScreenContext("화",900),f,model);
-        check.truth("거절한 요청을 짧은 동의 해석 맥락에 전달",model.prompt.contains("직전미지원요청={")&&model.prompt.contains("승강기가 나아 계단이 나아?")&&model.prompt.contains("\"clock\":\"10:32\""));
+        check.truth("거절한 요청을 짧은 동의 해석 맥락에 전달",model.prompt.contains("직전미지원요청={")&&model.prompt.contains("내 체력에 승강기가 나아 계단이 나아?")&&model.prompt.contains("\"clock\":\"10:32\""));
         check.truth("짧은 재요청도 없는 비교 실행 안 함",follow.answer().getFirstQuery()==null);
         model.response=count("공학관","\"screen\"");
         QueryConversation.Turn fresh=turn(follow.conversation(),"공학관 지금 인원",f.screen,f,model);

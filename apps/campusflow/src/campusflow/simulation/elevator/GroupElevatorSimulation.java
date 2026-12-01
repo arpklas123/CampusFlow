@@ -216,6 +216,24 @@ public final class GroupElevatorSimulation {
         return distance == 0 ? a.elevator.getId().compareTo(b.elevator.getId()) : distance;
     }
 
+    /** 임의 관측 시점의 읽기 전용 가상 호출. 원 운행/계측을 바꾸거나 관측 이후 실제 요청을 읽지 않는다. */
+    public ElevatorEtaEstimate estimateAt(double now, campusflow.model.Floor origin, campusflow.model.Floor destination, double accessSeconds) {
+        double start=group.getMembers().get(0).getSettings().getStartSeconds();
+        if(!Double.isFinite(now)||now<start||!Double.isFinite(accessSeconds)||accessSeconds<0||!Double.isFinite(now+accessSeconds))
+            throw new IllegalArgumentException("운행 시작 이후 관측 시각과 유한한 접근 시간이 필요합니다.");
+        Session observed=new Session(group,new SingleCarSimulation.Timeline(now));
+        String id="@query";
+        Set<String> ids=new HashSet<String>();
+        for(int i=0;i<observed.live.size();i++){
+            LiveCar target=observed.live.get(i);
+            cars.get(target.member.getElevator().getId()).restoreObservedTo(target.builder,now);
+            target.outstanding=target.builder.waiting.size()+target.builder.riders.size();
+            ids.addAll(target.builder.passengers.keySet());
+        }
+        while(ids.contains(id))id+="#";
+        return observed.estimate(now,new ElevatorRequest(id,now+accessSeconds,origin,destination));
+    }
+
     public ElevatorGroup getGroup() { return group; }
     /** 탈락한 정차층 조합의 예측 호출까지 포함한 생성 중 연산 계측. */
     public long getPredictionCount() { return predictionCount; }

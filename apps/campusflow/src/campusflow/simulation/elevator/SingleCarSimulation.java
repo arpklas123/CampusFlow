@@ -147,6 +147,50 @@ public final class SingleCarSimulation {
         }
     }
 
+    /** 완료 기록에서 관측 시점의 상태만 복원한다. 미래 요청/숨은 대기 목적층/학생 콜백은 복사하지 않는다. */
+    void restoreObservedTo(Builder target, double now) {
+        if (!Double.isFinite(now) || now < settings.getStartSeconds() || target.elevator != elevator
+                || target.boardingCapacity != boardingCapacity || !target.passengers.isEmpty())
+            throw new IllegalArgumentException("같은 등록 호기의 빈 상태와 운행 시작 이후 관측 시각이 필요합니다.");
+        int low=0,high=frames.size();
+        while(low<high){int middle=(low+high)>>>1;if(frames.get(middle).time<=now)low=middle+1;else high=middle;}
+        Frame frame=frames.get(Math.max(0,low-1));
+        target.floor=target.stops.indexOf(frame.floor);target.direction=frame.direction;target.phase=frame.phase;
+        target.time=now;target.carEndSeconds=now;target.frames.clear();target.frames.add(frame);
+        for(ElevatorRide ride:rides){
+            ElevatorRequest request=ride.getRequest();
+            if(request.getRequestedSeconds()>now||ride.getArrivedSeconds()<=now)continue;
+            if(ride.getBoardedSeconds()<=now){
+                Passenger copy=new Passenger(request,null);copy.boarded=ride.getBoardedSeconds();
+                target.riders.add(copy);target.passengers.put(request.getId(),copy);
+            }else{
+                ElevatorHallCall call=request.getHallCall();
+                Floor assumed=call.getDirection()==ElevatorHallCall.Direction.UP?target.stops.get(target.stops.size()-1):target.stops.get(0);
+                Passenger copy=new Passenger(new ElevatorRequest(call.getRequestId(),call.getRequestedSeconds(),call.getOrigin(),assumed),null);
+                target.waiting.add(copy);target.passengers.put(copy.request.getId(),copy);
+            }
+        }
+        Collections.sort(target.riders,new Comparator<Passenger>(){public int compare(Passenger a,Passenger b){
+            int boarded=Double.compare(a.boarded,b.boarded);return boarded!=0?boarded:target.compareRequests(a,b);
+        }});
+        // 이미 시작된 물리 사건의 잔여 단계만 예약한다. 아직 도착하지 않은 실제 호출은 예약하지 않는다.
+        Kind next;Passenger passenger=null;int destination=-1;double until;
+        switch(frame.phase){
+            case IDLE:return;
+            case MOVING:next=Kind.ARRIVE;until=frame.until;destination=target.stops.indexOf(frame.target);break;
+            case OPENING:next=Kind.OPENED;until=frame.time+settings.getDoorOpenSeconds();break;
+            case UNLOADING:next=Kind.ALIGHTED;until=frame.time+settings.getAlightingSeconds();passenger=target.departing();
+                if(passenger==null)throw new IllegalStateException("관측 중 하차 승객이 없습니다.");break;
+            case BOARDING:next=Kind.BOARDED;until=frame.time+settings.getBoardingSeconds();
+                for(Passenger rider:target.riders)if(rider.boarded==frame.time&&rider.request.getOrigin()==frame.floor){passenger=rider;break;}
+                if(passenger==null)throw new IllegalStateException("관측 중 승차 승객이 없습니다.");break;
+            case CLOSING:next=Kind.CLOSED;until=frame.time+settings.getDoorCloseSeconds();break;
+            default:throw new IllegalStateException("관측할 수 없는 차량 단계입니다.");
+        }
+        if(!Double.isFinite(until)||until<now)throw new IllegalStateException("관측 상태의 잔여 사건 시각이 올바르지 않습니다.");
+        target.schedule(until,next,passenger,destination);
+    }
+
     private static final class Frame {
         final double time, until;
         final ElevatorCarSnapshot.Phase phase;

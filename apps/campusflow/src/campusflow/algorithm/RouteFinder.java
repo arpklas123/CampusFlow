@@ -15,6 +15,7 @@ import java.util.PriorityQueue;
 public class RouteFinder {
     private final Campus campus;
     private final double walkingSpeed;
+    private final campusflow.model.Building onFootBuilding;
     private final Map<Floor, Map<Floor, Link>> previousByOrigin;
     private final Map<Floor, Map<Floor, Double>> distanceByOrigin;
 
@@ -23,11 +24,22 @@ public class RouteFinder {
     }
 
     public RouteFinder(Campus campus, double walkingSpeed) {
+        this(campus,walkingSpeed,null);
+    }
+
+    /** 같은 건물의 등록 WALK/STAIR만 기존 탐색으로 비교한다. 전체 캠퍼스 재계산은 하지 않는다. */
+    public static RouteFinder withinBuildingOnFoot(Campus campus, campusflow.model.Building building, double speed) {
+        if(campus==null || building==null || campus.getBuilding(building.getId())!=building || !Double.isFinite(speed) || speed<0.1)
+            throw new IllegalArgumentException("등록 건물과 유한한 보행 속도가 필요합니다.");
+        return new RouteFinder(campus,speed,building);
+    }
+    private RouteFinder(Campus campus, double walkingSpeed, campusflow.model.Building onFootBuilding) {
+        this.onFootBuilding=onFootBuilding;
         this.campus = campus;
         this.walkingSpeed = Math.max(0.1, walkingSpeed);
         Map<Floor, Map<Floor, Link>> previous = new HashMap<Floor, Map<Floor, Link>>();
         Map<Floor, Map<Floor, Double>> distances = new HashMap<Floor, Map<Floor, Double>>();
-        for (Floor origin : campus.getFloors()) {
+        for (Floor origin : onFootBuilding==null?campus.getFloors():onFootBuilding.getFloors()) {
             Search search = search(origin);
             previous.put(origin, Collections.unmodifiableMap(search.previous));
             distances.put(origin, Collections.unmodifiableMap(search.physical));
@@ -92,6 +104,7 @@ public class RouteFinder {
         for (int i = 0; i + 1 < route.size(); i++) {
             Link best = null;
             for (Link link : campus.findLinks(route.get(i), route.get(i + 1))) {
+                if(!allowed(link))continue;
                 if (best == null || link.getRoutingCost(walkingSpeed) < best.getRoutingCost(walkingSpeed)) {
                     best = link;
                 }
@@ -100,6 +113,11 @@ public class RouteFinder {
             result.add(best);
         }
         return Collections.unmodifiableList(result);
+    }
+
+    private boolean allowed(Link link) {
+        return onFootBuilding==null || link.getType()!=campusflow.model.LinkType.ELEVATOR
+                && link.getFrom().getBuilding()==onFootBuilding && link.getTo().getBuilding()==onFootBuilding;
     }
 
     private Search search(Floor origin) {
@@ -116,6 +134,7 @@ public class RouteFinder {
             Step current = queue.remove();
             if (current.cost > distance.get(current.floor)) continue;
             for (Link link : campus.getAdjacentLinks(current.floor)) {
+                if(!allowed(link))continue;
                 Floor next = link.getOther(current.floor);
                 double cost = link.getRoutingCost(walkingSpeed);
                 if (!Double.isFinite(cost) || cost < 0) {
