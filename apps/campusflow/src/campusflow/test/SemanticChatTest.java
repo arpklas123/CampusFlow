@@ -13,9 +13,73 @@ import java.util.Collections;
 /** 모의 해석 응답으로 의미 계약·참조·실행·상태를 검사한다. 한국어 모델 정확도 검사는 별도다. */
 public final class SemanticChatTest implements TestSuite {
     public String getName() { return "LLM 의미 계약·참조 확정·대화 상태"; }
+    private static void buildingRankRegressions(Assertions check, Fixture f) throws Exception {
+        Fake model=new Fake(); QueryScreenContext activeScreen=new QueryScreenContext("월",840);
+        model.response="{\"action\":\"execute\",\"operation\":\"building_rank\",\"at\":\"screen\"}";
+        QueryConversation.Turn ranked=turn(new QueryConversation(),"짐 사람 가장 많은건물이 어디얌",activeScreen,f,model);
+        check.truth("구어체 건물 순위도 엔진 결과 제공",ranked.answer().getFirstQuery()!=null);
+        check.truth("범위는 등록 강의동으로 표시",ranked.answer().getSummary().contains("등록 강의동"));
+        if(ranked.answer().getFirstQuery()==null) return;
+        ValidatedQuery winner=ranked.answer().getFirstQuery();
+        int expected=-1;
+        for(Building b:f.campus.getBuildings()) if(b.isLecture()) expected=Math.max(expected,f.engine.snapshotAt("월",840).getOccupancy().getBuildingCount(b));
+        check.same("건물 순위는 실제 재실 최대값",expected,ranked.answer().getLeadEvidence().getCount());
+        check.same("건물 카드 대상과 승자 일치",winner.getBuilding().getId(),ranked.answer().getLeadEvidence().getTargetId());
+        model.response="{\"action\":\"execute\",\"operation\":\"most_people\",\"place\":\"@previous\",\"at\":\"previous\"}";
+        QueryConversation.Turn floors=turn(ranked.conversation(),"거긴 어느층이 많아",new QueryScreenContext("화",900),f,model);
+        if(ranked.answer().getSnapshotSections().get(0).rows().size()==1){
+            check.truth("단일 1위 건물 후속은 유효",floors.answer().getFirstQuery()!=null);
+            check.same("1위 건물 후속의 장소 유지",winner.getBuilding().getId(),floors.answer().getFirstQuery().getBuilding().getId());
+            check.same("1위 건물 후속의 원 시점 유지",840,floors.answer().getFirstQuery().getTimeMinutes());
+            check.truth("모델에도 확정 1위 전달",model.prompt.contains("이전답변단일1위=\""+winner.getBuilding().getName()+"\""));
+        } else check.truth("공동1위는 대상 재확인",floors.answer().getFirstQuery()==null);
+        model.response="{\"action\":\"revise\",\"changes\":{\"criterion\":\"occupancy\"}}";
+        QueryConversation.Turn ratio=turn(ranked.conversation(),"점유율로는",new QueryScreenContext("화",900),f,model);
+        check.truth("건물 순위도 기준 정정 허용",ratio.answer().getSummary().contains("점유율이 가장 높은"));
+        check.same("건물 순위 기준 정정은 시점 유지",840,ratio.answer().getFirstQuery().getTimeMinutes());
+        for(String extra:Arrays.asList(",\"place\":\"공학관\"",",\"floor\":\"3층\"",",\"subjects\":[\"walk\"]",",\"metric\":\"made_up\"")){
+            model.response="{\"action\":\"execute\",\"operation\":\"building_rank\",\"at\":\"screen\""+extra+"}";
+            check.truth("전체 건물 순위에 특정 대상과 잘못된 값 주입 거부",turn(new QueryConversation(),"건물 순위",activeScreen,f,model).answer().getFirstQuery()==null);
+        }
+        model.response="{\"action\":\"execute\",\"operation\":\"building_rank\",\"criterion\":\"occupancy\",\"at\":{\"basis\":\"screen\"}}";
+        check.truth("건물 순위 기준 동의 표현과 기준 시각 생략 정규화",turn(new QueryConversation(),"점유율이 가장 높은 건물",activeScreen,f,model).answer().getSummary().contains("점유율이 가장 높은"));
+        model.response="{\"action\":\"execute\",\"operation\":\"count\",\"place\":\"공학관\",\"floor\":\"3층\",\"at\":\"screen\"}";
+        QueryConversation.Turn countedFloor=turn(new QueryConversation(),"공학관 3층 몇명임",activeScreen,f,model);
+        check.truth("인원 기능에 층 조건이 있으면 특정 층으로 확정",countedFloor.answer().getFirstQuery()!=null&&countedFloor.answer().getFirstQuery().getSelectedFloor()==f.campus.getFloor("A-3F"));
+        model.response="{\"action\":\"revise\",\"changes\":{\"metric\":\"occupancy_ratio\"}}";
+        QueryConversation.Turn countedRatio=turn(countedFloor.conversation(),"그 층 점유율로",f.screen,f,model);
+        check.truth("정규화한 층 조회도 후속 지표 변경 보존",countedRatio.answer().getFirstQuery()!=null&&countedRatio.answer().getFirstQuery().getSelectedFloor()==f.campus.getFloor("A-3F")&&countedRatio.answer().getFirstQuery().getMetric()==QueryCondition.Metric.OCCUPANCY_RATIO);
+        model.response="{\"action\":\"execute\",\"operation\":\"building_rank\",\"metric\":\"count\",\"criterion\":\"occupancy\",\"at\":\"screen\"}";
+        check.truth("건물 순위 기준 모순은 거부",turn(new QueryConversation(),"건물 순위",activeScreen,f,model).answer().getFirstQuery()==null);
+        model.response="{\"action\":\"execute\",\"operation\":\"building_rank\",\"at\":\"screen\"}";
+        QueryConversation.Turn empty=turn(new QueryConversation(),"사람 가장 많은 건물",f.screen,f,model);
+        check.truth("전부 0명일 때 임의 승자 없음",empty.answer().getFirstQuery()==null&&empty.answer().getSummary().contains("모두 0명"));
+        Student sa=new Student("S-A","","",1,f.campus.getFloor("A-1F"),1);
+        sa.getTimeTable().add(new Schedule("월",780,900,f.campus.getFloor("A-3F"),"",""));
+        Student sb=new Student("S-B","","",1,f.campus.getFloor("B-1F"),1);
+        sb.getTimeTable().add(new Schedule("월",780,900,f.campus.getFloor("B-1F"),"",""));
+        SimulationEngine tieEngine=new SimulationEngine(f.campus,Arrays.asList(sa,sb));
+        QueryFlow tieFlow=new QueryFlow(new QueryValidator(f.campus,new CampusLayout()),new QueryService(f.campus,tieEngine,tieEngine.getCongestionAnalyzer(),QueryDataContext.testFixture(),new CampusLayout()));
+        QueryConversation.Turn tied=new QueryConversation().answerSemantic("인원 가장 많은 건물",activeScreen,f.prompt,tieFlow,model);
+        check.truth("건물 공동1위는 모두 표시",tied.answer().getSnapshotSections().get(0).rows().size()==2&&tied.answer().getSummary().contains("공동 1위"));
+        model.response="{\"action\":\"execute\",\"operation\":\"most_people\",\"place\":\"@previous\",\"at\":\"previous\"}";
+        QueryConversation.Turn ambiguous=tied.conversation().answerSemantic("거긴 몇층",activeScreen,f.prompt,tieFlow,model);
+        check.truth("공동1위의 지시어는 임의 선택하지 않음",ambiguous.answer().getFirstQuery()==null&&ambiguous.answer().getSummary().contains("조회할 건물"));
+        model.response="{\"action\":\"revise\",\"changes\":{\"metric\":\"occupancy_ratio\"}}";
+        QueryConversation.Turn tieMetric=tied.conversation().answerSemantic("점유율 기준으로",activeScreen,f.prompt,tieFlow,model);
+        check.truth("공동1위라도 전체 순위 지표 변경은 건물 지정 불필요",tieMetric.answer().getFirstQuery()!=null&&tieMetric.answer().getFirstQuery().getBuilding()==f.b);
+        model.response="{\"action\":\"revise\",\"changes\":{\"operation\":\"count\",\"place\":\"공학관\"}}";
+        QueryConversation.Turn tieNamed=tied.conversation().answerSemantic("공학관으로 보면",activeScreen,f.prompt,tieFlow,model);
+        check.truth("공동1위 뒤 명시 건물은 그대로 적용",tieNamed.answer().getFirstQuery()!=null&&tieNamed.answer().getFirstQuery().getBuilding()==f.a);
+
+        model.response="{\"action\":\"execute\",\"operation\":\"building_rank\",\"at\":{\"day\":\"월\",\"clock\":\"23:59\"}}";
+        check.truth("전체 건물 순위도 엔진 시간 범위 검증",turn(new QueryConversation(),"건물 순위",activeScreen,f,model).answer().getFirstQuery()==null);
+    }
+
     public void run(Assertions check) throws Exception {
         Fixture f=new Fixture(); Fake model=new Fake();
         reviewRegressions(check,f);
+        buildingRankRegressions(check,f);
         model.response=count("공학관",point("월","14:00"));
         QueryConversation.Turn first=turn(new QueryConversation(),"월요일 14:00 공학관 몇 명쯤 있을까?",f.screen,f,model);
         check.same("일반 입력은 모델에 한 번 전달",1,model.calls);

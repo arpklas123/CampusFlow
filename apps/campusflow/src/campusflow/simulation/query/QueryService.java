@@ -128,6 +128,29 @@ public final class QueryService {
         return new QueryResult(point, snapshot, floors, stairs, walks, dataContext, queryId);
     }
 
+    record BuildingRank(List<QueryEvidenceRow> rows) { }
+
+    /** 등록 강의동의 같은 스냅샷을 비교한다. LLM은 후보나 숫자를 만들지 않는다. */
+    BuildingRank rankBuildings(List<ValidatedQuery> queries, QueryCondition.Metric metric) {
+        requireKnownDataOrigin();
+        if (queries.isEmpty()) throw new IllegalArgumentException("비교할 등록 강의동이 없습니다.");
+        ValidatedQuery first = queries.get(0);
+        checkTimeRange(first.getTimeMinutes());
+        SimulationSnapshot snapshot = engine.snapshotAt(first.getDay(), first.getTimeMinutes());
+        List<QueryEvidenceRow> rows = new ArrayList<QueryEvidenceRow>();
+        for (ValidatedQuery q : queries) {
+            if (q.getType() != QueryCondition.Type.BUILDING_COUNT || !q.getBuilding().isLecture()
+                    || !q.getDay().equals(first.getDay()) || q.getTimeMinutes() != first.getTimeMinutes())
+                throw new IllegalArgumentException("건물 순위는 등록 강의동의 같은 시점만 비교합니다.");
+            Building building = q.getBuilding();
+            rows.add(new QueryEvidenceRow(building.getId(), q.getPlaceDisplayName(),
+                    snapshot.getOccupancy().getBuildingCount(building), building.getCapacity(), building.getCapacity() > 0,
+                    analyzer.getBuildingRatio(building, snapshot.getOccupancy()),
+                    analyzer.analyzeBuilding(building, snapshot.getOccupancy()), 0));
+        }
+        return new BuildingRank(rank(rows, metric));
+    }
+
     int getDayStartMinutes() { return engine.getDayStartMinutes(); }
 
     int getDayEndMinutes() { return engine.getDayEndMinutes(); }

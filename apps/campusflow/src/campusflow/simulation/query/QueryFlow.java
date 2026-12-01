@@ -178,6 +178,40 @@ public final class QueryFlow {
         return executeRequest(request, screen, null, false);
     }
 
+    List<String> semanticBuildings() { return validator.semanticBuildings(); }
+
+    private ChatAnswer buildingRankAnswer(List<ValidatedQuery> queries, String metricText) {
+        QueryCondition.Metric metric;
+        if ("count".equals(metricText)) metric = QueryCondition.Metric.COUNT;
+        else if ("occupancy_ratio".equals(metricText)) metric = QueryCondition.Metric.OCCUPANCY_RATIO;
+        else throw new IllegalArgumentException("건물 순위 지표를 확인해 주세요.");
+        QueryService.BuildingRank result = service.rankBuildings(queries, metric);
+        boolean hasPeople = false;
+        for (QueryEvidenceRow row : result.rows()) if (row.getCount() > 0) hasPeople = true;
+        if (!hasPeople) return new ChatAnswer("해당 시점 등록 강의동의 재실 인원이 모두 0명입니다.", "");
+        List<QueryEvidenceRow> leaders = new ArrayList<QueryEvidenceRow>();
+        for (QueryEvidenceRow row : result.rows()) if (row.getRank() == 1
+                && (metric == QueryCondition.Metric.COUNT ? row.getCount() > 0 : row.isRatioAvailable())) leaders.add(row);
+        if (leaders.isEmpty()) return new ChatAnswer("해당 시점 등록 강의동의 재실 인원이 모두 0명이거나 비교할 점유율이 없습니다.", "");
+        QueryEvidenceRow lead = leaders.get(0);
+        ValidatedQuery destination = null;
+        for (ValidatedQuery q : queries) if (q.getBuilding().getId().equals(lead.getTargetId())) { destination = q; break; }
+        StringBuilder summary = new StringBuilder(destination.getDay()).append("요일 ")
+                .append(Schedule.formatTime(destination.getTimeMinutes())).append(" 기준 등록 강의동 중 ")
+                .append(metric == QueryCondition.Metric.COUNT ? "재실 인원이 가장 많은 건물은 " : "점유율이 가장 높은 건물은 ");
+        for (int i = 0; i < leaders.size(); i++) {
+            if (i > 0) summary.append(", ");
+            QueryEvidenceRow row = leaders.get(i);
+            summary.append(row.getDisplayName()).append(" (").append(row.getCount()).append("명");
+            if (row.isRatioAvailable()) summary.append(String.format(Locale.ROOT, ", %.1f%%", row.getRatio() * 100));
+            summary.append(')');
+        }
+        summary.append(leaders.size() > 1 ? "입니다. 공동 1위입니다." : "입니다.");
+        summary.append(" 건물 소속 층의 재실 인원을 비교한 시뮬레이션 결과입니다.");
+        return new ChatAnswer(summary.toString(), "등록 강의동 " + queries.size() + "개를 같은 시점으로 비교했습니다.",
+                destination, null, lead, "", List.of(new SnapshotSection(QueryCondition.Target.FLOOR, leaders)));
+    }
+
     ChatAnswer answerContext(QueryCondition condition, QueryScreenContext screen) {
         return singleAnswer(validateCondition(condition, screen));
     }
@@ -198,6 +232,7 @@ public final class QueryFlow {
                 question.verify(validator, first, screen);
             }
         }
+        if (request.buildingRanking()) return buildingRankAnswer(queries, request.rankingMetric());
         if (request.endMinute() != null) return rangeAnswer(first, request.endMinute());
         if (queries.size() > 1) return seriesAnswer(queries, question);
         return singleAnswer(first);
