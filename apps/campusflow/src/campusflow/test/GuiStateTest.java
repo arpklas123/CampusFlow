@@ -223,8 +223,8 @@ public class GuiStateTest implements TestSuite {
         QueryFlow.ChatAnswer answer = new QueryConversation().answerSemantic("Hall0 1층 혼잡도 좀 볼까?",
                 screen, prompt, flow, new QueryConversation.Interpreter() {
                     @Override public String interpret(String ignored) {
-                        return "{\"action\":\"execute\",\"query_type\":\"floor_snapshot\",\"building_id\":\"B0\",\"floor\":\"F0\","
-                                + "\"day\":\"화\",\"time\":\"10:35\",\"metric\":\"occupancy_ratio\",\"targets\":[\"floor\"]}";
+                        return "{\"action\":\"execute\",\"operation\":\"floor\",\"place\":\"Hall0\",\"floor\":\"F0\","
+                                + "\"at\":{\"day\":\"화\",\"clock\":\"10:35\"},\"metric\":\"occupancy_ratio\"}";
                     }
                 }).answer();
         call(history, "showAnswer", QueryFlow.ChatAnswer.class, answer);

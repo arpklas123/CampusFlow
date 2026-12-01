@@ -1,5 +1,34 @@
 # CampusFlow 구현과 데이터의 자료 출처
 
+## #142 의미 인터페이스 분리 적용 기록 (2026-12-01)
+
+프로젝트 파생/사용자 결정. 현재/제안 비교 HTML 검토 후 기존 PR #142에서 의미 해석과 내부 조회 구성의 분리를 구현했다. 적용 코드: SemanticPrompt·SemanticQueryAdapter·SemanticConversation·QueryPrompt·QueryJsonParser, 검사/평가: SemanticChatTest·SemanticChatEvaluation·GuiStateTest, 현행 계약: apps/campusflow/docs/models/CHATBOT_SEMANTIC_CONVERSATION.md. 자료 확인일2026-12-01.
+
+아래 OpenAI Function calling의 ‘이미 아는 인자는 코드에서 채우기’와 Rasa CALM의 이해/실행 분리 개념을 역할 설계에 참고했다. API/SDK·CALM 모델·서버 제약 디코딩은 도입하지 않았으며 일반 Chat Completions의 의미 JSON/Java 변환이다. offset -6~6·질문600/pending1200/기본프롬프트6800/API8000/응답4000자·중첩8·보정1회·12문장/24호출 평가는 프로젝트 구현 선택이고 문헌 권장 수치를 적용한 것이 아니다.
+
+고정 실 API 평가는10/12→11/12→최종11/12이며 ‘점유율 말고 사람 수로’ 정정 오류1건이 남는다. 최종 프롬프트3235~3647자 관측은 범용 한국어 정확도나 지연 보증이 아니다. 모의 계약 회귀·CSV/평균 엔진 실 모델 평가·Vision/파이프라인 검증을 구분하며 상세는 공통 결함 기록을 따른다. 새 외부 의존성/DB 접근/실제 개인정보 전송 없음. 이전 상태 기록은 당시 시점이며 이 절은 이번 적용 상태를 갱신한다.
+
+## 제안 구조의 제품 선례 재확인 (2026-12-01)
+
+사용자 질문에 따라 의미 해석과 실행 분리의 제품 선례를 원문으로 재확인했다. 현재 코드와 제안 모두 LLM→Java 실행이라는 큰 틀은 같으며, 제안은 의미 인터페이스·참조 확정·실패 분류를 더 분리하는 프로젝트 설계안이다. 아래 제품과 동일한 구현/모델 성능을 구현했거나 도입하기로 결정한 것은 아니다.
+
+| 자료명 | 제공 기관·발행 정보 | 원문·확인일 | 적용 범위·한계 |
+| --- | --- | --- | --- |
+| Introduction to CALM / Dialogue Understanding | Rasa 공식 Learning Center; 문서 발행일 미표기 | https://learning.rasa.com/rasa-pro/introduction-to-calm/ · https://learning.rasa.com/rasa-pro/dialogue-understanding/ · 2026-12-01 본문 확인 | NLP-SEM-08의 추가 공식 근거. LLM이 대화 맥락을 명령/슬롯으로 표현하고 정해진 flows/업무 API가 실행하는 제품 설계 선례다. 우리 peak_time/day reference/whole_day 규격은 이 제품의 규격을 그대로 복사한 것이 아니다. |
+| command-generator-llama-3.1-8b-instruct Model Card | Rasa 공식 모델 배포 계정; 모델 카드 발행일 미확인 | https://huggingface.co/rasa/command-generator-llama-3.1-8b-instruct/blob/main/README.md · 2026-12-01 설명/한계/평가 지표 확인 | 대화→명령(예: StartFlow/SetSlot) 모델이 실제 배포된 구체적 선례. 문서상 영어에서만 시험, 다른 언어 미시험·결과표 미기재라 한국어 성능·정량 개선 근거로 쓰지 않는다. 모델 다운로드/실행/의존성 추가 없음. |
+| Generative versus deterministic | Google Cloud Dialogflow CX 공식 문서; 발행일 미표기, 확인본 기준2026-12-01 | https://docs.cloud.google.com/dialogflow/cx/docs/generative-deterministic · 2026-12-01 본문 확인 | 언어 이해와 응답/대화 흐름의 생성형·결정형 제어를 조합하는 제품 설계 비교. 모든 의도 이해가 LLM이거나 우리 의미 변환 단계와 동일하다고 확대하지 않는다. AWS 콘솔 Q 내부 구현의 근거도 아니다. |
+
+OpenAI function calling의 앱 실행/이미 아는 인자는 코드로 채우기 권고는 아래 일반 설계 비교 절을 따른다. 이번 적용은 사용자 설명과 비교 HTML의 해석 근거이며 운영 코드에 변경 없음.
+
+## 앱 기능 보조 챗봇의 일반 설계 비교 (2026-12-01)
+
+설명/설계 검토용 조사이며 이번 작업에서 운영 코드에 적용하지 않았다. 아래 자료는 우리 학교 API의 기능 지원·한국어 의미 정확도·현재 수치의 검증 자료가 아니다.
+
+| 자료명 | 제공 기관·발행 정보 | 원문·확인일 | 적용 범위·한계 |
+| --- | --- | --- | --- |
+| Function calling | OpenAI 공식 API 문서; 발행일 미표기, 확인본 기준2026-12-01 | https://developers.openai.com/api/docs/guides/function-calling · 2026-12-01 원문 tool calling 흐름/Best practices/Strict mode 확인 | 모델의 도구·인자 선택과 앱 실행 분리, 이미 아는 인자는 코드에서 채우기, 간결한 도구 인터페이스를 사용자 설명/후속 설계 비교에 참고. strict는 구조 준수이며 의미 정답 보증이 아니다. 학교 서버의 tool calling/strict 지원은 미확인. OpenAI SDK/서비스 신규 도입은 결정하지 않았다. |
+| Building effective agents | Anthropic Engineering; 2024-12-19 | https://www.anthropic.com/research/building-effective-agents · 2026-12-01 원문 workflow/agent 구분·단순 구성 권고 확인 | 제한된 앱 조회는 명시적 workflow부터 시작한다는 설계 비교에 참고. 글 자체가 이후 도구 환경 변화 주석을 포함하며 최신 플랫폼 도입 근거로 확대하지 않는다. 우리 구조 추천은 프로젝트 판단이며 업계 보급률 조사 결과가 아니다. |
+
 ## #142 상대 요일 QA 적용 (2026-12-01)
 
 프로젝트 파생/사용자 QA 자료. 로컬 스크린샷의 ‘내일 이시간쯤’ 재질문을 재현했다. 월~일 7일 순서의 ±2일 상대 요일과 참조 화면 시각을 제공하는 것은 프로젝트 주간 시간표 조회 정책이며 실제 달력/실측 예측 자료가 아니다. 적용: SemanticConversation·SemanticChatTest·대화 계약. 35/35묶음126,247검사와 Verify를 확인했으며 최종 평균 엔진/학교 CSV 실호출4문장 중3건 카드 실행·일요일1건 실행 차단(일반 안내)을 확인했다. 중간 오류/취소 사례와 모의 검사를 구분하며 상세는 공통 결함 기록을 따른다. 외부 자료/의존성 추가 없음, 기존 NLP-SEM 문헌의 적용 상태는 유지한다.

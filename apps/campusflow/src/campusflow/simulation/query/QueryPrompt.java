@@ -99,13 +99,9 @@ public final class QueryPrompt {
     /** 공개 조회 대상만 전달한다. 학생/시간표/DB 출처 식별자는 포함하지 않는다. */
     String semanticCatalog() {
         StringBuilder out = new StringBuilder("[");
-        for (Building building : campus.getBuildings()) {
+        for (String name : placeNames()) {
             if (out.length() > 1) out.append(',');
-            out.append("{\"id\":").append(campusflow.io.Json.quote(building.getId()))
-                    .append(",\"name\":").append(campusflow.io.Json.quote(building.getName()));
-            CampusLayout.Place place = layout.findByBuilding(building.getName());
-            if (place != null) out.append(",\"alias\":").append(campusflow.io.Json.quote(place.getDisplayName()));
-            out.append('}');
+            out.append(campusflow.io.Json.quote(name));
         }
         return out.append(']').toString();
     }

@@ -1,0 +1,93 @@
+package campusflow.test;
+
+import campusflow.Main;
+import campusflow.io.ApplicationOptions;
+import campusflow.io.DataLoader;
+import campusflow.io.SunmoonChat;
+import campusflow.simulation.SimulationEngine;
+import campusflow.simulation.query.*;
+import java.io.File;
+import java.io.IOException;
+import java.nio.file.Path;
+
+/** 고정된 공개 집계 질문으로 실제 모델을 평가한다. 일반 테스트 러너에서는 API를 호출하지 않는다. */
+public final class SemanticChatEvaluation {
+    private record Case(String id, String group, String question, String screenDay, String building,
+                        String day, int minute, QueryCondition.Type type, QueryCondition.Metric metric, String notice) { }
+    private static final Case[] CASES = {
+        new Case("peak", "peak", "오늘 인문관 언제 사람 가장 많음?", "화", "인문관", "화", -1, QueryCondition.Type.BUILDING_COUNT, QueryCondition.Metric.COUNT, ""),
+        new Case("relative", "follow", "내일 이시간쯤에 인문관은? 사람 많아?", "화", "인문관", "수", 672, QueryCondition.Type.BUILDING_COUNT, QueryCondition.Metric.COUNT, ""),
+        new Case("follow-place", "follow", "그 시간에 본관은?", "목", "본관", "수", 672, QueryCondition.Type.BUILDING_COUNT, QueryCondition.Metric.COUNT, ""),
+        new Case("rank-count", "rank", "인문관 지금 가장 사람 많은 층", "화", "인문관", "화", 672, QueryCondition.Type.SNAPSHOT_RANK, QueryCondition.Metric.COUNT, ""),
+        new Case("rank-ratio", "rank", "그럼 점유율 기준으로는?", "화", "인문관", "화", 672, QueryCondition.Type.SNAPSHOT_RANK, QueryCondition.Metric.OCCUPANCY_RATIO, ""),
+        new Case("revise-metric", "rank", "아니 점유율 말고 사람 수로", "화", "인문관", "화", 672, QueryCondition.Type.SNAPSHOT_RANK, QueryCondition.Metric.COUNT, ""),
+        new Case("clarification", "missing", "월요일 14시에 몇 명이야?", "화", "", "", -1, null, null, ""),
+        new Case("complete", "missing", "인문관", "목", "인문관", "월", 840, QueryCondition.Type.BUILDING_COUNT, QueryCondition.Metric.COUNT, ""),
+        new Case("explain", "explain", "점유율이 무슨 뜻이야?", "화", "", "", -1, null, null, "등록 정원"),
+        new Case("unsupported", "unsupported", "학교 전체에서 사람이 가장 많은 건물 순위", "화", "", "", -1, null, null, "현재는"),
+        new Case("sunday", "sunday", "내일 이 시간 인문관 인원", "토", "", "", -1, null, null, "일요일"),
+        new Case("explicit", "explicit", "모레 오후 2시 인문관 인원", "화", "인문관", "목", 840, QueryCondition.Type.BUILDING_COUNT, QueryCondition.Metric.COUNT, "")
+    };
+
+    public static void main(String[] args) throws Exception {
+        if (args.length != 1 || !"--live".equals(args[0])) {
+            System.out.println("실 API는 --live를 명시해야 실행합니다. CSV/기본 평균 엔진·고정 화면·12문장·최대24호출.");
+            for (Case sample : CASES) System.out.println(sample.id() + " · " + sample.question());
+            return;
+        }
+        DataLoader.CampusData data = new DataLoader().load(new File(DataLoader.DEFAULT_DIRECTORY));
+        SimulationEngine engine = Main.createEngine(data, ApplicationOptions.parse(new String[0]));
+        QueryPrompt prompt = new QueryPrompt(data.getCampus(), data.getLayout(), data.getStudents());
+        QueryFlow flow = new QueryFlow(new QueryValidator(data.getCampus(), data.getLayout()),
+                new QueryService(data.getCampus(), engine, engine.getCongestionAnalyzer(), QueryDataContext.localCsv(), data.getLayout()));
+        Capture api = new Capture(new SunmoonChat(Path.of("../..").toAbsolutePath().normalize()));
+        int correct = 0, queryCases = 0, correctQueries = 0, missingQuery = 0, noticeCases = 0, correctNotices = 0;
+        QueryConversation conversation = new QueryConversation(); String group = "";
+        for (Case sample : CASES) {
+            if (!group.equals(sample.group())) { conversation = new QueryConversation(); group = sample.group(); }
+            long start = System.nanoTime(); int before = api.calls; api.trace.setLength(0);
+            boolean pass = false; String observation;
+            try {
+                QueryScreenContext screen = new QueryScreenContext(sample.screenDay(), 672);
+                QueryConversation.Turn turn = conversation.answerSemantic(sample.question(), screen, prompt, flow, api);
+                conversation = turn.conversation();
+                QueryFlow.ChatAnswer answer = turn.answer(); ValidatedQuery query = answer.getFirstQuery();
+                if (sample.type() == null) {
+                    pass = query == null && !answer.getSummary().isBlank() && answer.getSummary().contains(sample.notice());
+                    if ("clarification".equals(sample.id())) pass &= api.last.contains("\"clarify\"");
+                } else {
+                    pass = query != null && query.getPlaceDisplayName().equals(sample.building()) && query.getDay().equals(sample.day())
+                            && (sample.minute() < 0 || query.getTimeMinutes() == sample.minute())
+                            && query.getType() == sample.type() && query.getMetric() == sample.metric();
+                    if ("peak".equals(sample.id())) pass &= answer.getEvidence().contains("801회");
+                }
+                if (sample.type() != null && query == null) missingQuery++;
+                observation = query == null ? "notice: " + answer.getSummary() : query.getBuilding().getName() + " "
+                        + query.getDay() + " " + query.getTimeMinutes() + " " + query.getType() + " " + query.getMetric();
+            } catch (IOException | IllegalArgumentException failure) {
+                observation = "ERROR " + failure.getClass().getSimpleName();
+            }
+            if (sample.type() == null) { noticeCases++; if (pass) correctNotices++; }
+            else { queryCases++; if (pass) correctQueries++; }
+            if (pass) correct++;
+            else System.out.println("MODEL_FAILURE " + sample.id() + " " + api.trace.toString().replace('\n',' '));
+            System.out.println((pass ? "PASS " : "FAIL ") + sample.id() + " calls=" + (api.calls-before)
+                    + " ms=" + (System.nanoTime()-start)/1_000_000 + " | " + observation.replace('\n',' '));
+        }
+        System.out.println("FIXED_CORPUS " + correct + "/" + CASES.length + " query=" + correctQueries + "/" + queryCases
+                + " notices=" + correctNotices + "/" + noticeCases + " expected_query_without_card=" + missingQuery
+                + " calls=" + api.calls + " prompt_min=" + api.min + " prompt_max=" + api.max);
+        System.out.println("고정 표본 단회 평가입니다. 일반 한국어 정확도/실측/DB·사건 엔진 결합 검증이 아닙니다.");
+        if (correct != CASES.length) System.exit(1);
+    }
+
+    private static final class Capture implements QueryConversation.Interpreter {
+        private final SunmoonChat client; private int calls, min=Integer.MAX_VALUE, max; private String last=""; private final StringBuilder trace = new StringBuilder();
+        Capture(SunmoonChat client) { this.client=client; }
+        public String interpret(String text) throws IOException, InterruptedException {
+            if (++calls > 24) throw new IOException("고정 평가 호출 한도 초과");
+            min=Math.min(min,text.length()); max=Math.max(max,text.length());
+            last=client.complete(text); trace.append(last).append("\n"); return last;
+        }
+    }
+}

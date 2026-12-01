@@ -1,5 +1,8 @@
 # 챗봇 자연어 의미 해석 전환 참고 조사
 
+2026-12-01 적용 후속: #142에서 SemanticPrompt/심화 의미 JSON/Java SemanticQueryAdapter로 책임을 분리했다. Rasa/OpenAI의 역할 분담 개념을 참고했으며 해당 제품·학습 모델·네이티브 tool calling을 도입한 것은 아니다. [현행 계약](../models/CHATBOT_SEMANTIC_CONVERSATION.md)과 [공통 출처](../../../../docs/data/SOURCES.md)를 따른다. 고정 실 모델 평가는 최종11/12이며 지표 정정1건이 남는다. 아래 전환 전 조사/간극 기록과 구분한다.
+
+
 2026-11-30 구현 후속: 현재 앱 경로는 [LLM 중심 대화 계약](../models/CHATBOT_SEMANTIC_CONVERSATION.md)을 따른다. 아래 조사 당시의 미구현/간극 기록은 전환 전 기준이며 최신 구현 상태로 해석하지 않는다.
 
 2026-11-30 · [이슈 #141](https://github.com/arpklas123/CampusFlow/issues/141) · 기준 `develop=f6aa44e`. **조사/설계 후보이며 미구현**이다. 서지·원문 확인 범위·확인일·근거 상태의 원본은 [공통 SOURCES의 NLP-SEM-01~07](../../../../docs/data/SOURCES.md#챗봇-자연어-의미-해석-전환-참고-조사-2026-11-30)에만 관리한다. 이 문서는 적용 검토이며 앱별 출처 원본을 만들지 않는다.
