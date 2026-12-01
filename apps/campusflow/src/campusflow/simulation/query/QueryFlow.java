@@ -165,6 +165,11 @@ public final class QueryFlow {
     }
 
     /** LLM 중심 해석 경로: 문장 재해석 없이 실행 계약과 등록값을 검증한다. */
+    String semanticTimeWindow() {
+        return "{\"start\":" + campusflow.io.Json.quote(Schedule.formatTime(service.getDayStartMinutes()))
+                + ",\"end\":" + campusflow.io.Json.quote(Schedule.formatTime(service.getDayEndMinutes())) + "}";
+    }
+
     ValidatedQuery validateSemantic(QueryCondition condition, QueryScreenContext screen) {
         return validateCondition(condition, screen);
     }

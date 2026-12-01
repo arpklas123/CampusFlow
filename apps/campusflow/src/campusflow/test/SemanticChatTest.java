@@ -90,12 +90,40 @@ public final class SemanticChatTest implements TestSuite {
         model.response=execute("본관","월","14:00");
         first.conversation().answerSemantic("그 시간 본관",f.screen,f.prompt,f.flow,model);
         check.truth("이전 대화는 실패나 다른 턴에서 변형되지 않음",model.prompt.contains("\"building_id\":\"A\""));
+        final int[] repairCalls={0};
+        QueryConversation.Turn repaired=new QueryConversation().answerSemantic("공학관 인원",f.screen,f.prompt,f.flow,new QueryConversation.Interpreter(){
+            public String interpret(String text){return ++repairCalls[0]==1 ? "{" : execute("공학관","월","14:00");}
+        });
+        check.same("잘못된 출력은 한 번만 보완 요청",2,repairCalls[0]);
+        check.truth("보완 응답도 기존 실행 검증/카드 경로",repaired.answer().getFirstQuery()!=null);
+        final int[] failedCalls={0};
+        QueryConversation.Turn failedRepair=first.conversation().answerSemantic("다시",f.screen,f.prompt,f.flow,new QueryConversation.Interpreter(){
+            public String interpret(String text){failedCalls[0]++;return "{";}
+        });
+        check.same("반복 실패도 두 호출로 끝냄",2,failedCalls[0]);
+        check.truth("보완 실패 시 확정 조회 없음",failedRepair.answer().getFirstQuery()==null);
         DataLoader.CampusData school=new DataLoader().load(new File(DataLoader.DEFAULT_DIRECTORY));
         QueryPrompt schoolPrompt=new QueryPrompt(school.getCampus(),school.getLayout(),school.getStudents());
         model.response="{\"action\":\"unsupported\"}";
         new QueryConversation().answerSemantic("공학관은 지금 어떨까?",f.screen,schoolPrompt,f.flow,model);
         check.truth("학교 전체 장소 목록도 API 입력 길이 이내",model.prompt.length()<=8000);
         check.truth("학교 카탈로그는 실제 건물 포함",model.prompt.contains("공학관"));
+        int before=model.calls;
+        new QueryConversation().answerSemantic("지금쯤 인문관 가장 붐비는데가 어디야?",f.screen,schoolPrompt,f.flow,model);
+        check.same("집계 서술절을 이름으로 오인해 차단하지 않음",before+1,model.calls);
+        for(String phrase:Arrays.asList("지금쯤 공학관 가장 붐비는데가 어디야?","공학관 사람 많은곳이 어디야?", "공학관 가장 붐비는 데가 어디야?", "공학관은 어디야?", "공학관 붐비는 곳이 어디야?")){
+            before=model.calls;new QueryConversation().answerSemantic(phrase,f.screen,f.prompt,f.flow,model);
+            check.same("장소 서술절 변형도 해석 경로로 전달",before+1,model.calls);
+        }
+        model.response="{\"action\":\"execute\",\"query_type\":\"time_range\",\"building_id\":\"공학관\",\"day\":\"월\",\"time\":\"09:00\",\"end_time\":\"15:00\",\"targets\":[\"floor\"],\"metric\":\"count\"}";
+        QueryConversation.Turn peak=new QueryConversation().answerSemantic("오늘 공학관 어느 시간대가 가장 붐벼",f.screen,f.prompt,f.flow,model);
+        check.truth("오늘의 피크는 기존 구간 엔진으로 계산",peak.answer().getFirstQuery()!=null && peak.answer().getEvidence().contains("361회"));
+        check.same("피크 조회는 캡처한 화면 요일의 엔진 수치",1,peak.answer().getSnapshotSections().get(0).rows().get(0).getCount());
+        check.truth("조회 가능한 실제 엔진 시간 범위를 제공",model.prompt.contains("조회가능시간={\"start\":\"09:00\",\"end\":\"15:00\"}"));
+        before=model.calls;boolean blocked=false;
+        try{new QueryConversation().answerSemantic("문가람 어디야?",f.screen,f.prompt,f.flow,model);}catch(IllegalArgumentException expected){blocked=true;}
+        check.truth("알 수 없는 개인 위치 표현의 차단 유지",blocked);check.same("개인 위치는 전송0",before,model.calls);
+
     }
     private static String execute(String place,String day,String time){return "{\"action\":\"execute\",\"query_type\":\"building_count\",\"building_id\":"+Json.quote(place)+",\"day\":"+Json.quote(day)+",\"time\":"+Json.quote(time)+",\"targets\":[\"floor\"],\"metric\":\"count\"}";}
     static final class Fake implements QueryConversation.Interpreter {

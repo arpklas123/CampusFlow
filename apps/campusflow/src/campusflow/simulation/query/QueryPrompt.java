@@ -297,7 +297,15 @@ public final class QueryPrompt {
         Matcher namedLookup = NAMED_PERSONAL_LOOKUP.matcher(normalized);
         while (namedLookup.find()) {
             String subject = namedLookup.group(1);
-            if (!GENERAL_PLACE_SUBJECT.matcher(subject).find() && !isRegisteredPlace(subject)) {
+            // ‘붐비는데가 어디야’의 서술절을 2~4글자 사람 이름으로 오인하지 않는다.
+            // 등록 식별자·개인정보/연락처 검사는 위에서 별도로 끝낸다.
+            String root = subject;
+            if (root.length() > 1 && "은는이가".indexOf(root.charAt(root.length()-1)) >= 0)
+                root = root.substring(0, root.length()-1);
+            boolean locationClause = root.endsWith("는데") || root.endsWith("는곳") || root.endsWith("은곳")
+                    || root.equals("데") || root.equals("곳");
+            if (!locationClause && !GENERAL_PLACE_SUBJECT.matcher(subject).find()
+                    && !isRegisteredPlace(subject) && !isRegisteredPlace(root)) {
                 return true;
             }
         }
