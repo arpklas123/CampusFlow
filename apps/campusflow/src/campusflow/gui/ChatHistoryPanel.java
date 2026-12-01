@@ -179,7 +179,7 @@ final class ChatHistoryPanel extends JPanel {
     void showAnswer(ChatAnswer answer) {
         ValidatedQuery first = answer.getFirstQuery();
         JPanel card = answerCard(answer.getSummary(), first == null ? "" : first.getPlaceDisplayName());
-        if (first != null) {
+        if (first != null || !answer.getComparisonValues().isBlank() || !answer.getSnapshotSections().isEmpty()) {
             JPanel result = new Surface(Theme.SUNKEN, Theme.RULE_SOFT, 16, new BorderLayout(0, 10));
             result.setBorder(BorderFactory.createEmptyBorder(9, 10, 9, 10));
             MessageText context = new MessageText(queryHeading(answer), Theme.INK, 12, 290);

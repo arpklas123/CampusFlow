@@ -1,5 +1,8 @@
 # 모노레포 아키텍처
 
+2026-12-01 #143 후속: [전체 읽기 계약](../apps/campusflow/docs/models/CHATBOT_CAMPUS_VIEWS.md)은 CampusReadRequest/Result로 학교 전체 요약·전체 층/계단/보행로 순위·엘베 현황을 기존 엔진의 같은 스냅샷에 연결한다. 전체를 뜻하는 가짜 건물이나 운행 부작용 없이 기존 카드와 실제 등록 대상 이동을 재사용한다. 사건 탑승과 평균 수요/미제공 상태를 구분하며 시간 기준·DB/비전·운행 수식 경계는 유지한다.
+
+
 2026-12-01 #142: [현행 의미 계약](../apps/campusflow/docs/models/CHATBOT_SEMANTIC_CONVERSATION.md)은 SemanticPrompt → LLM 의미 응답 → SemanticQueryAdapter의 참조/내부 조회 구성 → 기존 실행 검증/QueryService/카드로 분리한다. 전체 공개 장소 이름/별칭은 유지하되 내부 ID 객체/반복 필드를 줄였다. 정정은 revise/changes로 이전 의미에 변경만 적용한다. 고정 실 API 평가는 일반 모의 테스트와 별도이며 초기11/12의 지표 정정 오류를 보완한 현재12/12·추가정정5/5다. 아래 #141 초기 기록과 구분한다.
 
 

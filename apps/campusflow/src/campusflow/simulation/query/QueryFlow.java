@@ -178,6 +178,17 @@ public final class QueryFlow {
         return executeRequest(request, screen, null, false);
     }
 
+    CampusReadRequest validateRead(CampusReadRequest view) { return service.validateRead(view); }
+    Building resolveReadPlace(String text) { return validator.resolveBuilding(text); }
+    campusflow.model.Elevator resolveReadCar(String id) { return service.resolveReadCar(id); }
+
+    private ChatAnswer readAnswer(CampusReadRequest view) {
+        CampusReadResult result = service.read(view);
+        List<SnapshotSection> sections = result.rows().isEmpty() ? List.of() : List.of(new SnapshotSection(result.subject(), result.rows()));
+        return new ChatAnswer(result.summary(), result.detail(), result.navigation(), null,
+                result.rows().isEmpty() ? null : result.rows().get(0), result.detail(), sections);
+    }
+
     List<String> semanticBuildings() { return validator.semanticBuildings(); }
 
     private ChatAnswer buildingRankAnswer(List<ValidatedQuery> queries, String metricText) {
@@ -218,6 +229,7 @@ public final class QueryFlow {
 
     private ChatAnswer executeRequest(QueryRequest request, QueryScreenContext screen, QueryQuestion question,
                                       boolean fromModel) throws InterruptedException {
+        if (request.view() != null) return readAnswer(request.view());
         List<ValidatedQuery> queries = new ArrayList<ValidatedQuery>();
         for (QueryCondition condition : request.conditions()) {
             queries.add(validateCondition(condition, screen));

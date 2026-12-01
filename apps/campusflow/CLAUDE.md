@@ -1,5 +1,10 @@
 # Claude Code 작업 안내
 
+## 전체 범위·호기 챗봇 조회 (2026-12-01)
+
+[전체 읽기 계약](docs/models/CHATBOT_CAMPUS_VIEWS.md)을 따른다. campus_summary/campus_rank/elevator는 CampusReadRequest로 같은 읽기 전용 엔진 스냅샷에 연결한다. 전체 집계의 층 체류와 진입/승강장 대기를 중복 합산하지 않는다. 사건 탑승/호기 상태와 평균 이용 수요를 구분하고 미제공 상태를0명으로 추정하지 않는다. 전체 요약의 가짜 이동 대상이나 등록 호기 순번을 만들지 않는다. 현재36묶음이며 새 CampusViewsTest와 선택 실행 CampusViewsEvaluation --live를 일반 한국어 정확도 평가와 구분한다. 기존 #143 문맥 계약을 유지하고 ETA는 후속이다.
+
+
 ## 의미 해석·내부 조회 변환 분리 (#142, 2026-12-01)
 
 [현행 대화 계약](docs/models/CHATBOT_SEMANTIC_CONVERSATION.md)을 따른다. SemanticPrompt는 공개 장소 이름/별칭·관련 대화 맥락과 의미 기능을 전달하고 SemanticQueryAdapter가 참조·내부 필드를 확정한다. 카드/엔진은 유지하며 의미 해석에 문장별 예외를 추가하지 않는다. 일반 모의 회귀와 선택 실행 SemanticChatEvaluation --live의 한국어 고정 평가를 구분한다. 초기11/12의 지표 정정 오류는 revise/changes 경로로 보완했다. 현재 고정12/12·추가정정5/5이며 일반 한국어 정확도 보장과 구분한다. 아래 초기 #141 설명은 이 계약으로 갱신한다.

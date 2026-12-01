@@ -30,7 +30,7 @@ public final class SemanticChatEvaluation {
         new Case("rank-count", "rank", "인문관 지금 가장 사람 많은 층", "화", 672, "인문관", "화", 672, QueryCondition.Type.SNAPSHOT_RANK, QueryCondition.Metric.COUNT, ""),
         new Case("rank-ratio", "rank", "그럼 점유율 기준으로는?", "화", 672, "인문관", "화", 672, QueryCondition.Type.SNAPSHOT_RANK, QueryCondition.Metric.OCCUPANCY_RATIO, ""),
         new Case("revise-metric", "rank", "아니 점유율 말고 사람 수로", "화", 672, "인문관", "화", 672, QueryCondition.Type.SNAPSHOT_RANK, QueryCondition.Metric.COUNT, ""),
-        new Case("clarification", "missing", "월요일 14시에 몇 명이야?", "화", 672, "", "", -1, null, null, ""),
+        new Case("clarification", "missing", "월요일 14시에 몇 명이야?", "화", 672, "", "", -1, null, null, "조회할 건물"),
         new Case("complete", "missing", "인문관", "목", 672, "인문관", "월", 840, QueryCondition.Type.BUILDING_COUNT, QueryCondition.Metric.COUNT, ""),
         new Case("explain", "explain", "점유율이 무슨 뜻이야?", "화", 672, "", "", -1, null, null, "등록 정원"),
         new Case("campus-rank", "campus-rank", "학교 전체에서 사람이 가장 많은 건물 순위", "화", 672, "", "화", 672, QueryCondition.Type.BUILDING_COUNT, QueryCondition.Metric.COUNT, "등록 강의동"),
