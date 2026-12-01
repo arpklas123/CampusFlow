@@ -9,17 +9,18 @@ public final class SemanticConversation {
     private final String pending;
     private final String clarification;
     private final QueryScreenContext pendingScreen;
+    private final String rejected;
 
-    public SemanticConversation() { this(null, "", "", null); }
-    private SemanticConversation(SemanticQueryAdapter.Resolved previous, String pending, String clarification, QueryScreenContext screen) {
-        this.previous = previous; this.pending = pending; this.clarification = clarification; this.pendingScreen = screen;
+    public SemanticConversation() { this(null, "", "", null, ""); }
+    private SemanticConversation(SemanticQueryAdapter.Resolved previous, String pending, String clarification, QueryScreenContext screen, String rejected) {
+        this.previous = previous; this.pending = pending; this.clarification = clarification; this.pendingScreen = screen; this.rejected=rejected;
     }
     public record Turn(QueryFlow.ChatAnswer answer, SemanticConversation conversation) { }
 
     public Turn answer(String question, QueryScreenContext screen, QueryPrompt input, QueryFlow flow,
                        QueryConversation.Interpreter interpreter) throws IOException, InterruptedException {
         input.validateSemanticInput(question);
-        String prompt = SemanticPrompt.build(question, screen, input, previous, pending, clarification, pendingScreen);
+        String prompt = SemanticPrompt.build(question, screen, input, previous, pending, clarification, pendingScreen, rejected);
         return interpret(interpreter.interpret(prompt), question, screen, input, flow, interpreter, prompt, false, false);
     }
 
@@ -32,7 +33,9 @@ public final class SemanticConversation {
             String action = take(fields, "action");
             if (requireRevision && !"revise".equals(action) && !"clarify".equals(action)) throw new IllegalArgumentException();
             if ("clarify".equals(action)) {
-                String message = take(fields, "message");
+                Object operation=fields.remove("operation"), missing=fields.remove("missing");
+                String message = SemanticClarification.message(operation,missing);
+                String contract=SemanticClarification.contract(operation,missing,message);
                 Object continuation = fields.remove("continuation");
                 if (continuation != null && !(continuation instanceof Boolean)) throw new IllegalArgumentException();
                 requireEmpty(fields);
@@ -41,12 +44,16 @@ public final class SemanticConversation {
                 String nextPending = follows ? pending + "\n추가 답변: " + question : question;
                 if (nextPending.length() > 1200) return notice("조회할 조건을 한 문장으로 다시 알려주세요.");
                 return new Turn(new QueryFlow.ChatAnswer(message, ""), new SemanticConversation(previous,
-                        nextPending, message, follows ? pendingScreen : screen));
+                        nextPending, contract, follows ? pendingScreen : screen, ""));
             }
             if ("unsupported".equals(action)) {
+                String reason=fields.containsKey("reason")?take(fields,"reason"):"general";
                 requireEmpty(fields);
-                return new Turn(new QueryFlow.ChatAnswer("현재는 층·계단·보행로의 인원/점유율 조회와 시점 비교, 앱 지표 설명을 도와드릴 수 있어요.", ""),
-                        new SemanticConversation(previous, "", "", null));
+                String message=unsupportedMessage(reason);
+                String context="{\"question\":"+campusflow.io.Json.quote(question)+",\"reason\":"+campusflow.io.Json.quote(reason)
+                        +",\"screen\":"+(screen==null?"null":"{\"day\":"+campusflow.io.Json.quote(screen.getDay())+",\"clock\":"
+                        +campusflow.io.Json.quote(campusflow.model.Schedule.formatTime(screen.getTimeMinutes()))+"}")+"}";
+                return new Turn(new QueryFlow.ChatAnswer(message,""),new SemanticConversation(previous,"","",null,context));
             }
             if ("explain".equals(action)) {
                 String topic = take(fields, "topic"); requireEmpty(fields);
@@ -55,11 +62,14 @@ public final class SemanticConversation {
             if (!"execute".equals(action) && !"revise".equals(action)) throw new IllegalArgumentException();
             SemanticQueryAdapter adapter = new SemanticQueryAdapter(flow, screen, pendingScreen, previous);
             SemanticQueryAdapter.Resolved resolved = "revise".equals(action) ? adapter.revise(fields) : adapter.resolve(fields);
-            input.verifySemanticAnchors(question, resolved.queries(), resolved.request().endMinute());
-            if (resolved.usesPending() && !pending.isEmpty())
-                input.verifySemanticAnchors(pending, resolved.queries(), resolved.request().endMinute());
+            if (resolved.request().view() == null) input.verifySemanticAnchors(question, resolved.queries(), resolved.request().endMinute());
+            else input.verifySemanticReadAnchors(question, resolved.request().view());
+            if (resolved.usesPending() && !pending.isEmpty()) {
+                if (resolved.request().view() == null) input.verifySemanticAnchors(pending, resolved.queries(), resolved.request().endMinute());
+                else input.verifySemanticReadAnchors(pending, resolved.request().view());
+            }
             QueryFlow.ChatAnswer answer = flow.answerSemantic(resolved.request(), resolved.screen());
-            return new Turn(answer, new SemanticConversation(resolved.withAnswer(answer), "", "", null));
+            return new Turn(answer, new SemanticConversation(resolved.withAnswer(answer), "", "", null, ""));
         } catch (SemanticQueryAdapter.Unavailable unavailable) {
             // 지원하지 않는 값/없는 참조는 모델 형식 오류와 구분해 바로 안내한다.
             return notice(unavailable.getMessage());
@@ -84,12 +94,23 @@ public final class SemanticConversation {
         if (!fields.isEmpty()) throw new IllegalArgumentException();
     }
 
+    private static String unsupportedMessage(String reason){
+        String prefix=switch(reason){
+            case "route_choice" -> "승강기와 계단 중 무엇이 더 나은지 추천하거나, 도착 마감 시각을 반영해 이동 시간을 비교하는 기능은 아직 지원하지 않습니다. ";
+            case "eta" -> "출발·도착 층을 지정한 예상 대기시간·도착시간 조회는 아직 지원하지 않습니다. ";
+            case "comparison_scope" -> "서로 다른 건물이나 이동 수단을 직접 비교하는 기능은 아직 지원하지 않습니다. ";
+            case "general" -> "";
+            default -> throw new IllegalArgumentException();
+        };
+        return prefix+"현재는 학교 전체 요약, 건물·층·계단·보행로 순위, 승강기 현황과 같은 대상의 시점 비교, 앱 지표 설명을 도와드릴 수 있어요.";
+    }
+
     private static String explanation(String topic) {
         if ("occupancy".equals(topic)) return "점유율은 해당 시점의 인원을 등록 정원으로 나눈 비율입니다. 가장 혼잡한 층은 비교 대상 중 점유율이 가장 높은 층이며, 모두 여유여도 1위는 표시될 수 있어요. 실측 인원이나 안전 판정은 아닙니다.";
         if ("time".equals(topic)) return "지금은 질문을 보낸 순간 화면의 시뮬레이션 요일·시각을 뜻해요. 실제 시계와 다릅니다. 오늘·내일·어제 등도 화면 요일 기준이고, 이 시간은 화면 시각을 뜻해요. 일요일 조회는 지원하지 않아요. 사건 모드 질문은 해당 분의 00초로 화면을 맞추며, 요일·시각을 직접 쓰면 그 조건으로 조회해요.";
         if ("usage".equals(topic)) return "건물·층의 인원이나 혼잡도, 계단·보행로 이동, 시점 비교를 물어보세요. 조회 카드의 지도 위치 보기 또는 층별 상세 보기 버튼을 누르면 해당 건물과 시각으로 이동할 수 있어요.";
         if ("data".equals(topic)) return "표시 수치는 입력된 시간표와 이동 시나리오를 기존 엔진으로 계산한 시뮬레이션 예측입니다. 실제 관측 인원과 구분해 주세요. 기본 데이터 입력과 지도·운행 설정의 출처는 실행 방식에 따라 달라집니다.";
-        if ("elevator".equals(topic)) return "사건 모드는 현재 호기와 대기열을 바탕으로 예상 대기·승차 시간을 계산해 계단과 비교합니다. 화면에서 엘베 칸·대기·탑승을 확인할 수 있어요. 채팅의 엘베 전용 인원 조회는 아직 지원하지 않습니다.";
+        if ("elevator".equals(topic)) return "사건 모드는 현재 호기와 대기열을 바탕으로 예상 대기·승차 시간을 계산해 계단과 비교합니다. 화면에서 승강기 칸·대기·탑승을 확인할 수 있어요. 채팅에서 승강기 현황·탑승·대기·호기 상태를 조회할 수 있어요. 임의 호출의 예상 대기시간 조회는 아직 지원하지 않습니다.";
         throw new IllegalArgumentException("지원하지 않는 설명 항목입니다.");
     }
 }

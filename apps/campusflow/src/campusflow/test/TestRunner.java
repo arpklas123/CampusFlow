@@ -59,6 +59,7 @@ public class TestRunner {
         suites.add(new SunmoonChatTest());
         suites.add(new QueryTest());
         suites.add(new SemanticChatTest());
+        suites.add(new CampusViewsTest());
 
         int totalChecks = 0;
         int failedSuites = 0;

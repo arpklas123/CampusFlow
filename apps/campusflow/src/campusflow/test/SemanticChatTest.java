@@ -94,11 +94,43 @@ public final class SemanticChatTest implements TestSuite {
         }
     }
 
+    private static void clarificationContractRegressions(Assertions check,Fixture f)throws Exception{
+        Fake model=new Fake();
+        model.response=clarify("count","place",false);
+        QueryConversation.Turn pending=turn(new QueryConversation(),"내일 몇명?",f.screen,f,model);
+        check.truth("확인 문구는 앱의 누락 조건 템플릿",pending.answer().getSummary().equals("조회할 건물이나 등록 장소를 알려주세요."));
+        for(String response:Arrays.asList(
+                "{\"action\":\"clarify\",\"message\":\"승강기와 계단 예상 시간을 비교해 드릴까요?\",\"continuation\":false}",
+                "{\"action\":\"clarify\",\"operation\":\"eta\",\"missing\":[\"place\"]}",
+                "{\"action\":\"clarify\",\"operation\":\"elevator\",\"missing\":[\"eta\"]}",
+                "{\"action\":\"clarify\",\"operation\":\"count\",\"missing\":[\"floor\"]}",
+                "{\"action\":\"clarify\",\"operation\":\"count\",\"missing\":[\"place\",\"place\"]}",
+                "{\"action\":\"clarify\",\"operation\":\"compare\",\"missing\":[\"at\"]}",
+                "{\"action\":\"clarify\",\"operation\":\"count\",\"missing\":[\"place\"],\"message\":\"비교해 드릴까요?\"}")){
+            model.response=response;QueryFlow.ChatAnswer rejected=turn(pending.conversation(),"ㅇㅇ 비교좀",f.screen,f,model).answer();
+            check.truth("임의 확인 문장/미지원 기능/불필요한 조건은 노출하지 않음",rejected.getFirstQuery()==null&&!rejected.getSummary().contains("비교해 드릴까요"));
+        }
+        model.response="{\"action\":\"unsupported\",\"reason\":\"route_choice\"}";
+        QueryConversation.Turn declined=turn(new QueryConversation(),"승강기가 나아 계단이 나아?",f.screen,f,model);
+        check.truth("미지원 이유는 앱의 구체적 안내",declined.answer().getSummary().contains("도착 마감 시각")&&declined.answer().getSummary().contains("아직 지원하지 않습니다"));
+        QueryConversation.Turn follow=turn(declined.conversation(),"ㅇㅇ 비교좀",new QueryScreenContext("화",900),f,model);
+        check.truth("거절한 요청을 짧은 동의 해석 맥락에 전달",model.prompt.contains("직전미지원요청={")&&model.prompt.contains("승강기가 나아 계단이 나아?")&&model.prompt.contains("\"clock\":\"10:32\""));
+        check.truth("짧은 재요청도 없는 비교 실행 안 함",follow.answer().getFirstQuery()==null);
+        model.response=count("공학관","\"screen\"");
+        QueryConversation.Turn fresh=turn(follow.conversation(),"공학관 지금 인원",f.screen,f,model);
+        check.truth("새 지원 질문은 거절 상태에서 정상 실행",fresh.answer().getFirstQuery()!=null);
+        turn(fresh.conversation(),"공학관 지금 인원",f.screen,f,model);
+        check.truth("새 조회 성공 후 거절 맥락 초기화",model.prompt.contains("직전미지원요청=null"));
+        model.response="{\"action\":\"unsupported\",\"reason\":\"made_up\"}";
+        check.truth("임의 미지원 사유도 거부",turn(new QueryConversation(),"다시",f.screen,f,model).answer().getFirstQuery()==null);
+    }
+
     public void run(Assertions check) throws Exception {
         Fixture f=new Fixture(); Fake model=new Fake();
         reviewRegressions(check,f);
         buildingRankRegressions(check,f);
         privacyFalsePositiveRegressions(check,f);
+        clarificationContractRegressions(check,f);
         model.response=count("공학관",point("월","14:00"));
         QueryConversation.Turn first=turn(new QueryConversation(),"월요일 14:00 공학관 몇 명쯤 있을까?",f.screen,f,model);
         check.same("일반 입력은 모델에 한 번 전달",1,model.calls);
@@ -240,18 +272,18 @@ public final class SemanticChatTest implements TestSuite {
         model.response=count("공학관","{\"basis\":\"screen\",\"day\":\"금\",\"clock\":\"reference\"}");
         check.same("명시 요일과 화면 시각 조합","금",turn(new QueryConversation(),"금요일 이 시간 공학관 인원",f.screen,f,model).answer().getFirstQuery().getDay());
 
-        model.response=clarify("어느 건물인가요?",false);
+        model.response=clarify("count","place",false);
         QueryConversation.Turn pending=turn(new QueryConversation(),"내일 이 시간 몇 명?",new QueryScreenContext("화",672),f,model);
         model.response=count("공학관",relative("pending",1,"reference"));
         QueryConversation.Turn completed=turn(pending.conversation(),"공학관",new QueryScreenContext("목",840),f,model);
         check.same("확인 답변은 처음 화면 기준 내일","수",completed.answer().getFirstQuery().getDay());
         check.same("확인 당시 시각 보존",672,completed.answer().getFirstQuery().getTimeMinutes());
-        model.response=clarify("어느 요일인가요?",true);
+        model.response=clarify("count","day",true);
         QueryConversation.Turn continued=turn(pending.conversation(),"공학관 오후 2시",new QueryScreenContext("목",840),f,model);
         model.response=count("공학관",point("수","14:00"));
         turn(continued.conversation(),"수요일",f.screen,f,model);
         check.truth("확인 이어가기만 원문 누적",model.prompt.contains("내일 이 시간 몇 명?")&&model.prompt.contains("추가 답변"));
-        model.response=clarify("어느 건물의 점유율인가요?",false);
+        model.response=clarify("floor","place",false);
         QueryConversation.Turn replacement=turn(pending.conversation(),"월요일 점유율 알려줘",new QueryScreenContext("목",840),f,model);
         model.response=count("본관",point("월","14:00"));
         turn(replacement.conversation(),"본관 오후 2시",f.screen,f,model);
@@ -356,10 +388,10 @@ public final class SemanticChatTest implements TestSuite {
 
         DataLoader.CampusData school=new DataLoader().load(new File(DataLoader.DEFAULT_DIRECTORY));
         QueryPrompt schoolPrompt=new QueryPrompt(school.getCampus(),school.getLayout(),school.getStudents());
-        model.response=clarify("어느 건물인가요?",false);
+        model.response=clarify("count","place",false);
         QueryConversation.Turn schoolPending=new QueryConversation().answerSemantic("이 시점의 "+"혼잡도를 알고 싶어요. ".repeat(35),f.screen,schoolPrompt,f.flow,model);
         check.truth("전체 학교 장소를 유지해도 보정 공간 확보",model.prompt.length()<6000&&model.prompt.contains("인문관"));
-        model.response=clarify("조회할 요일도 알려주세요.",true);
+        model.response=clarify("count","day",true);
         schoolPending=schoolPending.conversation().answerSemantic("공학관 "+"조회 조건을 더 확인할게요. ".repeat(20),f.screen,schoolPrompt,f.flow,model);
         schoolPending.conversation().answerSemantic("현재 입력도 "+"조건을 확인하는 중이에요. ".repeat(25),f.screen,schoolPrompt,f.flow,model);
         check.truth("긴 확인 대화도 보정 예약 한도 이내",model.prompt.length()<=6800);
@@ -430,7 +462,7 @@ public final class SemanticChatTest implements TestSuite {
     private static String point(String day,String clock){return "{\"day\":"+Json.quote(day)+",\"clock\":"+Json.quote(clock)+"}";}
     private static String relative(String basis,int days,String clock){return "{\"basis\":"+Json.quote(basis)+",\"offset_days\":"+days+",\"clock\":"+Json.quote(clock)+"}";}
     private static String count(String place,String at){return "{\"action\":\"execute\",\"operation\":\"count\",\"place\":"+Json.quote(place)+",\"at\":"+at+"}";}
-    private static String clarify(String message,boolean continuation){return "{\"action\":\"clarify\",\"message\":"+Json.quote(message)+",\"continuation\":"+continuation+"}";}
+    private static String clarify(String operation,String missing,boolean continuation){return "{\"action\":\"clarify\",\"operation\":"+Json.quote(operation)+",\"missing\":["+Json.quote(missing)+"],\"continuation\":"+continuation+"}";}
     static final class Fake implements QueryConversation.Interpreter {
         String response,prompt;int calls;
         public String interpret(String prompt){this.prompt=prompt;calls++;return response;}
