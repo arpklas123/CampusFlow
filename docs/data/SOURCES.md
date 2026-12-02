@@ -1,5 +1,10 @@
 # CampusFlow 구현과 데이터의 자료 출처
 
+## 층 뷰 건물 표시명 (2026-12-02)
+
+자료: 기존 프로젝트 수기 배치 apps/campusflow/data/campus_places.csv의 name/building 대응 및 사용자의 약칭 대신 공식 건물명을 표시하라는 요청. 제공: 프로젝트 기존 데이터/사용자 대화, 확인일2026-12-02(원자료 기준일은 기존 보행망 출처를 따른다). 적용: FloorStackPanel 전체 목록·상세 제목, CampusFlowFrame의 CampusLayout 전달. 스포츠과학관↔스포 등 기존 대응의 Place.getDisplayName을 재사용하며 새 공식 사이트 조사나 명칭 재검증은 하지 않았다. 건물 식별자·시간표·경로·집계·원천 CSV는 변경하지 않는다. 대응 자료가 없으면 기존 이름을 표시하고 학군단/운동장에 임의로 ‘관’을 붙이지 않는다.
+
+
 ## #145 후속 시각 확인 리뷰 반영 (2026-12-01)
 
 자료: [후속 확인에서 확정 조건을 보존하라는 리뷰](https://github.com/arpklas123/CampusFlow/pull/145#discussion_r4754417186). 제공: 프로젝트 리뷰 계정 arpklas123-git, 작성/확인일2026-12-01. 원문 코드 추적과 기존 코드 대비 재현 검사를 구분한다. 적용: SemanticConversation/QueryAdapter/Prompt의 이전 경로·변경 요일 draft 보존, RouteComparisonTest와 현행 대화/시간 조회 계약. 새 질문 격리와 후속 정정 보존은 프로젝트 실행 계약이며 외부 행동 자료·현장/일반 한국어 정확도 검증으로 해석하지 않는다. 새 의존성이나 원천 수치는 추가하지 않았다.
