@@ -131,7 +131,8 @@ public class WalkNetworkTest implements TestSuite {
     }
 
     private static Floor floor(Campus campus, CampusLayout.Place place) {
-        return campus.getFloor((place.isLecture() ? place.getBuildingName() : place.getName()) + "-1F");
+        String name=place.isLecture() ? place.getBuildingName() : place.getName();
+        return campus.getFloor(name + (name.equals("원화") ? "-2F" : "-1F"));
     }
 
     private boolean onlyStairs(List<Link> links) {

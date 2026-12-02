@@ -113,6 +113,8 @@ public class Main {
                 layoutDirectory.toPath().resolve("campus_walks.csv"),
                 layoutDirectory.toPath().resolve("dorm_display_names.csv"),
                 options.getWalkScenario().toPath(), options.getElevatorScenario().toPath()));
+        File entrances = new File(layoutDirectory, "campus_entrances.csv");
+        if (entrances.exists()) settings.add(entrances.toPath());
         if (options.usesElevatorEvents()) {
             settings.add(options.getEventScenario().toPath());
             settings.add(options.getAreaScenario().toPath());
