@@ -56,6 +56,7 @@ public class GuiStateTest implements TestSuite {
 
     public void run(Assertions check) throws Exception {
         checkStats(check);
+        checkMapGestures(check);
         Campus campus = new Campus();
         for (int i = 0; i < 4; i++) {
             Building building = new Building("B" + i, "Hall" + i, PlaceKind.LECTURE, 0, 0);
@@ -74,7 +75,7 @@ public class GuiStateTest implements TestSuite {
             check.truth("narrow layout grows before painting", panel.getPreferredSize().height > wideHeight);
             checkPaint(check, panel);
             panel.setFocused(campus.getBuildings().get(0));
-            check.same("detail height before painting", 122, panel.getPreferredSize().height);
+            check.truth("detail reserves headings, floor card and footer before painting", panel.getPreferredSize().height >= 220);
             checkPaint(check, panel);
             panel.setFocused(null);
             check.truth("grid height restored", panel.getPreferredSize().height > wideHeight);
@@ -570,6 +571,89 @@ public class GuiStateTest implements TestSuite {
                 check.truth("baseline hides scenario card", !((JPanel) field(stats, "scenarioCard").get(stats)).isVisible());
             } catch (Exception failure) { throw new RuntimeException(failure); }
         } });
+    }
+
+    private void checkMapGestures(final Assertions check)throws Exception {
+        final Campus campus=new Campus();
+        final Building a=new Building("A","A",PlaceKind.LECTURE,0,0),b=new Building("B","B",PlaceKind.LECTURE,600,400);
+        campus.addBuilding(a);campus.addBuilding(b);
+        campusflow.model.Floor one=new campusflow.model.Floor("A-1F",a,"1",100,1),two=new campusflow.model.Floor("B-1F",b,"1",100,1);
+        campus.addFloor(one);campus.addFloor(two);
+        final campusflow.model.Link walk=new campusflow.model.Link(campusflow.model.LinkType.WALK,one,two,720,0);campus.addLink(walk);
+        final CampusLayout layout=new CampusLayout();
+        CampusLayout.Place pa=new CampusLayout.Place("A",PlaceKind.LECTURE,"A",0,0),pb=new CampusLayout.Place("B",PlaceKind.LECTURE,"B",600,400);
+        layout.addPlace(pa);layout.addPlace(pb);layout.addWalk("A","B");
+        final SimulationEngine engine=new SimulationEngine(campus,Collections.<campusflow.model.Student>emptyList());
+        SwingUtilities.invokeAndWait(new Runnable(){public void run(){try {
+            CampusMapPanel panel=new CampusMapPanel(campus,layout,new CongestionAnalyzer());panel.setSize(800,600);panel.doLayout();panel.setSnapshot(engine.snapshotAt("월",600));
+            final int[] clicks={0};panel.setBuildingListener(new CampusMapPanel.BuildingListener(){public void onBuildingSelected(Building building){clicks[0]++;}});
+            java.awt.Point before=mapPoint(panel,0,0);
+            panel.dispatchEvent(new java.awt.event.MouseWheelEvent(panel,MouseEvent.MOUSE_WHEEL,0,0,before.x,before.y,0,false,java.awt.event.MouseWheelEvent.WHEEL_UNIT_SCROLL,1,-2));
+            java.awt.Point after=mapPoint(panel,0,0);
+            check.truth("지도 휠 확대는 포인터 아래 위치 보존",before.distance(after)<=1.5);
+            check.truth("휠 확대 적용",field(panel,"zoom").getDouble(panel)>1);
+            panel.dispatchEvent(mapMouse(panel,MouseEvent.MOUSE_CLICKED,after.x,after.y));
+            check.same("확대 후에도 건물 클릭 일치",1,clicks[0]);
+            panel.dispatchEvent(mapMouse(panel,MouseEvent.MOUSE_PRESSED,after.x,after.y));
+            panel.dispatchEvent(mapMouse(panel,MouseEvent.MOUSE_DRAGGED,after.x+50,after.y+25));
+            panel.dispatchEvent(mapMouse(panel,MouseEvent.MOUSE_RELEASED,after.x+50,after.y+25));
+            java.awt.Point moved=mapPoint(panel,0,0);
+            check.truth("드래그 이동 좌표 반영",Math.abs(moved.x-after.x-50)<=1&&Math.abs(moved.y-after.y-25)<=1);
+            panel.dispatchEvent(mapMouse(panel,MouseEvent.MOUSE_CLICKED,moved.x,moved.y));
+            check.same("드래그 완료를 건물 클릭으로 처리하지 않음",1,clicks[0]);
+            panel.dispatchEvent(mapMouse(panel,MouseEvent.MOUSE_PRESSED,moved.x,moved.y));
+            panel.dispatchEvent(mapMouse(panel,MouseEvent.MOUSE_RELEASED,moved.x,moved.y));
+            panel.dispatchEvent(mapMouse(panel,MouseEvent.MOUSE_CLICKED,moved.x,moved.y));
+            check.same("드래그 뒤 다음 일반 클릭은 정상",2,clicks[0]);
+            double zoom=field(panel,"zoom").getDouble(panel);panel.setSnapshot(engine.snapshotAt("월",601));
+            check.near("재생 스냅샷 갱신에도 배율 유지",zoom,field(panel,"zoom").getDouble(panel),0);
+            for(int i=0;i<30;i++)panel.zoomIn();
+            check.near("지도 확대 상한",4,field(panel,"zoom").getDouble(panel),0);
+            check.truth("최대 배율의 확대 버튼 비활성",!((JButton)field(panel,"zoomIn").get(panel)).isEnabled());
+            for(int i=0;i<40;i++)panel.zoomOut();
+            check.near("지도 축소 하한",.5,field(panel,"zoom").getDouble(panel),0);
+            check.truth("최소 배율의 축소 버튼 비활성",!((JButton)field(panel,"zoomOut").get(panel)).isEnabled());
+            ((JButton)field(panel,"fitView").get(panel)).doClick(0);
+            check.truth("전체 맞춤은 초기 좌표와 배율 복구",mapPoint(panel,0,0).distance(before)<=1&&field(panel,"zoom").getDouble(panel)==1&&field(panel,"panX").getDouble(panel)==0&&field(panel,"panY").getDouble(panel)==0);
+            check.same("전체 맞춤 배율 표시","100%",((JLabel)field(panel,"zoomLabel").get(panel)).getText());
+            java.awt.Point hidden=mapPoint(panel,600,400);
+            panel.dispatchEvent(mapMouse(panel,MouseEvent.MOUSE_CLICKED,hidden.x,hidden.y));
+            check.same("범례 뒤 건물 클릭 차단",2,clicks[0]);
+            JButton legendToggle=(JButton)field(panel,"legendToggle").get(panel);
+            legendToggle.doClick(0);
+            check.same("범례 접기 버튼 문구", "범례 펼치기", legendToggle.getText());
+            panel.dispatchEvent(mapMouse(panel,MouseEvent.MOUSE_CLICKED,hidden.x,hidden.y));
+            check.same("접은 범례가 차지하던 지도는 선택 가능",3,clicks[0]);
+            panel.setSnapshot(engine.snapshotAt("월",602));panel.setSize(900,650);panel.doLayout();
+            check.truth("스냅샷 갱신과 창 크기 변경에도 접힘 유지",!field(panel,"legendExpanded").getBoolean(panel));
+            check.truth("접힌 범례 버튼은 오른쪽 아래 유지",legendToggle.getX()+legendToggle.getWidth()==884&&legendToggle.getY()+legendToggle.getHeight()==634);
+            panel.setSize(800,600);panel.doLayout();legendToggle.doClick(0);
+            check.same("범례 다시 펼치기 문구", "접기", legendToggle.getText());
+            panel.dispatchEvent(mapMouse(panel,MouseEvent.MOUSE_CLICKED,hidden.x,hidden.y));
+            check.same("펼친 범례 뒤 지도 클릭은 다시 차단",3,clicks[0]);
+            for(int i=0;i<8;i++)panel.zoomIn();
+            call(panel,"highlightBuilding",Building.class,b);
+            java.awt.Point revealed=mapPoint(panel,600,400);
+            check.truth("조회 버튼으로 지정한 건물이 확대 화면에 보임",revealed.x>0&&revealed.x<800&&revealed.y>0&&revealed.y<600);
+            check.truth("확대 상태에서 조회 대상 선택 보존",field(panel,"selectedBuilding").get(panel)==b);
+            panel.resetView();
+            panel.dispatchEvent(mapMouse(panel,MouseEvent.MOUSE_PRESSED,200,180));
+            panel.dispatchEvent(mapMouse(panel,MouseEvent.MOUSE_DRAGGED,100000,100000));
+            panel.dispatchEvent(mapMouse(panel,MouseEvent.MOUSE_RELEASED,100000,100000));
+            check.truth("과도한 드래그는 화면을 잃지 않게 제한",Math.abs(field(panel,"panX").getDouble(panel))<800&&Math.abs(field(panel,"panY").getDouble(panel))<600);
+            CampusMapPanel empty=new CampusMapPanel(new Campus(),new CampusLayout(),new CongestionAnalyzer());empty.setSize(800,600);empty.zoomIn();empty.zoomOut();empty.resetView();
+            check.truth("배치 미제공이면 확대 조작 비활성",!((JButton)field(empty,"zoomIn").get(empty)).isEnabled());
+        }catch(Exception failure){throw new RuntimeException(failure);}}});
+    }
+
+    private MouseEvent mapMouse(CampusMapPanel panel,int id,int x,int y) {
+        return new MouseEvent(panel,id,0,id==MouseEvent.MOUSE_DRAGGED?java.awt.event.InputEvent.BUTTON1_DOWN_MASK:0,x,y,1,false,id==MouseEvent.MOUSE_DRAGGED?MouseEvent.NOBUTTON:MouseEvent.BUTTON1);
+    }
+
+    private java.awt.Point mapPoint(CampusMapPanel panel,int x,int y)throws Exception {
+        Method update=CampusMapPanel.class.getDeclaredMethod("updateTransform");update.setAccessible(true);update.invoke(panel);
+        Method px=CampusMapPanel.class.getDeclaredMethod("px",int.class),py=CampusMapPanel.class.getDeclaredMethod("py",int.class);px.setAccessible(true);py.setAccessible(true);
+        return new java.awt.Point((Integer)px.invoke(panel,x),(Integer)py.invoke(panel,y));
     }
 
     private String labelText(Container parent) {
