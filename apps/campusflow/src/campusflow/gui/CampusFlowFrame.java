@@ -165,7 +165,7 @@ public class CampusFlowFrame extends JFrame {
 
         this.mapPanel = new CampusMapPanel(engine.getCampus(), layout,
                 engine.getCongestionAnalyzer());
-        this.floorPanel = new FloorStackPanel(engine.getCampus(), engine.getCongestionAnalyzer());
+        this.floorPanel = new FloorStackPanel(engine.getCampus(), engine.getCongestionAnalyzer(), layout);
         this.statsPanel = new StatsPanel(engine.getCampus(), engine.getCongestionAnalyzer(),
                 engine.getStudents().size(), layout);
         this.floorScroll = new JScrollPane(floorPanel);

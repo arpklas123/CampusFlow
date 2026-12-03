@@ -2,6 +2,7 @@ package campusflow.gui;
 
 import campusflow.model.Building;
 import campusflow.model.Campus;
+import campusflow.model.CampusLayout;
 import campusflow.model.Floor;
 import campusflow.model.Link;
 import campusflow.model.LinkType;
@@ -58,6 +59,7 @@ public class FloorStackPanel extends JPanel {
     private static final int DETAIL_FOOTER = 82;
 
     private final Campus campus;
+    private final CampusLayout layout;
     private final CongestionAnalyzer analyzer;
     private final Map<Rectangle, Building> hitBoxes = new HashMap<Rectangle, Building>();
 
@@ -65,7 +67,12 @@ public class FloorStackPanel extends JPanel {
     private Building focused;
 
     public FloorStackPanel(Campus campus, CongestionAnalyzer analyzer) {
+        this(campus, analyzer, new CampusLayout());
+    }
+
+    public FloorStackPanel(Campus campus, CongestionAnalyzer analyzer, CampusLayout layout) {
         this.campus = campus;
+        this.layout = layout;
         this.analyzer = analyzer;
         setPreferredSize(new Dimension(760, 560));
         setBackground(Theme.GROUND);
@@ -90,6 +97,11 @@ public class FloorStackPanel extends JPanel {
                 }
             }
         });
+    }
+
+    private String buildingDisplayName(Building building) {
+        CampusLayout.Place place = layout.findByBuilding(building.getName());
+        return place == null ? building.getName() : place.getDisplayName();
     }
 
     public void setSnapshot(SimulationSnapshot snapshot) {
@@ -287,7 +299,7 @@ public class FloorStackPanel extends JPanel {
 
         g.setFont(Theme.sans(Font.BOLD, 13f));
         g.setColor(Theme.INK);
-        g.drawString(building.getName(), x + 12, y + 20);
+        g.drawString(buildingDisplayName(building), x + 12, y + 20);
 
         String summary = occupancy.getBuildingCount(building) + "/" + building.getCapacity();
         g.setFont(Theme.mono(Font.PLAIN, 11f));
@@ -395,7 +407,7 @@ public class FloorStackPanel extends JPanel {
         g.setStroke(new BasicStroke(2f));
         for (int i = 0; i < 3; i++) g.drawRoundRect(floorX + 10, y + 31 + i * 7, 18, 4, 2, 2);
         g.setFont(Theme.sans(Font.BOLD, 22f)); g.setColor(Theme.INK);
-        g.drawString(focused.getName(), floorX + 50, y + 43);
+        g.drawString(buildingDisplayName(focused), floorX + 50, y + 43);
         g.setFont(Theme.sans(Font.PLAIN, 11f)); g.setColor(Theme.MUTED);
         g.drawString(floors.size() + "개 층  ·  현재 " + occupancy.getBuildingCount(focused) + "명 / 정원 " + focused.getCapacity() + "명", floorX + 50, y + 64);
         String clock = snapshot.getTimeText();
