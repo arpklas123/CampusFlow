@@ -98,6 +98,7 @@ public class CampusFlowFrame extends JFrame {
     private SwingWorker<QueryConversation.Turn, Void> chatWorker;
     private QueryConversation chatConversation = new QueryConversation();
 
+    private final JLabel scenarioNote = new JLabel();
     private final JLabel clockLabel = new JLabel();
     private final JLabel dayLabel = new JLabel();
     private final JLabel timeLabel = new JLabel();
@@ -164,7 +165,7 @@ public class CampusFlowFrame extends JFrame {
 
         this.mapPanel = new CampusMapPanel(engine.getCampus(), layout,
                 engine.getCongestionAnalyzer());
-        this.floorPanel = new FloorStackPanel(engine.getCampus(), engine.getCongestionAnalyzer());
+        this.floorPanel = new FloorStackPanel(engine.getCampus(), engine.getCongestionAnalyzer(), layout);
         this.statsPanel = new StatsPanel(engine.getCampus(), engine.getCongestionAnalyzer(),
                 engine.getStudents().size(), layout);
         this.floorScroll = new JScrollPane(floorPanel);
@@ -293,7 +294,7 @@ public class CampusFlowFrame extends JFrame {
     private void buildLayout() {
         add(buildTopBar(), BorderLayout.NORTH);
         floorScroll.setBorder(BorderFactory.createEmptyBorder());
-        floorScroll.setHorizontalScrollBarPolicy(JScrollPane.HORIZONTAL_SCROLLBAR_NEVER);
+        floorScroll.setHorizontalScrollBarPolicy(JScrollPane.HORIZONTAL_SCROLLBAR_AS_NEEDED);
         floorScroll.getVerticalScrollBar().setUnitIncrement(18);
         floorScroll.getViewport().setBackground(Theme.GROUND);
         stage.add(mapPanel, "map");
@@ -303,6 +304,9 @@ public class CampusFlowFrame extends JFrame {
         JPanel tools = new JPanel(new BorderLayout(12, 0));
         tools.setOpaque(false);
         tools.add(buildViewSwitch(), BorderLayout.WEST);
+        scenarioNote.setFont(Theme.sans(Font.PLAIN, 11f));
+        scenarioNote.setForeground(Theme.FAINT);
+        tools.add(scenarioNote, BorderLayout.CENTER);
         JPanel trailing = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 0));
         trailing.setOpaque(false);
         trailing.add(viewLegend);
@@ -765,6 +769,11 @@ public class CampusFlowFrame extends JFrame {
         phaseLabel.setText(snapshot.getMovingCount() > 0 ? "쉬는시간 이동"
                 : (snapshot.getInClassCount() > 0 ? "수업 중" : ""));
 
+        String note = snapshot.getWalkMetrics().isEmpty()
+                ? "안전보행지도 기반 근사망 · 길 색은 현재 인원 (병목 판정 아님)"
+                : snapshot.getScenarioLabel();
+        scenarioNote.setText(note);
+        scenarioNote.setToolTipText(note);
         mapPanel.setSnapshot(snapshot);
         floorPanel.setSnapshot(snapshot);
         statsPanel.update(snapshot);

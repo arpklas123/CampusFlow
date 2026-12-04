@@ -14,9 +14,15 @@ import campusflow.simulation.SimulationSnapshot;
 import campusflow.simulation.WalkMetrics;
 
 import javax.swing.JPanel;
+import javax.swing.JButton;
+import javax.swing.JLabel;
+import javax.swing.BorderFactory;
+import javax.swing.SwingUtilities;
 import java.awt.BasicStroke;
 import java.awt.Color;
 import java.awt.Dimension;
+import java.awt.Cursor;
+import java.awt.FlowLayout;
 import java.awt.Font;
 import java.awt.FontMetrics;
 import java.awt.Graphics;
@@ -27,6 +33,9 @@ import java.awt.Rectangle;
 import java.awt.geom.Line2D;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
+import java.awt.event.MouseWheelEvent;
+import java.awt.event.ActionListener;
+import java.awt.event.ActionEvent;
 import java.awt.geom.Path2D;
 import java.awt.geom.RoundRectangle2D;
 import java.util.ArrayList;
@@ -52,6 +61,23 @@ public class CampusMapPanel extends JPanel {
     }
 
     private static final int MARGIN = 46;
+    private static final double MIN_ZOOM = .5, MAX_ZOOM = 4;
+    private double zoom = 1, panX, panY;
+    private boolean legendExpanded = true;
+    private final JButton legendToggle = new JButton("접기");
+    private Point dragOrigin;
+    private double dragPanX, dragPanY;
+    private boolean dragged;
+    private final JButton zoomOut = new JButton("-"), zoomIn = new JButton("+"), fitView = new JButton("전체 맞춤");
+    private final JLabel zoomLabel = new JLabel("100%", JLabel.CENTER);
+    private final JPanel viewControls = new JPanel(new FlowLayout(FlowLayout.CENTER, 4, 0)) {
+        protected void paintComponent(Graphics graphics) {
+            Graphics2D g = (Graphics2D) graphics.create();
+            g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+            g.setColor(Theme.PANEL); g.fillRoundRect(0, 0, getWidth()-1, getHeight()-1, 14, 14);
+            g.setColor(Theme.RULE); g.drawRoundRect(0, 0, getWidth()-1, getHeight()-1, 14, 14);g.dispose();
+        }
+    };
 
     /** 시간대별 최댓값에 재정규화하지 않는 고정 인원 구간. 용량 판정이 아니다. */
     private static final Color[] WALK_COLORS = {
@@ -108,19 +134,119 @@ public class CampusMapPanel extends JPanel {
         setBackground(Theme.SUNKEN);
         setOpaque(true);
 
-        addMouseListener(new MouseAdapter() {
-            @Override
+        setLayout(null);
+        setFocusable(true);
+        setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+        buildViewControls();
+        MouseAdapter gestures = new MouseAdapter() {
+            public void mousePressed(MouseEvent event) {
+                if ((!SwingUtilities.isLeftMouseButton(event) && !SwingUtilities.isMiddleMouseButton(event)) || covered(event.getPoint())) return;
+                requestFocusInWindow();
+                dragOrigin=event.getPoint();dragPanX=panX;dragPanY=panY;dragged=false;
+            }
+            public void mouseDragged(MouseEvent event) {
+                if(dragOrigin==null)return;
+                if(!dragged && dragOrigin.distance(event.getPoint())<4)return;
+                dragged=true;panX=dragPanX+event.getX()-dragOrigin.x;panY=dragPanY+event.getY()-dragOrigin.y;
+                updateTransform();setCursor(Cursor.getPredefinedCursor(Cursor.MOVE_CURSOR));repaint();
+            }
+            public void mouseReleased(MouseEvent event) {
+                dragOrigin=null;setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+            }
             public void mouseClicked(MouseEvent event) {
-                Building hit = findBuildingAt(event.getX(), event.getY());
-                if (hit != null && buildingListener != null) {
-                    buildingListener.onBuildingSelected(hit);
-                } else {
-                    selectedBuilding = null;
-                    selectedWalk = findWalkAt(event.getX(), event.getY());
-                    repaint();
-                }
+                if(dragged){dragged=false;return;}
+                if(event.getButton()!=MouseEvent.BUTTON1 && event.getButton()!=MouseEvent.NOBUTTON)return;
+                if(covered(event.getPoint()))return;
+                Building hit=findBuildingAt(event.getX(),event.getY());
+                if(hit!=null && buildingListener!=null)buildingListener.onBuildingSelected(hit);
+                else {selectedBuilding=null;selectedWalk=findWalkAt(event.getX(),event.getY());repaint();}
+            }
+            public void mouseWheelMoved(MouseWheelEvent event) {
+                if(dragOrigin!=null || covered(event.getPoint()))return;
+                double turns=Math.max(-8,Math.min(8,event.getPreciseWheelRotation()));
+                zoomAt(zoom*Math.pow(1.15,-turns),event.getPoint());event.consume();
+            }
+        };
+        addMouseListener(gestures);addMouseMotionListener(gestures);addMouseWheelListener(gestures);
+    }
+
+    private void buildViewControls() {
+        viewControls.setOpaque(false);viewControls.setBorder(BorderFactory.createEmptyBorder(6,6,6,6));
+        for(JButton button:new JButton[]{zoomOut,zoomIn,fitView}) {
+            button.setFont(Theme.sans(Font.BOLD,button==fitView?11f:17f));
+            button.setForeground(Theme.INK);button.setBackground(Theme.SUNKEN);
+            button.setBorder(BorderFactory.createEmptyBorder(4,10,4,10));
+            button.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+        }
+        zoomLabel.setFont(Theme.sans(Font.BOLD,11f));zoomLabel.setForeground(Theme.MUTED);zoomLabel.setPreferredSize(new Dimension(46,26));
+        zoomLabel.setToolTipText("전체 맞춤 대비 확대 비율 · 휠로 확대/축소, 드래그로 이동");
+        zoomOut.setToolTipText("축소");zoomOut.getAccessibleContext().setAccessibleName("지도 축소");
+        zoomIn.setToolTipText("확대");zoomIn.getAccessibleContext().setAccessibleName("지도 확대");
+        fitView.setToolTipText("전체 캠퍼스를 다시 맞춰 표시");
+        zoomOut.addActionListener(new ActionListener(){public void actionPerformed(ActionEvent event){zoomOut();}});
+        zoomIn.addActionListener(new ActionListener(){public void actionPerformed(ActionEvent event){zoomIn();}});
+        fitView.addActionListener(new ActionListener(){public void actionPerformed(ActionEvent event){resetView();}});
+        viewControls.add(zoomOut);viewControls.add(zoomLabel);viewControls.add(zoomIn);viewControls.add(fitView);add(viewControls);
+        updateViewControls();
+        legendToggle.setFont(Theme.sans(Font.BOLD, 11f));
+        legendToggle.setForeground(Theme.MUTED);
+        legendToggle.setBackground(Theme.PANEL);
+        legendToggle.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createLineBorder(Theme.RULE), BorderFactory.createEmptyBorder(4, 8, 4, 8)));
+        legendToggle.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+        legendToggle.setToolTipText("지도 범례 접기/펼치기");
+        legendToggle.getAccessibleContext().setAccessibleName("지도 범례 접기");
+        legendToggle.addActionListener(new ActionListener() {
+            public void actionPerformed(ActionEvent event) {
+                legendExpanded = !legendExpanded;
+                legendToggle.setText(legendExpanded ? "접기" : "범례 펼치기");
+                legendToggle.getAccessibleContext().setAccessibleName(legendExpanded ? "지도 범례 접기" : "지도 범례 펼치기");
+                doLayout();
+                repaint();
             }
         });
+        add(legendToggle);
+    }
+
+    @Override public void doLayout() {
+        Dimension size=viewControls.getPreferredSize();
+        viewControls.setBounds(Math.max(8,getWidth()-size.width-14),12,size.width,size.height);
+        Rectangle legend = legendBounds();
+        if (legendExpanded) legendToggle.setBounds(legend.x + legend.width - 62, legend.y + 5, 54, 24);
+        else legendToggle.setBounds(legend);
+    }
+
+    public void zoomIn(){zoomAt(zoom*1.25,new Point(getWidth()/2,getHeight()/2));}
+    public void zoomOut(){zoomAt(zoom/1.25,new Point(getWidth()/2,getHeight()/2));}
+    public void resetView(){zoom=1;panX=0;panY=0;dragOrigin=null;dragged=false;setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));updateViewControls();repaint();}
+
+    private void zoomAt(double requested,Point anchor) {
+        if(layout.isEmpty()||getWidth()<=0||getHeight()<=0||!Double.isFinite(requested))return;
+        updateTransform();
+        double worldX=(anchor.x-offsetX)/scale,worldY=(anchor.y-offsetY)/scale;
+        double next=Math.max(MIN_ZOOM,Math.min(MAX_ZOOM,requested));
+        if(next==zoom)return;
+        zoom=next;updateTransform();
+        panX+=anchor.x-(worldX*scale+offsetX);panY+=anchor.y-(worldY*scale+offsetY);
+        updateTransform();updateViewControls();repaint();
+    }
+
+    private void updateViewControls() {
+        zoomLabel.setText(Math.round(zoom*100)+"%");
+        zoomIn.setEnabled(!layout.isEmpty()&&zoom<MAX_ZOOM);zoomOut.setEnabled(!layout.isEmpty()&&zoom>MIN_ZOOM);fitView.setEnabled(!layout.isEmpty());
+    }
+
+    private Rectangle legendBounds() {
+        int width = legendExpanded ? 228 : 112, height = legendExpanded ? 208 : 32;
+        return new Rectangle(getWidth()-width-16, getHeight()-height-16, width, height);
+    }
+    private boolean covered(Point point){return legendBounds().contains(point)||viewControls.getBounds().contains(point);}
+
+    private void reveal(int worldX,int worldY) {
+        if(getWidth()<=0||getHeight()<=0)return;
+        updateTransform();int x=px(worldX),y=py(worldY);
+        if(x>=40&&x<=getWidth()-40&&y>=50&&y<=getHeight()-40&&!covered(new Point(x,y)))return;
+        panX+=getWidth()*.45-x;panY+=getHeight()*.4-y;updateTransform();
     }
 
     public void setBuildingListener(BuildingListener listener) {
@@ -140,6 +266,8 @@ public class CampusMapPanel extends JPanel {
     void highlightBuilding(Building building) {
         selectedBuilding = building;
         selectedWalk = null;
+        CampusLayout.Place place=layout.findByBuilding(building.getName());
+        if(place!=null)reveal(place.getX(),place.getY());
         repaint();
     }
 
@@ -150,6 +278,8 @@ public class CampusMapPanel extends JPanel {
             for (WalkSegment segment : walkSegments) {
                 if (segment.link == link) {
                     selectedWalk = segment;
+                    List<CampusLayout.Position> points=segment.walk.getPoints();
+                    CampusLayout.Position middle=points.get(points.size()/2);reveal(middle.getX(),middle.getY());
                     break;
                 }
             }
@@ -182,19 +312,22 @@ public class CampusMapPanel extends JPanel {
         drawNonLecturePlaces(g);
         drawBuildings(g);
         drawLegend(g);
-        drawNote(g);
         drawSelectedWalk(g);
         g.dispose();
     }
 
     /** 배치 좌표계를 패널 크기에 맞춘다. 비율은 유지한다. */
     private void updateTransform() {
-        int[] bounds = layout.getBounds(MARGIN);
-        double sx = (double) getWidth() / bounds[2];
-        double sy = (double) getHeight() / bounds[3];
-        scale = Math.min(sx, sy);
-        offsetX = (getWidth() - bounds[2] * scale) / 2.0 - bounds[0] * scale;
-        offsetY = (getHeight() - bounds[3] * scale) / 2.0 - bounds[1] * scale;
+        if(layout.isEmpty()||getWidth()<=0||getHeight()<=0)return;
+        int[] bounds=layout.getBounds(MARGIN);
+        double fit=Math.min((double)getWidth()/bounds[2],(double)getHeight()/bounds[3]);
+        scale=fit*zoom;
+        double width=bounds[2]*scale,height=bounds[3]*scale;
+        double limitX=Math.max(0,(width-getWidth())/2)+getWidth()*.3;
+        double limitY=Math.max(0,(height-getHeight())/2)+getHeight()*.3;
+        panX=Math.max(-limitX,Math.min(limitX,panX));panY=Math.max(-limitY,Math.min(limitY,panY));
+        offsetX=(getWidth()-width)/2-bounds[0]*scale+panX;
+        offsetY=(getHeight()-height)/2-bounds[1]*scale+panY;
     }
 
     private int px(int x) {
@@ -332,7 +465,7 @@ public class CampusMapPanel extends JPanel {
 
     @Override
     public String getToolTipText(MouseEvent event) {
-        if (layout.isEmpty()) return null;
+        if (layout.isEmpty() || covered(event.getPoint())) return null;
         updateTransform();
         for (CampusLayout.Place place : layout.getPlaces()) {
             if (place.getKind() == PlaceKind.DORM
@@ -533,10 +666,11 @@ public class CampusMapPanel extends JPanel {
     }
 
     private void drawLegend(Graphics2D g) {
+        if (!legendExpanded) return;
         int w = 228;
         int h = 208;
-        int x = getWidth() - w - 16;
-        int y = getHeight() - h - 16;
+        Rectangle box=legendBounds();
+        int x=box.x,y=box.y;
 
         g.setColor(Theme.PANEL);
         g.fillRoundRect(x, y, w, h, 10, 10);
@@ -578,20 +712,6 @@ public class CampusMapPanel extends JPanel {
             g.drawString(bands[i], x + 45, y + 123 + 16*i);
         }
         g.drawString("길 클릭: 구간 정보 · 회색: 0명", x + 14, y + 194);
-    }
-
-    private void drawNote(Graphics2D g) {
-        String note = "안전보행지도 기반 근사망 · 길 색은 현재 인원 (병목 판정 아님)";
-        if (!snapshot.getWalkMetrics().isEmpty()) note = snapshot.getScenarioLabel();
-        g.setFont(Theme.mono(Font.PLAIN, 10f));
-        FontMetrics fm = g.getFontMetrics();
-        int w = fm.stringWidth(note) + 14;
-        g.setColor(Theme.MEDIUM_WASH);
-        g.fillRoundRect(14, 12, w, 18, 4, 4);
-        g.setColor(Theme.MEDIUM);
-        g.setStroke(new BasicStroke(1f));
-        g.drawRoundRect(14, 12, w, 18, 4, 4);
-        g.drawString(note, 21, 25);
     }
 
     private Building findBuildingAt(int screenX, int screenY) {
