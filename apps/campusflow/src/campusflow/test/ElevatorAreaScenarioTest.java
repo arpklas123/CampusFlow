@@ -79,10 +79,10 @@ public final class ElevatorAreaScenarioTest implements TestSuite {
         Map<String, Double> expected = new HashMap<String, Double>();
         expected.put("5038-697", 2.6312); expected.put("5038-696", 2.6312); expected.put("5038-374", 2.61);
         expected.put("5010-237", 2.4); expected.put("5010-239", 2.6864); expected.put("5011-144", 2.61);
-        for (String id : Arrays.asList("5010-238", "5010-240", "5010-241", "5010-242", "5010-251", "5018-088", "5018-089")) {
+        for (String id : Arrays.asList("5010-238", "5010-240", "5010-241", "5010-242", "5010-251", "5018-088", "5018-089", "5010-248", "5010-249")) {
             expected.put(id, 2.7);
         }
-        check.same("활성 13대 각각 설정", 13, profiles.size());
+        check.same("원화관 두 대 포함 활성 15대 각각 설정", 15, profiles.size());
         for (Elevator car : campus.getElevators()) {
             ElevatorAreaProfile profile = profiles.get(car);
             check.truth("활성 호기별 대응", expected.containsKey(car.getId()) && profile != null);
@@ -95,6 +95,48 @@ public final class ElevatorAreaScenarioTest implements TestSuite {
             check.truth("호기 URL 근거", profile.getSource().contains("no=" + car.getId().replace("-", "")));
         }
         check.same("로딩은 그래프를 변경하지 않음", links, campus.getLinks().size());
+        wonhwa(check, campus, profiles);
+    }
+
+    private void wonhwa(Assertions check, Campus campus, Map<Elevator, ElevatorAreaProfile> areas) throws Exception {
+        Floor one=campus.getFloor("원화-1F"), lobby=campus.getFloor("원화-2F"), six=campus.getFloor("원화-6F");
+        Floor outside=campus.getFloor("원화관 진입-1F");
+        check.truth("원화관 외부 진입은 2층", campus.findLink(outside,lobby,LinkType.WALK)!=null);
+        check.truth("원화관 1층 외부 직접 연결 제거", campus.findLink(outside,one,LinkType.WALK)==null);
+        check.truth("원화관 1층 계단 보존", campus.findLink(one,lobby,LinkType.STAIR)!=null);
+        check.truth("원화관 7층을 합성하지 않음", campus.getFloor("원화-7F")==null);
+        List<ElevatorEventProfile> events=new campusflow.io.ElevatorEventLoader().load(new File(campusflow.io.ElevatorEventLoader.DEFAULT_FILE),campus);
+        int count=0;
+        for(ElevatorEventProfile event:events) if(event.elevator.getBuilding()==lobby.getBuilding()) {
+            count++;
+            check.truth("원화 호기 ID 보존", event.elevator.getId().equals("5010-248")||event.elevator.getId().equals("5010-249"));
+            check.truth("원화 초기 대기는 로비", event.initialFloor==lobby);
+            check.same("원화 정차층은 앱 2~6층 교집합",5,event.elevator.getStops().size());
+            check.truth("원화 1층은 승강기 미정차",!event.elevator.getStops().contains(one));
+            check.truth("원화 로비와 6층은 정차",event.elevator.getStops().contains(lobby)&&event.elevator.getStops().contains(six));
+        }
+        check.same("원화관 실제 등록 두 호기",2,count);
+        check.truth("1층 직통 승강기 간선 없음",campus.findLink(one,six,LinkType.ELEVATOR)==null);
+        Student upper=new Student("W-UP","합성","검사",1,outside,.5);
+        upper.getTimeTable().add(new Schedule("월",60,70,six,"601","검사"));
+        upper.getTimeTable().add(new Schedule("월",90,100,one,"116","검사"));
+        campusflow.simulation.SimulationEngine engine=new campusflow.simulation.SimulationEngine(campus,Arrays.asList(upper),new WalkScenario("원화 회귀",1,Collections.<Link,WalkScenario.Profile>emptyMap()),events,areas);
+        check.same("원화 수업 도착 보존",1,engine.snapshotAt("월",60).getInClassCount());
+        check.same("원화 1층 수업도 계단으로 도착",1,engine.snapshotAt("월",90).getInClassCount());
+        List<CampusElevatorSimulation.Journey> journeys=engine.getElevatorTimeline("월").getJourneys().get("W-UP");
+        boolean ride=false,descent=false;
+        for(CampusElevatorSimulation.Journey journey:journeys) for(CampusElevatorSimulation.Step step:journey.getSteps()) {
+            if(step.getRide()!=null) {
+                ride=true;
+                check.truth("원화 실제 탑승도 1층 제외",step.getFrom()!=one&&step.getLink().getOther(step.getFrom())!=one);
+            }
+            if(step.getLink().getType()==LinkType.STAIR&&step.getLink().getOther(step.getFrom())==one)descent=true;
+        }
+        check.truth("원화 상층 이동에 실제 승강기 탑승",ride);
+        check.truth("원화 1층 마지막 구간은 계단",descent);
+        for(Elevator car:campus.getElevators()) if(car.getBuilding()==lobby.getBuilding()) {
+            check.truth("원화 사건 스냅샷 제공",engine.snapshotAt("월",55).getElevatorStates().containsKey(car));
+        }
     }
 
     private Map<Elevator, ElevatorAreaProfile> load(Campus campus, String content) throws Exception {

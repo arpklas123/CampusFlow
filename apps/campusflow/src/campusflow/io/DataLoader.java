@@ -76,7 +76,7 @@ public class DataLoader {
         Campus campus = new Campus();
         loadBuildings(rows.read("buildings"), campus);
         loadFloors(rows.read("floors"), campus);
-        loadLinks(rows.read("links"), campus, linkIds);
+        loadLinks(rows.read("links"), campus, linkIds, loadEntranceFloors(layoutDirectory, campus));
 
         Map<String, Student> studentsById = new HashMap<String, Student>();
         List<Student> students = loadStudents(rows.read("students"), campus, studentsById);
@@ -195,8 +195,30 @@ public class DataLoader {
         }
     }
 
+    /** 선택적 출입층 운영 설정. CSV/DB 공통 로딩에서 적용하고 생성된 모델은 이후 변경하지 않는다. */
+    private Map<Building, Floor> loadEntranceFloors(File directory, Campus campus) throws IOException {
+        Map<Building, Floor> entrances = new HashMap<Building, Floor>();
+        File file = new File(directory, "campus_entrances.csv");
+        if (!file.exists()) return entrances;
+        Map<String, Boolean> seen = new HashMap<String, Boolean>();
+        for (Row row : readCsv(file, "buildingId,floorId,source")) {
+            row.require(3, "buildingId,floorId,source");
+            if (row.values.length != 3 || row.text(2).isEmpty()) throw row.fail("출입층 3개 열과 근거가 필요합니다");
+            if (seen.put(row.text(0), Boolean.TRUE) != null) throw row.fail("출입층 건물이 중복됩니다: " + row.text(0));
+            Building building = campus.getBuilding(row.text(0));
+            // 부분 데이터셋에 없는 건물의 전체 캠퍼스 설정은 적용하지 않는다.
+            if (building == null) continue;
+            Floor floor = campus.getFloor(row.text(1));
+            if (!building.isLecture() || floor == null || floor.getBuilding() != building) {
+                throw row.fail("출입층은 해당 강의동의 등록 층이어야 합니다: " + row.text(1));
+            }
+            entrances.put(building, floor);
+        }
+        return entrances;
+    }
+
     /** type,from,to,distance,capacity */
-    private void loadLinks(List<Row> rows, Campus campus, Map<Link, String> linkIds) {
+    private void loadLinks(List<Row> rows, Campus campus, Map<Link, String> linkIds, Map<Building, Floor> entrances) {
         for (Row row : rows) {
             row.require(5, "type,from,to,distance,capacity");
             Floor from = campus.getFloor(row.text(1));
@@ -207,6 +229,12 @@ public class DataLoader {
             }
             if (row.linkType(0) == LinkType.ELEVATOR) {
                 throw row.fail("엘리베이터는 호기·정차 층·시간을 elevator_scenario.csv에 지정해야 합니다.");
+            }
+            if (row.linkType(0) == LinkType.WALK && from.getBuilding() != to.getBuilding()) {
+                Floor entrance = entrances.get(from.getBuilding());
+                if (entrance != null) from = entrance;
+                entrance = entrances.get(to.getBuilding());
+                if (entrance != null) to = entrance;
             }
             Link link = new Link(row.linkType(0), from, to,
                     row.decimal(3, "distance"), row.integer(4, "capacity"));
