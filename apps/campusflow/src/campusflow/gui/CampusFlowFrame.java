@@ -118,7 +118,7 @@ public class CampusFlowFrame extends JFrame {
     private String currentDay;
     private int currentMinutes;
     private double currentSeconds;
-    private long lastPlaybackNanos;
+
     private String mode = "map";
     private String detailOrigin = "floor";
     private int speedIndex = 5;
@@ -173,19 +173,14 @@ public class CampusFlowFrame extends JFrame {
         this.speedButton = new RoundedButton(speedText(), false);
         this.backButton = new RoundedButton("← 전체 건물", false);
 
-        this.timer = new Timer(engine.usesElevatorEvents() ? 100 : (int) Math.round(200.0 / SPEEDS[speedIndex]), new ActionListener() {
+        this.timer = new Timer((int) Math.round(200.0 / SPEEDS[speedIndex]), new ActionListener() {
             @Override
             public void actionPerformed(ActionEvent event) {
-                if (CampusFlowFrame.this.engine.usesElevatorEvents()) {
-                    long now = System.nanoTime();
-                    double elapsed = (now - lastPlaybackNanos) / 1000000000.0;
-                    lastPlaybackNanos = now;
-                    stepSeconds(elapsed * SPEEDS[speedIndex]);
-                } else step(STEP_MINUTES);
+                step(STEP_MINUTES);
             }
         });
 
-        final SimpleDateFormat clockFormat = new SimpleDateFormat("HH:mm:ss");
+        final SimpleDateFormat clockFormat = new SimpleDateFormat("HH:mm");
         clockFormat.setTimeZone(TimeZone.getTimeZone("Asia/Seoul"));
         clockLabel.setText("현재 시각 " + clockFormat.format(Date.from(campusClock.instant())));
         clockTimer = new Timer(1000, new ActionListener() {
@@ -359,7 +354,7 @@ public class CampusFlowFrame extends JFrame {
         JLabel elevatorStatus = DashboardCard.label(elevatorCount == 0 ? "엘리베이터 미적용"
                 : "엘리베이터 " + elevatorCount + (engine.usesElevatorEvents() ? "대 · 가상 사건 운행" : "대 · 평균 대기"), 11, Theme.MUTED);
         elevatorStatus.setToolTipText(elevatorCount == 0 ? "정차 층과 시간 설정을 확정한 호기부터 적용합니다."
-                : engine.usesElevatorEvents() ? "호기별 면적 한도·실제 모델 탑승과 초 단위 운행을 표시합니다."
+                : engine.usesElevatorEvents() ? "호기별 면적 한도·실제 모델 탑승과 운행 위치를 표시합니다."
                 : "호기별 정원은 참고값이며 실제 배차와 만원 미탑승은 계산하지 않습니다.");
         actions.add(elevatorStatus);
         clockLabel.setFont(Theme.mono(Font.PLAIN, 13f));
@@ -395,19 +390,19 @@ public class CampusFlowFrame extends JFrame {
         JPanel buttons = new JPanel(new FlowLayout(FlowLayout.RIGHT, 6, 0));
         buttons.setOpaque(false);
         JButton previous = new RoundedButton("-", false);
-        String unit = engine.usesElevatorEvents() ? "1초로" : "1분으로";
+        String unit = "1분으로";
         previous.setToolTipText("이전 " + unit + " 이동");
         previous.getAccessibleContext().setAccessibleName("이전 " + unit + " 이동");
         previous.addActionListener(new ActionListener() {
             @Override
-            public void actionPerformed(ActionEvent event) { setPlaying(false); if (engine.usesElevatorEvents()) stepSeconds(-1); else step(-STEP_MINUTES); }
+            public void actionPerformed(ActionEvent event) { setPlaying(false); if (engine.usesElevatorEvents()) stepSeconds(-STEP_MINUTES * 60.0); else step(-STEP_MINUTES); }
         });
         JButton next = new RoundedButton("+", false);
         next.setToolTipText("다음 " + unit + " 이동");
         next.getAccessibleContext().setAccessibleName("다음 " + unit + " 이동");
         next.addActionListener(new ActionListener() {
             @Override
-            public void actionPerformed(ActionEvent event) { setPlaying(false); if (engine.usesElevatorEvents()) stepSeconds(1); else step(STEP_MINUTES); }
+            public void actionPerformed(ActionEvent event) { setPlaying(false); if (engine.usesElevatorEvents()) stepSeconds(STEP_MINUTES * 60.0); else step(STEP_MINUTES); }
         });
         buttons.add(previous);
         buttons.add(playButton);
@@ -532,8 +527,8 @@ public class CampusFlowFrame extends JFrame {
             public void actionPerformed(ActionEvent event) {
                 speedIndex = (speedIndex + 1) % SPEEDS.length;
                 speedButton.setText(speedText());
-                if (!engine.usesElevatorEvents()) timer.setDelay((int) Math.round(200.0 / SPEEDS[speedIndex]));
-                lastPlaybackNanos = System.nanoTime();
+                timer.setDelay((int) Math.round(200.0 / SPEEDS[speedIndex]));
+
             }
         });
         backButton.addActionListener(new ActionListener() {
@@ -592,7 +587,7 @@ public class CampusFlowFrame extends JFrame {
             refresh();
             if (changed) {
                 startupNoticeLabel.setText("질의 시각 " + currentDay + "요일 "
-                        + Schedule.formatTime(currentMinutes) + ":00 기준으로 화면을 맞췄습니다.");
+                        + Schedule.formatTime(currentMinutes) + " 기준으로 화면을 맞췄습니다.");
                 startupNoticeLabel.setVisible(true);
             }
         }
@@ -709,7 +704,7 @@ public class CampusFlowFrame extends JFrame {
 
     private void updateDay(String day) {
         currentDay = day;
-        lastPlaybackNanos = System.nanoTime();
+
         for (Map.Entry<String, ViewButton> entry : dayButtons.entrySet()) {
             entry.getValue().setActive(entry.getKey().equals(day));
         }
@@ -718,7 +713,7 @@ public class CampusFlowFrame extends JFrame {
 
     private void setPlaying(boolean playing) {
         if (playing) {
-            lastPlaybackNanos = System.nanoTime();
+
             timer.start();
         } else {
             timer.stop();
@@ -727,6 +722,10 @@ public class CampusFlowFrame extends JFrame {
     }
 
     private void step(int minutes) {
+        if (engine.usesElevatorEvents()) {
+            stepSeconds(minutes * 60.0);
+            return;
+        }
         startupNoticeLabel.setVisible(false);
         currentMinutes += minutes;
         if (currentMinutes > engine.getDayEndMinutes()) {
@@ -765,7 +764,7 @@ public class CampusFlowFrame extends JFrame {
                 : engine.snapshotAt(currentDay, currentMinutes);
 
         dayLabel.setText(currentDay);
-        timeLabel.setText(snapshot.getClockText());
+        timeLabel.setText(Schedule.formatTime(snapshot.getTimeMinutes()));
         phaseLabel.setText(snapshot.getMovingCount() > 0 ? "쉬는시간 이동"
                 : (snapshot.getInClassCount() > 0 ? "수업 중" : ""));
 

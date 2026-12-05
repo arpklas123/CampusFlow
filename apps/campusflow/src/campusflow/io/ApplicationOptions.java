@@ -14,18 +14,21 @@ public final class ApplicationOptions {
     }
     public static ApplicationOptions parse(String[] args) {
         if (args == null) throw new IllegalArgumentException("실행 인자 목록이 필요합니다.");
-        boolean database = false, check = false, events = false;
+        boolean database = false, check = false;
+        Boolean eventMode = null;
         int at = 0;
         while (at < args.length && args[at] != null && args[at].startsWith("--")) {
             String flag = args[at++];
             if ("--db".equals(flag) || "--db-check".equals(flag)) {
                 if (database) throw new IllegalArgumentException("DB 실행 옵션을 중복 지정할 수 없습니다.");
                 database = true; check = "--db-check".equals(flag);
-            } else if ("--elevator-events".equals(flag)) {
-                if (events) throw new IllegalArgumentException("사건 운행 옵션을 중복 지정할 수 없습니다.");
-                events = true;
+            } else if ("--elevator-events".equals(flag) || "--mean-wait".equals(flag)) {
+                if (eventMode != null) throw new IllegalArgumentException("승강기 모드를 중복 지정할 수 없습니다.");
+                eventMode = "--elevator-events".equals(flag);
             } else throw new IllegalArgumentException("지원하지 않는 실행 옵션입니다: " + flag);
         }
+        // 기존 사용자 지정 경로와 DB 대조 명령의 기본 모델은 유지한다.
+        boolean events = eventMode != null ? eventMode : !check && at == args.length;
         int limit = (database ? 2 : 3) + (events ? 2 : 0);
         if (args.length - at > limit) throw new IllegalArgumentException("실행 모드의 경로 인자 수를 확인하세요.");
         for (int i = at; i < args.length; i++) {

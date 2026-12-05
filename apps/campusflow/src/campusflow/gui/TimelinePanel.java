@@ -172,8 +172,7 @@ public class TimelinePanel extends JPanel {
         g.setStroke(new BasicStroke(2f));
         g.drawLine(x, 0, x, plotHeight);
 
-        String label = Schedule.formatTime((int) Math.floor(currentMinutes))
-                + (secondsVisible ? String.format(java.util.Locale.ROOT, ":%02d", (long) Math.floor(cursorSeconds) % 60) : "");
+        String label = Schedule.formatTime((int) Math.floor(currentMinutes));
         g.setFont(Theme.mono(Font.BOLD, 10f));
         int textWidth = g.getFontMetrics().stringWidth(label);
         int boxX = Math.max(0, Math.min(width - textWidth - 10, x - textWidth / 2 - 5));

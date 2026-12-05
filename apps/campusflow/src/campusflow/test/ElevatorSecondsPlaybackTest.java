@@ -128,7 +128,7 @@ public final class ElevatorSecondsPlaybackTest implements TestSuite {
                 Clock.fixed(Instant.parse("2026-11-29T15:01:23.250Z"), ZoneOffset.UTC),
                 new CampusFlowFrame.TimeNotice() { public void show(String ignored) { } });
         try {
-            check.same("시뮬레이션 초 표시", "00:01:23", ((JLabel) field(frame, "timeLabel").get(frame)).getText());
+            check.same("화면은 분 단위 표시", "00:01", ((JLabel) field(frame, "timeLabel").get(frame)).getText());
             invoke(frame, "initializeTime", java.time.ZonedDateTime.class,
                     java.time.ZonedDateTime.parse("2026-11-30T00:20:59+09:00"));
             check.near("종료 분 안에서도 마지막 정각 이후 초는 범위 밖", engine.getDayEndMinutes() * 60.0,
@@ -148,25 +148,19 @@ public final class ElevatorSecondsPlaybackTest implements TestSuite {
             invoke(frame, "stepSeconds", double.class, -1.0);
             check.same("시작 이전은 월요일", "월", (String) field(frame, "currentDay").get(frame));
             invoke(frame, "setPlaying", boolean.class, true);
-            check.same("사건 모드의 고정 표시 주기", 100, ((Timer) field(frame, "timer").get(frame)).getDelay());
+            check.same("4배속 분 단위 재생 주기", 50, ((Timer) field(frame, "timer").get(frame)).getDelay());
             ((JButton) field(frame, "speedButton").get(frame)).doClick(0);
-            check.same("배속 변경에도 표시 주기 유지", 100, ((Timer) field(frame, "timer").get(frame)).getDelay());
+            check.same("12배속 분 단위 재생 주기", 17, ((Timer) field(frame, "timer").get(frame)).getDelay());
             check.same("4배에서12배로 변경", 6, field(frame, "speedIndex").getInt(frame));
             field(frame, "currentSeconds").setDouble(frame, 60.25);
-            long past = System.nanoTime() - 250000000L;
-            field(frame, "lastPlaybackNanos").setLong(frame, past);
+
             Timer playback = (Timer) field(frame, "timer").get(frame);
             for (java.awt.event.ActionListener listener : playback.getActionListeners()) {
                 listener.actionPerformed(new java.awt.event.ActionEvent(playback, 0, "검사"));
             }
-            long tick = field(frame, "lastPlaybackNanos").getLong(frame);
-            check.near("실제 경과시간에12배를 적용", 60.25 + (tick - past) / 1000000000.0 * 12,
+            check.near("재생 한 번에1분 이동", 120.25,
                     ((SimulationSnapshot) field(frame, "snapshot").get(frame)).getTimeSeconds(), 1e-8);
             invoke(frame, "setPlaying", boolean.class, false);
-            long previous = field(frame, "lastPlaybackNanos").getLong(frame);
-            field(frame, "lastPlaybackNanos").setLong(frame, previous - 10000000000L);
-            invoke(frame, "setPlaying", boolean.class, true);
-            check.truth("재개 시 정지 동안의 시간 누적 제거", field(frame, "lastPlaybackNanos").getLong(frame) > previous);
         } finally { frame.dispose(); }
     }
     private Field field(Object object, String name) throws Exception {
