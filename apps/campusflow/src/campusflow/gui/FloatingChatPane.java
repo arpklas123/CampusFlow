@@ -11,6 +11,7 @@ import javax.swing.JLayeredPane;
 import javax.swing.JPanel;
 import javax.swing.KeyStroke;
 import javax.swing.SwingConstants;
+import javax.swing.SwingUtilities;
 import java.awt.BorderLayout;
 import java.awt.BasicStroke;
 import java.awt.Color;
@@ -23,9 +24,12 @@ import java.awt.GradientPaint;
 import java.awt.Graphics;
 import java.awt.Graphics2D;
 import java.awt.RenderingHints;
+import java.awt.Point;
 import java.awt.event.ActionEvent;
 import java.awt.event.ActionListener;
 import java.awt.event.KeyEvent;
+import java.awt.event.MouseAdapter;
+import java.awt.event.MouseEvent;
 import java.awt.geom.RoundRectangle2D;
 
 /** 건물·층 화면 위에 챗봇을 배치하며 하단 시간 조작 영역은 덮지 않는다. */
@@ -47,6 +51,8 @@ final class FloatingChatPane extends JLayeredPane {
     private final JButton launcher = new Launcher();
     private final JLabel context = DashboardCard.label("", 12, HEADER_HINT);
     private final JButton reset = headerButton("", "대화 기록 초기화");
+    private Point popupPosition;
+    private Point dragOffset;
     private final JButton close = headerButton("×", "챗봇 닫기");
 
     FloatingChatPane(JComponent dashboard, ChatHistoryPanel history, Runnable resetConversation) {
@@ -111,8 +117,15 @@ final class FloatingChatPane extends JLayeredPane {
         int height = getHeight();
         dashboard.setBounds(0, 0, width, height);
         int popupWidth = Math.min(PANEL_WIDTH, Math.max(0, width - 2 * MARGIN));
-        int popupHeight = Math.min(PANEL_HEIGHT, Math.max(0, height - MARGIN));
-        popup.setBounds(width - MARGIN - popupWidth, height - popupHeight, popupWidth, popupHeight);
+        // Leave vertical space for dragging even when the dashboard is shorter than the popup.
+        int verticalTravel = Math.min(120, height / 5);
+        int popupHeight = Math.min(PANEL_HEIGHT, Math.max(0, height - verticalTravel));
+        int x = popupPosition == null ? width - MARGIN - popupWidth : popupPosition.x;
+        int y = popupPosition == null ? height - popupHeight : popupPosition.y;
+        x = Math.max(0, Math.min(x, width - popupWidth));
+        y = Math.max(0, Math.min(y, height - popupHeight));
+        popup.setBounds(x, y, popupWidth, popupHeight);
+        if (popupPosition != null) popupPosition.setLocation(x, y);
         launcher.setBounds(width - MARGIN - BUTTON_SIZE, height - BUTTON_SIZE, BUTTON_SIZE, BUTTON_SIZE);
     }
 
@@ -155,6 +168,32 @@ final class FloatingChatPane extends JLayeredPane {
         buttons.add(reset);
         buttons.add(close);
         header.add(buttons, BorderLayout.EAST);
+        MouseAdapter drag = new MouseAdapter() {
+            @Override
+            public void mousePressed(MouseEvent event) {
+                if (SwingUtilities.isLeftMouseButton(event)) {
+                    dragOffset = SwingUtilities.convertPoint(event.getComponent(), event.getPoint(), popup);
+                }
+            }
+
+            @Override
+            public void mouseDragged(MouseEvent event) {
+                if (dragOffset == null) return;
+                Point pointer = SwingUtilities.convertPoint(event.getComponent(), event.getPoint(), FloatingChatPane.this);
+                popupPosition = new Point(pointer.x - dragOffset.x, pointer.y - dragOffset.y);
+                doLayout();
+                repaint();
+            }
+
+            @Override
+            public void mouseReleased(MouseEvent event) { dragOffset = null; }
+        };
+        for (JComponent handle : new JComponent[] {header, icon, labels, title, context}) {
+            handle.setCursor(Cursor.getPredefinedCursor(Cursor.MOVE_CURSOR));
+            handle.setToolTipText("드래그해서 챗봇 위치 이동");
+            handle.addMouseListener(drag);
+            handle.addMouseMotionListener(drag);
+        }
         return header;
     }
 
