@@ -1,9 +1,5 @@
 # CampusFlow 구현과 데이터의 자료 출처
 
-## #151 챗봇 헤더 드래그 (2026-12-05)
-
-제공자는 사용자 대화이며 확인일은 2026-12-05다. 사용자의 플로팅 챗봇 이동 요청에 따라 기존 Swing 헤더에 드래그를 연결했다. 별도 외부 자료는 사용하지 않았다. 세션 내 위치 유지와 이동 공간 크기는 구현상 선택이며 앱 재실행에 저장하지 않는다.
-
 ## 층 뷰 건물 표시명 (2026-12-02)
 
 자료: 기존 프로젝트 수기 배치 apps/campusflow/data/campus_places.csv의 name/building 대응 및 사용자의 약칭 대신 공식 건물명을 표시하라는 요청. 제공: 프로젝트 기존 데이터/사용자 대화, 확인일2026-12-02(원자료 기준일은 기존 보행망 출처를 따른다). 적용: FloorStackPanel 전체 목록·상세 제목, CampusFlowFrame의 CampusLayout 전달. 스포츠과학관↔스포 등 기존 대응의 Place.getDisplayName을 재사용하며 새 공식 사이트 조사나 명칭 재검증은 하지 않았다. 건물 식별자·시간표·경로·집계·원천 CSV는 변경하지 않는다. 대응 자료가 없으면 기존 이름을 표시하고 학군단/운동장에 임의로 ‘관’을 붙이지 않는다.
@@ -595,3 +591,7 @@ MySQL 관리자·팀원 가이드의 적용 경로는 `apps/campusflow/docs/guid
 - Oracle, *MySQL Connector/J Developer Guide, Security*, 게시일 미확인, 2026-11-24 확인. `MySqlDataLoader`의 암호화 연결 설정에 적용했다. `REQUIRED`는 TLS를 요구하며 서버 인증서의 신원까지 검증하는 모드는 아니다. 팀의 기존 사설 접속 경로와 조회 계정을 전제로 한다. [공식 원문](https://dev.mysql.com/doc/connector-j/en/connector-j-connp-props-security.html)
 - Oracle, *Java SE 21 API, java.sql.Connection*, Java SE 21, 2026-11-24 확인. `MySqlDataLoader`에서 읽기 모드, 트랜잭션 격리, 자동 커밋 및 종료 처리의 JDBC 계약을 참고했다. 팀 계정의 DB 권한과 JDBC API 설정은 별개다. [공식 원문](https://docs.oracle.com/en/java/javase/21/docs/api/java.sql/java/sql/Connection.html)
 - 팀 프로젝트 MySQL `campusflow`의 여섯 테이블과 추적 중인 지도·보행·승강기 설정 CSV를 2026-11-24 확인했다. DB 입력과 설정 파일 내용에 각각 SHA-256 식별자를 부여한다. 이 값은 읽은 내용의 식별자이며 적재 시점이나 실측 정확도의 증명이 아니다. 기존 CSV와의 대조 범위는 `--db-check`의 여섯 시점과 두 챗봇 질의다.
+
+## #151 챗봇 헤더 드래그 (2026-12-05)
+
+제공자는 사용자 대화이며 확인일은 2026-12-05다. 사용자의 플로팅 챗봇 이동 요청에 따라 기존 Swing 헤더에 드래그를 연결했다. 별도 외부 자료는 사용하지 않았다. 세션 내 위치 유지와 이동 공간 크기는 구현상 선택이며 앱 재실행에 저장하지 않는다.
