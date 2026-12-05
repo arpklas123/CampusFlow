@@ -19,10 +19,12 @@ public class Occupancy {
     private final Map<Floor, Integer> floorCounts = new HashMap<Floor, Integer>();
     private final Map<Link, Integer> linkCounts = new HashMap<Link, Integer>();
     private final Map<Floor, Integer> queueCounts = new HashMap<Floor, Integer>();
+    private final Map<Floor, Integer> elevatorQueues = new HashMap<Floor, Integer>();
     private final Map<Link, Integer> queuedLinks = new HashMap<Link, Integer>();
 
     public void addQueuedFor(Link link, Floor floor, int count) {
         addQueuedAt(floor, count);
+        if (link instanceof ElevatorLink) elevatorQueues.put(floor, getElevatorQueuedAt(floor) + count);
         Integer old = queuedLinks.get(link);
         queuedLinks.put(link, (old == null ? 0 : old) + count);
     }
@@ -30,6 +32,11 @@ public class Occupancy {
     /** 호기 간선 인원 합계. 평균 대기 모드에서는 이용 수요, 사건 운행 모드에서는 실제 모델 탑승이다. */
     public int getElevatorDemand(Elevator elevator) {
         return elevatorCount(linkCounts, elevator);
+    }
+
+    public int getElevatorQueuedAt(Floor floor) {
+        Integer count = elevatorQueues.get(floor);
+        return count == null ? 0 : count;
     }
 
     public int getElevatorQueued(Elevator elevator) {
