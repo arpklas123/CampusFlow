@@ -96,11 +96,11 @@ public class GuiStateTest implements TestSuite {
                         Clock.fixed(Instant.parse("2026-10-27T01:35:42Z"), ZoneOffset.UTC));
                 try {
                     check.truth("wall clock starts independently", ((Timer) field(frame[0], "clockTimer").get(frame[0])).isRunning());
-                    check.truth("wall clock displays seconds", ((JLabel) field(frame[0], "clockLabel").get(frame[0])).getText().matches("현재 시각 \\d{2}:\\d{2}:\\d{2}"));
+                    check.truth("wall clock displays minutes", ((JLabel) field(frame[0], "clockLabel").get(frame[0])).getText().matches("현재 시각 \\d{2}:\\d{2}"));
                     check.same("starts on Korean current weekday", "화", (String) field(frame[0], "currentDay").get(frame[0]));
                     check.same("starts at current minute without seconds", 635, field(frame[0], "currentMinutes").getInt(frame[0]));
                     check.same("initial time label matches cursor", "10:35", ((JLabel) field(frame[0], "timeLabel").get(frame[0])).getText());
-                    check.same("wall clock uses Korean timezone", "현재 시각 10:35:42", ((JLabel) field(frame[0], "clockLabel").get(frame[0])).getText());
+                    check.same("wall clock uses Korean timezone", "현재 시각 10:35", ((JLabel) field(frame[0], "clockLabel").get(frame[0])).getText());
                     check.truth("playback is initially stopped", !((Timer) field(frame[0], "timer").get(frame[0])).isRunning());
                     Map<?, ?> days = (Map<?, ?>) field(frame[0], "dayButtons").get(frame[0]);
                     check.same("five weekday buttons", 5, days.size());

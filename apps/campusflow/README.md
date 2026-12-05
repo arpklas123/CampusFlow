@@ -43,7 +43,7 @@ run.bat --db --elevator-events
 run.bat --db-check --elevator-events
 ```
 
-가상 사건 운행은 `run.bat --elevator-events`로 선택합니다. [현재 상태 기반 선택](docs/models/ELEVATOR_LIVE_CHOICE.md)은 실제 분기점 도착 때 호기/줄을 관측해 예상 대기·승차를 계산합니다. 계단 계산·기존 배차를 유지하고 미탑승 목적층은 방향 끝층 근사로 표시합니다. 보행 대기와 호기별 실제 모델 운행·면적80% 한도를 함께 계산하고 층/통계 화면에 탑승·대기·차량 상태를 표시합니다. 그룹/서비스 시간·선택 비용은 미보정 시나리오입니다. 사건 모드는 [초 단위 재생](docs/models/ELEVATOR_SECONDS_PLAYBACK.md)과 ±1초 이동·칸 위치/방향/문 단계를 표시합니다. 1배는 실제1초당 시뮬레이션1초이며 초기4배입니다. 기본 실행은 평균 대기 모델입니다. 입력·Export·가정은 [앱 연결](docs/models/ELEVATOR_APP_TIMELINE.md)을 따릅니다.
+가상 사건 운행은 `run.bat --elevator-events`로 선택합니다. [현재 상태 기반 선택](docs/models/ELEVATOR_LIVE_CHOICE.md)은 실제 분기점 도착 때 호기/줄을 관측해 예상 대기·승차를 계산합니다. 계단 계산·기존 배차를 유지하고 미탑승 목적층은 방향 끝층 근사로 표시합니다. 보행 대기와 호기별 실제 모델 운행·면적80% 한도를 함께 계산하고 층/통계 화면에 탑승·대기·차량 상태를 표시합니다. 그룹/서비스 시간·선택 비용은 미보정 시나리오입니다. 사건 모드는 [초 단위 재생](docs/models/ELEVATOR_SECONDS_PLAYBACK.md)과 ±1초 이동·칸 위치/방향/문 단계를 표시합니다. 1배는 실제1초당 시뮬레이션1초이며 초기4배입니다. 기본 실행과 `--db`는 호기 운행을 재생합니다. 평균 대기 모델은 `--mean-wait`로 선택합니다. 별도 모드 없이 사용자 지정 경로를 넘기거나 `--db-check`를 실행하면 기존 평균 대기 설정을 따릅니다. 입력·Export·가정은 [앱 연결](docs/models/ELEVATOR_APP_TIMELINE.md)을 따릅니다.
 
 ## 화면 사용
 

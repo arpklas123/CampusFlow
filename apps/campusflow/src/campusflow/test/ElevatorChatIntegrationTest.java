@@ -86,7 +86,7 @@ public final class ElevatorChatIntegrationTest implements TestSuite {
             invoke(frame, "alignChatTime");
             check.near("질의 시 화면도 같은 정각으로 정렬", 60, field(frame, "currentSeconds").getDouble(frame), 0);
             check.truth("분 단위 질의 때 재생 정지", !((javax.swing.Timer) field(frame, "timer").get(frame)).isRunning());
-            check.truth("정각 기준 안내 표시", ((JLabel) field(frame, "startupNoticeLabel").get(frame)).getText().contains("00:01:00"));
+            check.truth("정각 기준 안내 표시", ((JLabel) field(frame, "startupNoticeLabel").get(frame)).getText().contains("00:01"));
             QueryScreenContext screen = new QueryScreenContext("월", 1, f.building, null, null);
             ValidatedQuery current = new QueryValidator(f.campus, new CampusLayout()).validate(
                     new QueryCondition(QueryCondition.Type.CURRENT_SUMMARY, null, -1, true, null,
