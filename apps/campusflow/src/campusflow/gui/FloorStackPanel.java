@@ -476,7 +476,7 @@ public class FloorStackPanel extends JPanel implements Scrollable {
         int headerHeight = 94;
         int footerHeight = cars.isEmpty() ? 44 : 72;
         int rows = Math.max(1, floors.size());
-        int minimumHeight = 2 * PADDING + headerHeight + (rows - 1) * 56 + 44 + footerHeight;
+        int minimumHeight = 2 * PADDING + headerHeight + (rows - 1) * 64 + 52 + footerHeight;
         double scale = Math.min(1.0, Math.min(getWidth() / (double) (minWidth + 2 * PADDING),
                 getHeight() / (double) minimumHeight));
         g.scale(scale, scale);
@@ -602,7 +602,7 @@ public class FloorStackPanel extends JPanel implements Scrollable {
     }
 
     private void drawDetailFloor(Graphics2D g, Floor floor, Occupancy occupancy, int x, int y, int width) {
-        int textY = detailCard < 60 ? 18 : 28;
+        int textY = 22 + (detailCard - 52) / 2;
         int count = occupancy.getFloorCount(floor), capacity = floor.getCapacity();
         double ratio = analyzer.getFloorRatio(floor, occupancy);
         Color tone = count == 0 ? Theme.FAINT : Theme.of(analyzer.toLevel(ratio));
@@ -622,7 +622,7 @@ public class FloorStackPanel extends JPanel implements Scrollable {
         centered(g, ratioText, x + width - 14 - pillWidth / 2, centeredBaseline(g, pillY, 23));
         g.setFont(Theme.sans(Font.PLAIN, 12f)); g.setColor(Theme.MUTED);
         int barY = y + detailCard - 7;
-        int metadataY = Math.min(y + textY + 16, barY - g.getFontMetrics().getDescent() - 3);
+        int metadataY = Math.min(y + textY + 18, barY - g.getFontMetrics().getDescent() - 3);
         g.drawString(capacity > 0 ? "정원 " + capacity + "명 · 강의실 " + floor.getRoomCount() + "개" : "등록 정원 없음", x + 68, metadataY);
         progress(g, x + 16, barY, width - 32, 5, ratio, count > 0 && capacity > 0, tone);
     }
