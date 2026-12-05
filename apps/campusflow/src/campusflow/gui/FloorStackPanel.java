@@ -474,7 +474,7 @@ public class FloorStackPanel extends JPanel implements Scrollable {
         int minWidth = detailWidth(focused);
         if (getWidth() <= 0 || getHeight() <= 0) return;
         int headerHeight = 94;
-        int footerHeight = 72;
+        int footerHeight = cars.isEmpty() ? 44 : 72;
         int rows = Math.max(1, floors.size());
         int minimumHeight = 2 * PADDING + headerHeight + (rows - 1) * 56 + 44 + footerHeight;
         double scale = Math.min(1.0, Math.min(getWidth() / (double) (minWidth + 2 * PADDING),
@@ -484,14 +484,14 @@ public class FloorStackPanel extends JPanel implements Scrollable {
         int availableHeight = (int) (getHeight() / scale) - 2 * PADDING;
         detailPitch = Math.min(DETAIL_PITCH, (availableHeight - headerHeight - footerHeight + 12) / rows);
         detailCard = Math.min(DETAIL_CARD, detailPitch - 12);
-        int height = headerHeight + (rows - 1) * detailPitch + detailCard + footerHeight;
+        int height = availableHeight;
         boolean showShafts = false;
         for (Elevator elevator : cars) {
             if (snapshot.getElevatorStates().get(elevator) != null) showShafts = true;
         }
         int queueWidth = cars.isEmpty() ? 0 : QUEUE_WIDTH;
-        int carWidth = Math.max(140, 24 + cars.size() * DETAIL_LANE);
-        int floorWidth = width - 48 - 40 - 156 - queueWidth - carWidth;
+        int carWidth = cars.isEmpty() ? 0 : Math.max(140, 24 + cars.size() * DETAIL_LANE);
+        int floorWidth = width - 48 - (cars.isEmpty() ? 20 : 40) - 156 - queueWidth - carWidth;
         int floorX = x + 24, stairX = floorX + floorWidth + 20, queueX = stairX + 156 + 20, carX = queueX + queueWidth;
         int top = y + headerHeight;
         int bottom = top + Math.max(0, floors.size() - 1) * detailPitch;
@@ -503,10 +503,10 @@ public class FloorStackPanel extends JPanel implements Scrollable {
         g.setStroke(new BasicStroke(2f));
         for (int i = 0; i < 3; i++) g.drawRoundRect(floorX + 10, y + 21 + i * 7, 18, 4, 2, 2);
         g.setFont(Theme.sans(Font.BOLD, 22f)); g.setColor(Theme.INK);
-        g.drawString(buildingDisplayName(focused), floorX + 50, y + 33);
+        g.drawString(buildingDisplayName(focused), floorX + 50, centeredBaseline(g, y + 12, 38));
         int titleWidth = g.getFontMetrics().stringWidth(buildingDisplayName(focused));
         g.setFont(Theme.sans(Font.PLAIN, 12f)); g.setColor(Theme.MUTED);
-        g.drawString(floors.size() + "개 층  ·  현재 " + occupancy.getBuildingCount(focused) + "명 / 정원 " + focused.getCapacity() + "명", floorX + 70 + titleWidth, y + 33);
+        g.drawString(floors.size() + "개 층  ·  현재 " + occupancy.getBuildingCount(focused) + "명 / 정원 " + focused.getCapacity() + "명", floorX + 70 + titleWidth, centeredBaseline(g, y + 12, 38));
         String clock = snapshot.getDay() + " " + campusflow.model.Schedule.formatTime(snapshot.getTimeMinutes());
         g.setFont(Theme.sans(Font.BOLD, 12f));
         int clockWidth = g.getFontMetrics().stringWidth(clock) + 24;
@@ -516,7 +516,7 @@ public class FloorStackPanel extends JPanel implements Scrollable {
         heading(g, "층별 점유율", floorX, y + headerHeight - 19);
         heading(g, "계단 통행", stairX + 28, y + headerHeight - 19);
         if (!cars.isEmpty()) heading(g, "승강장 대기", queueX + 6, y + headerHeight - 19);
-        heading(g, showShafts ? "승강기 운행 위치" : "승강기 정차 층", carX + 8, y + headerHeight - 19);
+        if (!cars.isEmpty()) heading(g, showShafts ? "승강기 운행 위치" : "승강기 정차 층", carX + 8, y + headerHeight - 19);
 
 
         if (!cars.isEmpty()) surface(g, carX, top - 14, carWidth, bottom - top + detailCard + 66,
@@ -542,10 +542,7 @@ public class FloorStackPanel extends JPanel implements Scrollable {
             if (state == null) drawDemand(g, elevator, occupancy, laneX + laneWidth / 2, bottom);
             else drawShaft(g, elevator, state, laneX + laneWidth / 2, top, bottom, floors);
         }
-        if (cars.isEmpty()) {
-            g.setFont(Theme.sans(Font.PLAIN, 12f)); g.setColor(Theme.MUTED);
-            centered(g, "등록 승강기 없음", carX + carWidth / 2, top + 44);
-        }
+
         g.setColor(Theme.RULE_SOFT); g.setStroke(new BasicStroke(1f));
         g.drawLine(floorX, y + height - 18, x + width - 24, y + height - 18);
         g.setFont(Theme.sans(Font.PLAIN, 12f)); g.setColor(Theme.MUTED);
@@ -617,16 +614,17 @@ public class FloorStackPanel extends JPanel implements Scrollable {
         g.drawString(count + "명", x + 68, y + textY);
         String ratioText = capacity > 0 ? Math.round(ratio * 100) + "%" : "미정";
         int pillWidth = Math.max(48, g.getFontMetrics().stringWidth(ratioText) + 16);
-        surface(g, x + width - 14 - pillWidth, y + textY - 16, pillWidth, 23,
+        int pillY = y + (detailCard - 8 - 23) / 2;
+        surface(g, x + width - 14 - pillWidth, pillY, pillWidth, 23,
                 count == 0 || capacity == 0 ? Theme.SUNKEN : wash(ratio), null, 10);
         g.setFont(Theme.sans(Font.BOLD, 12f));
         g.setColor(count == 0 || capacity == 0 ? Theme.MUTED : tone.darker());
-        centered(g, ratioText, x + width - 14 - pillWidth / 2, y + textY);
+        centered(g, ratioText, x + width - 14 - pillWidth / 2, centeredBaseline(g, pillY, 23));
         g.setFont(Theme.sans(Font.PLAIN, 12f)); g.setColor(Theme.MUTED);
-        int barY = y + detailCard - 5;
+        int barY = y + detailCard - 7;
         int metadataY = Math.min(y + textY + 16, barY - g.getFontMetrics().getDescent() - 3);
         g.drawString(capacity > 0 ? "정원 " + capacity + "명 · 강의실 " + floor.getRoomCount() + "개" : "등록 정원 없음", x + 68, metadataY);
-        progress(g, x + 16, barY, width - 32, 3, ratio, count > 0 && capacity > 0, tone);
+        progress(g, x + 16, barY, width - 32, 5, ratio, count > 0 && capacity > 0, tone);
     }
 
     private void drawDetailStair(Graphics2D g, Link stair, Occupancy occupancy, int x, int y, int width) {
@@ -700,6 +698,11 @@ public class FloorStackPanel extends JPanel implements Scrollable {
 
     private void heading(Graphics2D g, String title, int x, int y) {
         g.setFont(Theme.sans(Font.BOLD, 12f)); g.setColor(Theme.MUTED); g.drawString(title, x, y);
+    }
+
+    private int centeredBaseline(Graphics2D g, int top, int height) {
+        FontMetrics metrics = g.getFontMetrics();
+        return top + (height - metrics.getHeight()) / 2 + metrics.getAscent();
     }
 
     private void centered(Graphics2D g, String value, int center, int baseline) {
