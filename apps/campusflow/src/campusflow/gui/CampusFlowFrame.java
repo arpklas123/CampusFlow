@@ -116,6 +116,7 @@ public class CampusFlowFrame extends JFrame {
     private String currentDay;
     private int currentMinutes;
     private double currentSeconds;
+    private long lastPlaybackNanos;
 
     private String mode = "map";
     private String detailOrigin = "floor";
@@ -171,10 +172,15 @@ public class CampusFlowFrame extends JFrame {
         this.speedButton = new RoundedButton(speedText(), false);
         this.backButton = new RoundedButton("← 전체 건물", false);
 
-        this.timer = new Timer((int) Math.round(200.0 / SPEEDS[speedIndex]), new ActionListener() {
+        this.timer = new Timer(engine.usesElevatorEvents() ? 100 : (int) Math.round(200.0 / SPEEDS[speedIndex]), new ActionListener() {
             @Override
             public void actionPerformed(ActionEvent event) {
-                step(STEP_MINUTES);
+                if (CampusFlowFrame.this.engine.usesElevatorEvents()) {
+                    long now = System.nanoTime();
+                    double elapsed = (now - lastPlaybackNanos) / 1000000000.0;
+                    lastPlaybackNanos = now;
+                    stepSeconds(elapsed * SPEEDS[speedIndex]);
+                } else step(STEP_MINUTES);
             }
         });
 
@@ -522,7 +528,8 @@ public class CampusFlowFrame extends JFrame {
             public void actionPerformed(ActionEvent event) {
                 speedIndex = (speedIndex + 1) % SPEEDS.length;
                 speedButton.setText(speedText());
-                timer.setDelay((int) Math.round(200.0 / SPEEDS[speedIndex]));
+                if (!engine.usesElevatorEvents()) timer.setDelay((int) Math.round(200.0 / SPEEDS[speedIndex]));
+                lastPlaybackNanos = System.nanoTime();
 
             }
         });
@@ -699,6 +706,7 @@ public class CampusFlowFrame extends JFrame {
 
     private void updateDay(String day) {
         currentDay = day;
+        lastPlaybackNanos = System.nanoTime();
 
         for (Map.Entry<String, ViewButton> entry : dayButtons.entrySet()) {
             entry.getValue().setActive(entry.getKey().equals(day));
@@ -708,6 +716,7 @@ public class CampusFlowFrame extends JFrame {
 
     private void setPlaying(boolean playing) {
         if (playing) {
+            lastPlaybackNanos = System.nanoTime();
 
             timer.start();
         } else {

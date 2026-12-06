@@ -150,19 +150,33 @@ public final class ElevatorSecondsPlaybackTest implements TestSuite {
             invoke(frame, "stepSeconds", double.class, -1.0);
             check.same("시작 이전은 월요일", "월", (String) field(frame, "currentDay").get(frame));
             invoke(frame, "setPlaying", boolean.class, true);
-            check.same("4배속 분 단위 재생 주기", 50, ((Timer) field(frame, "timer").get(frame)).getDelay());
-            ((JButton) field(frame, "speedButton").get(frame)).doClick(0);
-            check.same("12배속 분 단위 재생 주기", 17, ((Timer) field(frame, "timer").get(frame)).getDelay());
-            check.same("4배에서12배로 변경", 6, field(frame, "speedIndex").getInt(frame));
-            field(frame, "currentSeconds").setDouble(frame, 60.25);
-
             Timer playback = (Timer) field(frame, "timer").get(frame);
-            for (java.awt.event.ActionListener listener : playback.getActionListeners()) {
-                listener.actionPerformed(new java.awt.event.ActionEvent(playback, 0, "검사"));
+            check.same("사건 모드 표시 주기", 100, playback.getDelay());
+            ((JButton) field(frame, "speedButton").get(frame)).doClick(0);
+            check.same("배속 변경 시 표시 주기 유지", 100, playback.getDelay());
+            check.same("4배에서12배로 변경", 6, field(frame, "speedIndex").getInt(frame));
+            for (int index : new int[] {2, 5, 6}) {
+                field(frame, "speedIndex").setInt(frame, index);
+                field(frame, "currentSeconds").setDouble(frame, 60.25);
+                long past = System.nanoTime() - 250000000L;
+                field(frame, "lastPlaybackNanos").setLong(frame, past);
+                for (java.awt.event.ActionListener listener : playback.getActionListeners()) {
+                    listener.actionPerformed(new java.awt.event.ActionEvent(playback, 0, "검사"));
+                }
+                long tick = field(frame, "lastPlaybackNanos").getLong(frame);
+                double speed = index == 2 ? 1 : index == 5 ? 4 : 12;
+                double expected = 60.25 + (tick - past) / 1000000000.0 * speed;
+                check.near("실제 경과시간과 배속 적용", expected,
+                        ((SimulationSnapshot) field(frame, "snapshot").get(frame)).getTimeSeconds(), 1e-8);
             }
-            check.near("재생 한 번에1분 이동", 120.25,
-                    ((SimulationSnapshot) field(frame, "snapshot").get(frame)).getTimeSeconds(), 1e-8);
+            check.same("재생 중 화면 시각은 시분 표시", "00:01",
+                    ((JLabel) field(frame, "timeLabel").get(frame)).getText());
             invoke(frame, "setPlaying", boolean.class, false);
+            long previous = field(frame, "lastPlaybackNanos").getLong(frame);
+            field(frame, "lastPlaybackNanos").setLong(frame, previous - 10000000000L);
+            invoke(frame, "setPlaying", boolean.class, true);
+            check.truth("재개 시 정지 시간 제외",
+                    field(frame, "lastPlaybackNanos").getLong(frame) > previous);
         } finally { frame.dispose(); }
     }
     private void checkCabinAnimation(Assertions check, ElevatorAppTimelineTest.Fixture f,
