@@ -57,6 +57,12 @@ public final class ApplicationOptionsTest implements TestSuite {
             check.truth("면적 CSV 변경도 반영", !changedEvent.equals(Main.settingsVersion(events, directory.toFile())));
             check.same("미사용 사건 설정은 평균 모드 버전에 영향 없음", meanBefore, Main.settingsVersion(mean, directory.toFile()));
             check.truth("같은 데이터라도 운행 모드를 구분", !meanBefore.equals(before));
+            Path entrances=directory.resolve("campus_entrances.csv");
+            String beforeEntrance=Main.settingsVersion(events,directory.toFile());
+            Files.writeString(entrances,"buildingId,floorId,source\nB04,원화-2F,fixture\n",StandardCharsets.UTF_8);
+            check.truth("출입층 설정 추가는 DB 근거 버전 변경",!beforeEntrance.equals(Main.settingsVersion(events,directory.toFile())));
+            check.truth("출입층은 평균 모드에도 적용되는 설정",!meanBefore.equals(Main.settingsVersion(mean,directory.toFile())));
+            Files.delete(entrances);
         } finally {
             for (String name : names) Files.deleteIfExists(directory.resolve(name));
             Files.deleteIfExists(directory);
