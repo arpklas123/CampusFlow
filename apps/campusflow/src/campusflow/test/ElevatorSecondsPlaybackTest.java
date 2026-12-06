@@ -147,28 +147,54 @@ public final class ElevatorSecondsPlaybackTest implements TestSuite {
             check.same("끝 다음은 화요일", "화", (String) field(frame, "currentDay").get(frame));
             invoke(frame, "stepSeconds", double.class, -1.0);
             check.same("시작 이전은 월요일", "월", (String) field(frame, "currentDay").get(frame));
-            invoke(frame, "setPlaying", boolean.class, true);
-            check.same("사건 모드의 고정 표시 주기", 100, ((Timer) field(frame, "timer").get(frame)).getDelay());
-            ((JButton) field(frame, "speedButton").get(frame)).doClick(0);
-            check.same("배속 변경에도 표시 주기 유지", 100, ((Timer) field(frame, "timer").get(frame)).getDelay());
-            check.same("4배에서12배로 변경", 6, field(frame, "speedIndex").getInt(frame));
+            checkPlaybackRates(check, frame, true);
+        } finally { frame.dispose(); }
+        CampusFlowFrame mean = new CampusFlowFrame(new SimulationEngine(f.campus, f.students), new CampusLayout(),
+                Clock.fixed(Instant.parse("2026-11-29T15:01:00Z"), ZoneOffset.UTC),
+                new CampusFlowFrame.TimeNotice() { public void show(String ignored) { } });
+        try { checkPlaybackRates(check, mean, false); }
+        finally { mean.dispose(); }
+    }
+    private void checkPlaybackRates(Assertions check, CampusFlowFrame frame, boolean events) throws Exception {
+        JButton speedButton = (JButton) field(frame, "speedButton").get(frame);
+        check.same("기본 배속은 앱 1배", "1×", speedButton.getText());
+        check.truth("기준 배속 툴팁", speedButton.getToolTipText().contains("1초당 시뮬레이션 1분"));
+        Timer playback = (Timer) field(frame, "timer").get(frame);
+        invoke(frame, "setPlaying", boolean.class, true);
+        // 설정 배열을 읽어 기대값을 만들지 않고 사용자 계약의 실제 초/초와 대조한다.
+        double[] rates = {30, 60, 120, 300};
+        String[] labels = {"0.5×", "1×", "2×", "5×"};
+        for (int index = 0; index < rates.length; index++) {
+            field(frame, "speedIndex").setInt(frame, (index + rates.length - 1) % rates.length);
+            long oldClock = System.nanoTime() - 10000000000L;
+            field(frame, "lastPlaybackNanos").setLong(frame, oldClock);
+            speedButton.doClick(0);
+            check.same("배속 순환 표시", labels[index], speedButton.getText());
+            check.same("저속과 고속 모두 100ms 표시 요청", 100, playback.getDelay());
+            check.truth("배속 변경 때 기준 시계 갱신", field(frame, "lastPlaybackNanos").getLong(frame) > oldClock);
+            check.truth("배속 접근성 설명 갱신", speedButton.getAccessibleContext().getAccessibleName().contains(labels[index]));
             field(frame, "currentSeconds").setDouble(frame, 60.25);
+            field(frame, "currentMinutes").setInt(frame, 1);
             long past = System.nanoTime() - 250000000L;
             field(frame, "lastPlaybackNanos").setLong(frame, past);
-            Timer playback = (Timer) field(frame, "timer").get(frame);
             for (java.awt.event.ActionListener listener : playback.getActionListeners()) {
                 listener.actionPerformed(new java.awt.event.ActionEvent(playback, 0, "검사"));
             }
             long tick = field(frame, "lastPlaybackNanos").getLong(frame);
-            check.near("실제 경과시간에12배를 적용", 60.25 + (tick - past) / 1000000000.0 * 12,
-                    ((SimulationSnapshot) field(frame, "snapshot").get(frame)).getTimeSeconds(), 1e-8);
-            invoke(frame, "setPlaying", boolean.class, false);
-            long previous = field(frame, "lastPlaybackNanos").getLong(frame);
-            field(frame, "lastPlaybackNanos").setLong(frame, previous - 10000000000L);
-            invoke(frame, "setPlaying", boolean.class, true);
-            check.truth("재개 시 정지 동안의 시간 누적 제거", field(frame, "lastPlaybackNanos").getLong(frame) > previous);
-        } finally { frame.dispose(); }
+            double expected = 60.25 + (tick - past) / 1000000000.0 * rates[index];
+            check.near("경과시간에 실제 배속 적용", expected, field(frame, "currentSeconds").getDouble(frame), 1e-8);
+            SimulationSnapshot shown = (SimulationSnapshot) field(frame, "snapshot").get(frame);
+            check.near("모드별 조회 정밀도 보존", events ? expected : Math.floor(expected / 60) * 60,
+                    shown.getTimeSeconds(), 1e-8);
+        }
+        invoke(frame, "setPlaying", boolean.class, false);
+        long previous = field(frame, "lastPlaybackNanos").getLong(frame);
+        field(frame, "lastPlaybackNanos").setLong(frame, previous - 10000000000L);
+        invoke(frame, "setPlaying", boolean.class, true);
+        check.truth("재개 시 정지 시간 제외", field(frame, "lastPlaybackNanos").getLong(frame) > previous);
+        invoke(frame, "setPlaying", boolean.class, false);
     }
+
     private Field field(Object object, String name) throws Exception {
         Field f = object.getClass().getDeclaredField(name); f.setAccessible(true); return f;
     }
