@@ -92,15 +92,13 @@ public class CampusFlowFrame extends JFrame {
     private final JPanel stage = new JPanel(stageLayout);
     private final ChatHistoryPanel chatHistory;
     private FloatingChatPane floatingChat;
-    private final JLabel viewLegend =
-            DashboardCard.label("여유 <50%   ·   보통 50~80% 미만   ·   혼잡 ≥80%", 11, Theme.MUTED);
     private final QueryPrompt queryPrompt;
     private final QueryFlow queryFlow;
     private SunmoonChat sunmoonChat;
     private SwingWorker<QueryConversation.Turn, Void> chatWorker;
     private QueryConversation chatConversation = new QueryConversation();
 
-    private final JLabel scenarioNote = new JLabel();
+
     private final JLabel clockLabel = new JLabel();
     private final JLabel dayLabel = new JLabel();
     private final JLabel timeLabel = new JLabel();
@@ -313,15 +311,12 @@ public class CampusFlowFrame extends JFrame {
         DashboardCard mapCard = new DashboardCard(new BorderLayout(0, 10));
         JPanel tools = new JPanel(new BorderLayout(12, 0));
         tools.setOpaque(false);
-        tools.add(buildViewSwitch(), BorderLayout.WEST);
-        scenarioNote.setFont(Theme.sans(Font.PLAIN, 11f));
-        scenarioNote.setForeground(Theme.FAINT);
-        tools.add(scenarioNote, BorderLayout.CENTER);
+        tools.setBorder(BorderFactory.createEmptyBorder(4, 0, 4, 0));
+        tools.add(centerVertically(buildViewSwitch()), BorderLayout.WEST);
         JPanel trailing = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 0));
         trailing.setOpaque(false);
-        trailing.add(viewLegend);
         trailing.add(backButton);
-        tools.add(trailing, BorderLayout.EAST);
+        tools.add(centerVertically(trailing), BorderLayout.EAST);
         // 지도와 층 상세 사이를 오갈 때 도구줄 높이를 유지한다.
         tools.setPreferredSize(tools.getPreferredSize());
         backButton.setVisible(false);
@@ -359,19 +354,15 @@ public class CampusFlowFrame extends JFrame {
                 BorderFactory.createMatteBorder(0, 0, 1, 0, Theme.RULE),
                 BorderFactory.createEmptyBorder(14, 22, 14, 22)));
         JPanel brand = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 3));
+        ((FlowLayout) brand.getLayout()).setAlignOnBaseline(true);
         brand.setOpaque(false);
-        brand.add(DashboardCard.label("CampusFlow", 24, Theme.ACCENT_DEEP));
+        JLabel logo = DashboardCard.label("CampusFlow", 24, Theme.ACCENT_DEEP);
+        logo.setFont(new Font("Arial Rounded MT Bold", Font.PLAIN, 24));
+        brand.add(logo);
         brand.add(DashboardCard.label("캠퍼스 혼잡도 · 시간표 기반 시뮬레이션", 11, Theme.MUTED));
-        bar.add(brand, BorderLayout.WEST);
+        bar.add(centerVertically(brand), BorderLayout.WEST);
         JPanel actions = new JPanel(new FlowLayout(FlowLayout.RIGHT, 16, 0));
         actions.setOpaque(false);
-        int elevatorCount = engine.getCampus().getElevators().size();
-        JLabel elevatorStatus = DashboardCard.label(elevatorCount == 0 ? "엘리베이터 미적용"
-                : "엘리베이터 " + elevatorCount + (engine.usesElevatorEvents() ? "대 · 가상 사건 운행" : "대 · 평균 대기"), 11, Theme.MUTED);
-        elevatorStatus.setToolTipText(elevatorCount == 0 ? "정차 층과 시간 설정을 확정한 호기부터 적용합니다."
-                : engine.usesElevatorEvents() ? "호기별 면적 한도·실제 모델 탑승과 운행 위치를 표시합니다."
-                : "호기별 정원은 참고값이며 실제 배차와 만원 미탑승은 계산하지 않습니다.");
-        actions.add(elevatorStatus);
         clockLabel.setFont(Theme.mono(Font.PLAIN, 13f));
         clockLabel.setForeground(Theme.INK);
         actions.add(clockLabel);
@@ -381,17 +372,23 @@ public class CampusFlowFrame extends JFrame {
             public void actionPerformed(ActionEvent event) { saveResult(); }
         });
         actions.add(save);
-        bar.add(actions, BorderLayout.EAST);
+        bar.add(centerVertically(actions), BorderLayout.EAST);
         return bar;
+    }
+
+    private JPanel centerVertically(javax.swing.JComponent content) {
+        JPanel slot = new JPanel(new java.awt.GridBagLayout());
+        slot.setOpaque(false);
+        slot.add(content);
+        return slot;
     }
 
     private JPanel buildPlaybackControls() {
         JPanel controls = new JPanel(new BorderLayout(12, 0));
         controls.setOpaque(false);
-        controls.add(buildDaySwitch(), BorderLayout.WEST);
+        controls.add(centerVertically(buildDaySwitch()), BorderLayout.WEST);
         JPanel time = new JPanel(new FlowLayout(FlowLayout.CENTER, 8, 0));
         time.setOpaque(false);
-        time.add(DashboardCard.label("시뮬레이션 시각", 11, Theme.MUTED));
         dayLabel.setFont(Theme.sans(Font.BOLD, 14f));
         dayLabel.setForeground(Theme.ACCENT_DEEP);
         time.add(dayLabel);
@@ -401,7 +398,7 @@ public class CampusFlowFrame extends JFrame {
         phaseLabel.setFont(Theme.sans(Font.PLAIN, 11f));
         phaseLabel.setForeground(Theme.MUTED);
         time.add(phaseLabel);
-        controls.add(time, BorderLayout.CENTER);
+        controls.add(centerVertically(time), BorderLayout.CENTER);
         JPanel buttons = new JPanel(new FlowLayout(FlowLayout.RIGHT, 6, 0));
         buttons.setOpaque(false);
         JButton previous = new RoundedButton("-", false);
@@ -423,7 +420,7 @@ public class CampusFlowFrame extends JFrame {
         buttons.add(playButton);
         buttons.add(next);
         buttons.add(speedButton);
-        controls.add(buttons, BorderLayout.EAST);
+        controls.add(centerVertically(buttons), BorderLayout.EAST);
         return controls;
     }
 
@@ -468,9 +465,7 @@ public class CampusFlowFrame extends JFrame {
 
     private JPanel buildTimeBar() {
         DashboardCard wrap = new DashboardCard(new BorderLayout(0, 5));
-        startupNoticeLabel.setFont(Theme.sans(Font.PLAIN, 11f));
-        startupNoticeLabel.setForeground(Theme.MUTED);
-        wrap.add(startupNoticeLabel, BorderLayout.NORTH);
+        wrap.setBorder(BorderFactory.createEmptyBorder(20, 16, 16, 16));
         wrap.add(buildPlaybackControls(), BorderLayout.CENTER);
         wrap.add(buildHourSwitch(), BorderLayout.SOUTH);
         return wrap;
@@ -792,11 +787,6 @@ public class CampusFlowFrame extends JFrame {
         phaseLabel.setText(snapshot.getMovingCount() > 0 ? "쉬는시간 이동"
                 : (snapshot.getInClassCount() > 0 ? "수업 중" : ""));
 
-        String note = snapshot.getWalkMetrics().isEmpty()
-                ? "안전보행지도 기반 근사망 · 길 색은 현재 인원 (병목 판정 아님)"
-                : snapshot.getScenarioLabel();
-        scenarioNote.setText(note);
-        scenarioNote.setToolTipText(note);
         mapPanel.setSnapshot(snapshot);
         floorPanel.setSnapshot(snapshot);
         statsPanel.update(snapshot);

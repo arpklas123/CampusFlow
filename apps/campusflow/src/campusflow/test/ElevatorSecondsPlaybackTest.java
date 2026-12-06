@@ -1,4 +1,5 @@
 package campusflow.test;
+import java.util.Map;
 
 import campusflow.gui.*;
 import campusflow.io.*;
@@ -123,6 +124,7 @@ public final class ElevatorSecondsPlaybackTest implements TestSuite {
             File output = new File("build/elevator-seconds/phase-" + t + ".png"); output.getParentFile().mkdirs(); ImageIO.write(image, "png", output);
             check.same("그리는 중 높이 변경 없음", height, panel.getPreferredSize().height);
         }
+        checkCabinAnimation(check, f, engine);
         if (GraphicsEnvironment.isHeadless()) { System.out.println("         초 단위 JFrame 검사 생략: 헤드리스"); return; }
         CampusFlowFrame frame = new CampusFlowFrame(engine, new CampusLayout(),
                 Clock.fixed(Instant.parse("2026-11-29T15:01:23.250Z"), ZoneOffset.UTC),
@@ -195,8 +197,53 @@ public final class ElevatorSecondsPlaybackTest implements TestSuite {
         invoke(frame, "setPlaying", boolean.class, false);
     }
 
+    private void checkCabinAnimation(Assertions check, ElevatorAppTimelineTest.Fixture f,
+                                     SimulationEngine engine) throws Exception {
+        FloorStackPanel animated = new FloorStackPanel(f.campus, engine.getCongestionAnalyzer()) {
+            @Override
+            public boolean isShowing() { return true; }
+        };
+        animated.setFocused(f.building);
+        try {
+            SimulationSnapshot first = engine.snapshotAtSeconds("월", 2.5);
+            SimulationSnapshot next = engine.snapshotAtSeconds("월", 60.25);
+            animated.setSnapshot(first);
+            animated.setSnapshot(next);
+            Map<?, ?> origins = (Map<?, ?>) field(animated, "animationOrigins").get(animated);
+            check.truth("캐빈 보간 시작 위치 보관", !origins.isEmpty());
+            field(animated, "animationDurationNanos").setDouble(animated, 1000000000000.0);
+            Method position = FloorStackPanel.class.getDeclaredMethod("displayedLevel",
+                    campusflow.model.Elevator.class, campusflow.simulation.elevator.ElevatorCarSnapshot.class);
+            position.setAccessible(true);
+            for (Map.Entry<campusflow.model.Elevator, campusflow.simulation.elevator.ElevatorCarSnapshot> entry
+                    : next.getElevatorStates().entrySet()) {
+                double from = first.getElevatorStates().get(entry.getKey()).getPositionLevel();
+                double to = entry.getValue().getPositionLevel();
+                field(animated, "animationStarted").setLong(animated, System.nanoTime() - 500000000000L);
+                double middle = ((Double) position.invoke(animated, entry.getKey(), entry.getValue())).doubleValue();
+                check.near("캐빈 보간 중간 위치", (from + to) / 2, middle, 0.001);
+                check.near("보간 중 엔진 위치 유지", to, entry.getValue().getPositionLevel(), 0);
+            }
+            animated.setSnapshot(first);
+            check.truth("되감기 시 보간 해제", origins.isEmpty());
+            animated.setSnapshot(next);
+            animated.setSnapshot(engine.snapshotAtSeconds("화", 60.25));
+            check.truth("요일 변경 시 보간 해제", origins.isEmpty());
+            javax.swing.JScrollPane pane = new javax.swing.JScrollPane(animated);
+            for (int[] size : new int[][] {{1015, 506}, {700, 420}, {1240, 700}}) {
+                pane.setSize(size[0], size[1]);
+                pane.doLayout();
+                pane.getViewport().doLayout();
+                check.truth("상세 화면 가로·세로 맞춤", animated.getSize().equals(pane.getViewport().getExtentSize()));
+                check.truth("상세 화면 스크롤 없음",
+                        !pane.getVerticalScrollBar().isVisible() && !pane.getHorizontalScrollBar().isVisible());
+            }
+        } finally { animated.removeNotify(); }
+        check.truth("패널 제거 시 애니메이션 중지", !((Timer) field(animated, "cabinAnimation").get(animated)).isRunning());
+    }
     private Field field(Object object, String name) throws Exception {
-        Field f = object.getClass().getDeclaredField(name); f.setAccessible(true); return f;
+        Class<?> type = object instanceof FloorStackPanel ? FloorStackPanel.class : object.getClass();
+        Field f = type.getDeclaredField(name); f.setAccessible(true); return f;
     }
     private void invoke(Object object, String name, Class<?> type, Object value) throws Exception {
         Method m = object.getClass().getDeclaredMethod(name, type); m.setAccessible(true); m.invoke(object, value);
