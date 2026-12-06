@@ -29,6 +29,7 @@ public class LoaderFailureTest implements TestSuite {
         try {
             writeValid(directory);
             check.truth("정상 데이터는 로딩된다", loads(directory));
+            checkEntranceSettings(check, directory);
             checkWalkLayout(check, directory);
 
             // 칸이 모자란 행 — 예전에는 조용히 버렸다
@@ -142,6 +143,26 @@ public class LoaderFailureTest implements TestSuite {
             check.truth(label + " — 이유가 있다 (" + message + ")",
                     message.contains(reason));
         }
+    }
+
+    private void checkEntranceSettings(Assertions check, File directory) throws IOException {
+        campusflow.model.Campus campus=new DataLoader().load(directory).getCampus();
+        String header="buildingId,floorId,source\n";
+        try {
+            java.lang.reflect.Method method=DataLoader.class.getDeclaredMethod("loadEntranceFloors",File.class,campusflow.model.Campus.class);
+            method.setAccessible(true);
+            write(directory,"campus_entrances.csv",header+"B01,가-2F,합성 입력\n");
+            java.util.Map<?,?> entries=(java.util.Map<?,?>)method.invoke(new DataLoader(),directory,campus);
+            check.truth("출입층 설정은 등록 층 객체 사용",entries.get(campus.getBuilding("B01"))==campus.getFloor("가-2F"));
+            for(String row:new String[]{"B01,가-9F,fixture\n","B01,가-2F,\n","B01,가-2F,fixture\nB01,가-1F,fixture\n"}) {
+                write(directory,"campus_entrances.csv",header+row);
+                try {method.invoke(new DataLoader(),directory,campus);check.fail("잘못된 출입층 설정 허용");}
+                catch(java.lang.reflect.InvocationTargetException expected) {
+                    check.truth("출입층 입력 오류는 파일/행 진단",expected.getCause().getMessage().contains("campus_entrances.csv")&&expected.getCause().getMessage().contains("행"));
+                }
+            }
+            java.nio.file.Files.delete(new File(directory,"campus_entrances.csv").toPath());
+        }catch(ReflectiveOperationException failure){throw new IOException("출입층 검증 실패",failure);}
     }
 
     private boolean loads(File directory) {
