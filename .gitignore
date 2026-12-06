@@ -24,8 +24,22 @@ build/
 node_modules/
 
 # 출입구 비전 모델의 로컬 영상·대체 가중치·실행 결과
+apps/campusflow/.venv/
+apps/vision/samples/
+apps/vision/models/*
+!apps/vision/models/README.md
+!apps/vision/models/efficientdet_lite0_int8.tflite
+apps/vision/output/
+apps/vision/.venv/
+apps/vision/.cache/
+apps/vision/recordings/
+apps/vision/local/
+
+# 이전 배치의 로컬 자료는 자동 이동하지 않으며 이행 중에도 추적하지 않는다.
 vision/samples/
 vision/models/*
-!vision/models/README.md
-!vision/models/efficientdet_lite0_int8.tflite
 vision/output/
+vision/.venv/
+vision/.cache/
+vision/recordings/
+vision/local/
