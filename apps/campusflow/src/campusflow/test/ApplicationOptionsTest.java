@@ -11,7 +11,9 @@ public final class ApplicationOptionsTest implements TestSuite {
     public String getName() { return "CSV/DB·사건 모드 실행 옵션과 설정 식별"; }
     public void run(Assertions check) throws Exception {
         ApplicationOptions plain = ApplicationOptions.parse(new String[0]);
-        check.truth("기본 CSV·평균 대기", !plain.usesDatabase() && !plain.usesElevatorEvents());
+        check.truth("기본 CSV·호기 운행", !plain.usesDatabase() && plain.usesElevatorEvents());
+        check.truth("DB 화면도 호기 운행", ApplicationOptions.parse(new String[]{"--db"}).usesElevatorEvents());
+        check.truth("평균 대기 모델 선택", !ApplicationOptions.parse(new String[]{"--mean-wait"}).usesElevatorEvents());
         ApplicationOptions legacy = ApplicationOptions.parse(new String[] {"csv", "walk", "lift"});
         check.same("기존 CSV 위치 인자", "csv", legacy.getDataDirectory().getPath());
         check.same("기존 보행 위치", "walk", legacy.getWalkScenario().getPath());

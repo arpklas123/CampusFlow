@@ -128,7 +128,7 @@ public final class ElevatorSecondsPlaybackTest implements TestSuite {
                 Clock.fixed(Instant.parse("2026-11-29T15:01:23.250Z"), ZoneOffset.UTC),
                 new CampusFlowFrame.TimeNotice() { public void show(String ignored) { } });
         try {
-            check.same("시뮬레이션 초 표시", "00:01:23", ((JLabel) field(frame, "timeLabel").get(frame)).getText());
+            check.same("화면은 시분 표시", "00:01", ((JLabel) field(frame, "timeLabel").get(frame)).getText());
             invoke(frame, "initializeTime", java.time.ZonedDateTime.class,
                     java.time.ZonedDateTime.parse("2026-11-30T00:20:59+09:00"));
             check.near("종료 분 안에서도 마지막 정각 이후 초는 범위 밖", engine.getDayEndMinutes() * 60.0,
