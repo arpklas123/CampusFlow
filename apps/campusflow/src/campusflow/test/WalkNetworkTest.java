@@ -31,6 +31,7 @@ public class WalkNetworkTest implements TestSuite {
         DataLoader.CampusData data = new DataLoader().load(new File(DataLoader.DEFAULT_DIRECTORY));
         final Campus campus = data.getCampus();
         final CampusLayout layout = data.getLayout();
+        checkExportLayout(check, campus, layout);
         SimulationEngine engine = new SimulationEngine(campus, data.getStudents());
         RouteFinder finder = engine.getRouteFinder();
         Set<Link> mapped = new HashSet<Link>();
@@ -128,6 +129,39 @@ public class WalkNetworkTest implements TestSuite {
             }
             check.same("활성 구간의 지도 정보를 검사했다", 3, checked);
         } });
+    }
+
+    private void checkExportLayout(Assertions check, Campus campus, CampusLayout layout) throws Exception {
+        java.lang.reflect.Method append=campusflow.Export.class.getDeclaredMethod("appendLayout",StringBuilder.class,CampusLayout.class,Campus.class,List.class);
+        append.setAccessible(true);
+        StringBuilder json=new StringBuilder("{\"fixture\":true");
+        append.invoke(null,json,layout,campus,campus.getLinks());
+        json.append("}");
+        java.util.regex.Matcher indices=java.util.regex.Pattern.compile("\"link\":(-?[0-9]+)").matcher(json);
+        Set<Integer> exported=new HashSet<Integer>();
+        int count=0;
+        while(indices.find()) {
+            int index=Integer.parseInt(indices.group(1));count++;
+            check.truth("Export 보행로는 유효한 실제 간선 인덱스",index>=0&&index<campus.getLinks().size());
+            if(index>=0&&index<campus.getLinks().size())check.truth("Export 보행로 종류는 WALK",campus.getLinks().get(index).getType()==LinkType.WALK);
+            check.truth("Export 보행로 간선 중복 없음",exported.add(Integer.valueOf(index)));
+        }
+        check.same("Export는 전체 지도 보행로 보존",layout.getWalks().size(),count);
+        Link wonhwa=campus.findLink(campus.getFloor("원화-2F"),campus.getFloor("원화관 진입-1F"),LinkType.WALK);
+        check.truth("원화 실제 연결층은 2층",layout.resolveWalkFloor(campus,layout.findByBuilding("원화"))==campus.getFloor("원화-2F"));
+        check.truth("원화 Export도 같은 실제 Link 사용",wonhwa!=null&&json.indexOf("\"a\":\"원화관\",\"b\":\"원화관 진입\",\"link\":"+campus.getLinks().indexOf(wonhwa)+",")>=0);
+        check.truth("원화 1층 직접 보행로를 복원하지 않음",campus.findLink(campus.getFloor("원화-1F"),campus.getFloor("원화관 진입-1F"),LinkType.WALK)==null);
+        Campus ambiguous=new Campus();
+        Building hall=new Building("H","출입시험관",campusflow.model.PlaceKind.LECTURE,0,0),outside=new Building("O","외부",campusflow.model.PlaceKind.GATE,10,0);
+        ambiguous.addBuilding(hall);ambiguous.addBuilding(outside);
+        Floor one=new Floor("H1",hall,"1",10,1),two=new Floor("H2",hall,"2",10,1),entry=new Floor("O1",outside,"1",0,0);
+        ambiguous.addFloor(one);ambiguous.addFloor(two);ambiguous.addFloor(entry);
+        ambiguous.addLink(new Link(LinkType.WALK,two,entry,10,0));
+        CampusLayout.Place place=new CampusLayout.Place("시험관",campusflow.model.PlaceKind.LECTURE,"출입시험관",0,0);
+        check.truth("학교 이름 없이도 2층 입구 사용",layout.resolveWalkFloor(ambiguous,place)==two);
+        ambiguous.addLink(new Link(LinkType.WALK,one,entry,10,0));
+        try {layout.resolveWalkFloor(ambiguous,place);check.fail("모호한 출입층을 임의 선택");}
+        catch(IllegalArgumentException expected){check.truth("복수 출입층은 기존 지도와 같이 명시적으로 거부",expected.getMessage().contains("여러 개"));}
     }
 
     private static Floor floor(Campus campus, CampusLayout.Place place) {
