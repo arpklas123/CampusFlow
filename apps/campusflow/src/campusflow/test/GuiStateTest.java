@@ -266,6 +266,37 @@ public class GuiStateTest implements TestSuite {
         check.same("answer navigation switches to the floor view", "floor", (String) field(frame, "mode").get(frame));
         ((JButton) views.get("map")).doClick(0);
         checkSnapshotCards(check, history);
+        Component handle = ((JPanel) popup.getComponent(0)).getComponent(1);
+        int originalX = popup.getX();
+        int originalY = popup.getY();
+        int originalWidth = popup.getWidth();
+        int originalHeight = popup.getHeight();
+        long now = System.currentTimeMillis();
+        handle.dispatchEvent(new java.awt.event.MouseEvent(handle, java.awt.event.MouseEvent.MOUSE_PRESSED,
+                now, java.awt.event.InputEvent.BUTTON1_DOWN_MASK, 20, 20, 1, false, java.awt.event.MouseEvent.BUTTON1));
+        handle.dispatchEvent(new java.awt.event.MouseEvent(handle, java.awt.event.MouseEvent.MOUSE_DRAGGED,
+                now, java.awt.event.InputEvent.BUTTON1_DOWN_MASK, -100, -30, 0, false, java.awt.event.MouseEvent.NOBUTTON));
+        handle.dispatchEvent(new java.awt.event.MouseEvent(handle, java.awt.event.MouseEvent.MOUSE_RELEASED,
+                now, 0, 20, 20, 1, false, java.awt.event.MouseEvent.BUTTON1));
+        check.same("dragging header moves popup horizontally", originalX - 120, popup.getX());
+        check.same("dragging header moves popup upward", originalY - 50, popup.getY());
+        check.truth("dragging preserves popup size", popup.getWidth() == originalWidth && popup.getHeight() == originalHeight);
+        handle.dispatchEvent(new java.awt.event.MouseEvent(handle, java.awt.event.MouseEvent.MOUSE_PRESSED,
+                now, java.awt.event.InputEvent.BUTTON1_DOWN_MASK, 20, 20, 1, false, java.awt.event.MouseEvent.BUTTON1));
+        handle.dispatchEvent(new java.awt.event.MouseEvent(handle, java.awt.event.MouseEvent.MOUSE_DRAGGED,
+                now, java.awt.event.InputEvent.BUTTON1_DOWN_MASK, 20, 50, 0, false, java.awt.event.MouseEvent.NOBUTTON));
+        handle.dispatchEvent(new java.awt.event.MouseEvent(handle, java.awt.event.MouseEvent.MOUSE_RELEASED,
+                now, 0, 20, 20, 1, false, java.awt.event.MouseEvent.BUTTON1));
+        check.same("dragging header moves popup downward", originalY - 20, popup.getY());
+        Rectangle moved = popup.getBounds();
+        close.doClick(0);
+        launch.doClick(0);
+        layer.doLayout();
+        check.truth("reopening preserves dragged location", moved.equals(popup.getBounds()));
+        layer.setSize(320, 280);
+        layer.doLayout();
+        check.truth("resizing keeps the entire chatbot inside the viewport", new Rectangle(0, 0, 320, 280).contains(popup.getBounds()));
+        frame.validate();
         close.doClick(0);
     }
 
