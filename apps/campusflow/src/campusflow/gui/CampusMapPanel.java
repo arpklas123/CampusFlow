@@ -345,7 +345,17 @@ public class CampusMapPanel extends JPanel {
 
     private Floor walkFloor(CampusLayout.Place place) {
         String name = place.isLecture() ? place.getBuildingName() : place.getName();
-        return campus.getFloor(name + "-1F");
+        Building building = campus.getBuilding(name);
+        Floor entrance = null;
+        for (Link link : campus.getLinks()) {
+            if (link.getType() != LinkType.WALK || link.getFrom().getBuilding() == link.getTo().getBuilding()) continue;
+            Floor candidate = link.getFrom().getBuilding() == building ? link.getFrom()
+                    : link.getTo().getBuilding() == building ? link.getTo() : null;
+            if (candidate == null) continue;
+            if (entrance != null && entrance != candidate) throw new IllegalArgumentException("지도 지점의 출입층이 여러 개입니다: " + name);
+            entrance = candidate;
+        }
+        return entrance == null ? campus.getFloor(name + "-1F") : entrance;
     }
 
     private static Color walkColor(int count) {
