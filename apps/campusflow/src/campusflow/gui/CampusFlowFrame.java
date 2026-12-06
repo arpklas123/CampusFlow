@@ -77,7 +77,9 @@ public class CampusFlowFrame extends JFrame {
         void show(String message);
     }
 
-    private static final double[] SPEEDS = {0.5, 0.8, 1, 1.5, 2, 4, 12};
+    /** 앱 1배는 실제 1초당 시뮬레이션 1분이다. */
+    private static final double[] SPEEDS = {0.5, 1, 2, 5};
+    private static final double BASE_PLAYBACK_SECONDS = 60.0;
 
     private final SimulationEngine engine;
     private final Clock campusClock;
@@ -121,7 +123,7 @@ public class CampusFlowFrame extends JFrame {
     private long lastPlaybackNanos;
     private String mode = "map";
     private String detailOrigin = "floor";
-    private int speedIndex = 5;
+    private int speedIndex = 1;
     private SimulationSnapshot snapshot;
 
     public CampusFlowFrame(SimulationEngine engine, CampusLayout layout) {
@@ -171,17 +173,16 @@ public class CampusFlowFrame extends JFrame {
         this.floorScroll = new JScrollPane(floorPanel);
         this.playButton = new RoundedButton("재생", true);
         this.speedButton = new RoundedButton(speedText(), false);
+        updateSpeedDescription();
         this.backButton = new RoundedButton("← 전체 건물", false);
 
-        this.timer = new Timer(engine.usesElevatorEvents() ? 100 : (int) Math.round(200.0 / SPEEDS[speedIndex]), new ActionListener() {
+        this.timer = new Timer(100, new ActionListener() {
             @Override
             public void actionPerformed(ActionEvent event) {
-                if (CampusFlowFrame.this.engine.usesElevatorEvents()) {
-                    long now = System.nanoTime();
-                    double elapsed = (now - lastPlaybackNanos) / 1000000000.0;
-                    lastPlaybackNanos = now;
-                    stepSeconds(elapsed * SPEEDS[speedIndex]);
-                } else step(STEP_MINUTES);
+                long now = System.nanoTime();
+                double elapsed = (now - lastPlaybackNanos) / 1000000000.0;
+                lastPlaybackNanos = now;
+                stepSeconds(elapsed * BASE_PLAYBACK_SECONDS * SPEEDS[speedIndex]);
             }
         });
 
@@ -242,6 +243,14 @@ public class CampusFlowFrame extends JFrame {
     private String speedText() {
         double speed = SPEEDS[speedIndex];
         return (speed == (int) speed ? Integer.toString((int) speed) : Double.toString(speed)) + "×";
+    }
+
+    private void updateSpeedDescription() {
+        String description = "1× = 실제 1초당 시뮬레이션 1분 · 현재 " + speedText()
+                + " · 클릭하여 배속 변경";
+        speedButton.setToolTipText(description);
+        speedButton.getAccessibleContext().setAccessibleName("재생 배속 " + speedText());
+        speedButton.getAccessibleContext().setAccessibleDescription(description);
     }
 
     private void initializeTime(ZonedDateTime now) {
@@ -532,7 +541,7 @@ public class CampusFlowFrame extends JFrame {
             public void actionPerformed(ActionEvent event) {
                 speedIndex = (speedIndex + 1) % SPEEDS.length;
                 speedButton.setText(speedText());
-                if (!engine.usesElevatorEvents()) timer.setDelay((int) Math.round(200.0 / SPEEDS[speedIndex]));
+                updateSpeedDescription();
                 lastPlaybackNanos = System.nanoTime();
             }
         });
@@ -731,15 +740,18 @@ public class CampusFlowFrame extends JFrame {
         currentMinutes += minutes;
         if (currentMinutes > engine.getDayEndMinutes()) {
             currentMinutes = engine.getDayStartMinutes();
+            currentSeconds = currentMinutes * 60.0;
             setDay(DISPLAY_DAYS.get((DISPLAY_DAYS.indexOf(currentDay) + 1) % DISPLAY_DAYS.size()));
             return;
         }
         if (currentMinutes < engine.getDayStartMinutes()) {
             currentMinutes = engine.getDayEndMinutes();
+            currentSeconds = currentMinutes * 60.0;
             setDay(DISPLAY_DAYS.get((DISPLAY_DAYS.indexOf(currentDay) + DISPLAY_DAYS.size() - 1)
                     % DISPLAY_DAYS.size()));
             return;
         }
+        currentSeconds = currentMinutes * 60.0;
         refresh();
     }
 
@@ -749,12 +761,15 @@ public class CampusFlowFrame extends JFrame {
         double start = engine.getDayStartMinutes() * 60.0, end = engine.getDayEndMinutes() * 60.0;
         if (seconds > 0 && currentSeconds >= end) {
             currentSeconds = start;
+            currentMinutes = (int) Math.floor(currentSeconds / 60);
             setDay(DISPLAY_DAYS.get((DISPLAY_DAYS.indexOf(currentDay) + 1) % DISPLAY_DAYS.size()));
         } else if (seconds < 0 && currentSeconds <= start) {
             currentSeconds = end;
+            currentMinutes = (int) Math.floor(currentSeconds / 60);
             setDay(DISPLAY_DAYS.get((DISPLAY_DAYS.indexOf(currentDay) + DISPLAY_DAYS.size() - 1) % DISPLAY_DAYS.size()));
         } else {
             currentSeconds = Math.max(start, Math.min(end, currentSeconds + seconds));
+            currentMinutes = (int) Math.floor(currentSeconds / 60);
             refresh();
         }
     }
