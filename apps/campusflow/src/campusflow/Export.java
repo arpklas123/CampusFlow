@@ -16,6 +16,7 @@ import campusflow.model.CampusLayout;
 import campusflow.model.Days;
 import campusflow.model.Floor;
 import campusflow.model.Link;
+import campusflow.model.LinkType;
 import campusflow.model.Schedule;
 import campusflow.model.Elevator;
 import campusflow.simulation.Occupancy;
@@ -215,7 +216,8 @@ public class Export {
         for (CampusLayout.Walk walk : layout.getWalks()) {
             String a = walk.getFrom().isLecture() ? walk.getFrom().getBuildingName() : walk.getFrom().getName();
             String b = walk.getTo().isLecture() ? walk.getTo().getBuildingName() : walk.getTo().getName();
-            Link link = campus.findLink(campus.getFloor(a + "-1F"), campus.getFloor(b + "-1F"));
+            Link link = campus.findLink(layout.resolveWalkFloor(campus, walk.getFrom()),
+                    layout.resolveWalkFloor(campus, walk.getTo()), LinkType.WALK);
             if (link == null) throw new IllegalArgumentException("지도와 엔진의 보행로가 다릅니다: " + a + " - " + b);
             if (!first) json.append(",");
             first = false;
