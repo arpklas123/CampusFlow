@@ -1,6 +1,8 @@
 # LLM 의미 해석과 Java 조회 변환 계약
 
-2026-12-01 · #141/#142 · 기존 `develop` 기반 PR #142에서 의미 인터페이스를 재구성했다. 이전 구현·QA 과정은 공통 [결함 기록](../../../../docs/quality/DEFECTS.md)에 보존한다. 이 문서는 현행 계약이다.
+2026-12-07 갱신 · #141/#142 · 기존 `develop` 기반 PR #142에서 의미 인터페이스를 재구성했다. 이전 구현·QA 과정은 공통 [결함 기록](../../../../docs/quality/DEFECTS.md)에 보존한다. 이 문서는 현행 계약이다.
+
+2026-12-07 재확인 후속: revise를 적용한 최종 조건이 이전과 같아도 정상 읽기 조회로 실행한다. changes={}도 이전 확정 조건으로 재조회하며, 이전 조회가 없으면 기존 확인 안내를 유지한다. 재확인·취소 후 원상 복귀는 유효한 요청이며, 조건 동일성만으로 해석 실패라고 판단하지 않는다. UnchangedRevision과 그 전용 보정/requireRevision 제한을 제거했다. 실제 형식 오류는 기존 최대1회 보정하며 보정 응답의 execute/revise도 같은 action별 필드·등록값·참조·앵커 검증을 통과해야 한다. 아래 2026-12-01 정정 절의 ‘동일 조건 거부’는 당시 이력이며 이 정책으로 대체한다. 동일 조건 재확인을 성공시키는 것이 모든 자연어 정정의 의미 정확성을 증명하지는 않는다.
 
 ## 책임과 호출 경로
 
@@ -39,6 +41,7 @@ SwingWorker / QueryConversation.answerSemantic
 | count | 건물 인원. place, at; 특정 floor 동반 시 층 조회 | BUILDING_COUNT 또는 FLOOR_SNAPSHOT, targets=floor |
 | building_rank | 등록 강의동 전체의 인원/점유율 1위. at, 선택 metric 또는 criterion | 앱이 전체 등록 강의동 조건 구성, 단일 스냅샷에서 정렬 |
 | floor | 특정 층. place, floor, at, 선택 metric(기본 count) | FLOOR_SNAPSHOT, targets=floor |
+| rank | 건물 내부 1위. place/at, metric=count 또는 occupancy_ratio 필수, 선택 subjects | SNAPSHOT_RANK, 명시 지표로 확정 |
 | most_people | 인원이 가장 많은 층/간선. place, at, 선택 subjects | SNAPSHOT_RANK, metric=count |
 | highest_occupancy | 점유율이 가장 높은 층/계단. place, at, 선택 subjects | SNAPSHOT_RANK, metric=occupancy_ratio |
 | compare | 동일 건물/층 두 시점. place, 선택 floor/metric, points 2개 | COMPARE, comparison_day/time 구성 |
@@ -49,7 +52,14 @@ SwingWorker / QueryConversation.answerSemantic
 
 place는 등록 이름/별칭 또는 @screen/@previous다. Java의 기존 등록 장소 검증기를 통해 객체로 연결한다. 카탈로그는 모든 등록 장소명과 별칭을 중복 제거한 목록으로 제공하며 ID 객체/중복 설명을 전송하지 않는다. 후보를 일부만 골라 누락시키는 검색 단계는 이번에 도입하지 않았다.
 
-subjects는 순위 기능에만 허용하며 기본 floor, 명시적으로 요구한 경우 stair/walk를 포함한다. most_people/highest_occupancy의 metric은 기능 의미로 확정하므로 모델이 추가한 metric은 거부한다. building_rank는 metric=count/occupancy_ratio 또는 criterion=people/occupancy를 허용하며 둘을 쓰면 일치해야 한다. floor를 포함한 비순위 조회의 생략 metric은 count이며, 명시 metric은 count/occupancy_ratio 중 하나여야 한다. 점유율 요청/문맥을 이어받으려면 모델이 occupancy_ratio를 명시한다. 내부 조회 파서의 필수 metric 검사는 유지하며 의미 어댑터에서 기본값을 채운다. 건물 전체/보행로는 기존 count 제한을 유지한다. 같은 건물의 직통 승강기/계단 예상 시간은 route_compare로 지원한다. 개인 피로·취향 추천, 복수 건물·환승 비교, 원인 진단과 직접 화면 이동은 지원하지 않는다.
+건물 내 순위는 `rank`와 필수 `metric=count|occupancy_ratio`로 표현한다. 혼잡도/점유율과 인원수 순위를 구분한다. 기존 most_people/highest_occupancy는 해당 지표의 별칭으로 유지하며, 일치하는 명시 metric/criterion은 허용하고 기능명과 충돌하는 기준은 보정한다. 기준 충돌 필드를 버려 다른 지표로 실행하지 않는다. 실행 후 저장하는 순위 문맥은 기존 most_people/highest_occupancy로 정규화한다.
+
+지표를 받는 조회에서는 criterion=people/occupancy를 metric=count/occupancy_ratio로 정규화하며, 둘을 함께 보내면 일치해야 한다. revise의 지표 변경도 같은 규칙을 쓴다. 각 기능의 실제 지표 제한은 기존 검증기를 따른다. 전체 건물 인원/보행로/승강기 현황에 점유율을 추가 지원하는 것은 아니다.
+
+subjects는 순위에서 floor/stair/walk 배열이며 기본 floor다. compare/series/peak/range는 중복 의미인 subjects=[floor]를 허용하지만 다른 대상을 무시하거나 지원 범위를 확장하지 않는다. 층을 지정하지 않은 비순위 조회의 기본 metric은 count다. 같은 건물의 직통 승강기/계단 시간은 route_compare로 지원하며 개인 체력/취향, 환승·건물 간 이동 예측은 기존 한계를 유지한다.
+
+건물 내 조회의 `floor_scope=all`은 floor 생략, `single`은 floor 필수다. 범위와 floor가 충돌하면 실행하지 않고 보정한다. 기존 응답과의 호환을 위해 floor_scope 생략은 허용하며 이 경우 floor 유무로 범위를 정한다. 새 완결 요청 execute에서는 floor=@previous를 허용하지 않는다. 이전 층을 유지하는 후속은 revise/changes로 표현하며, 여기서만 floor=@previous를 단일 이전 층으로 확정한다. 건물 변경 후속은 floor를 명시하거나 floor_scope=all로 이전 층을 해제해야 한다. 같은 건물의 시점·지표 변경은 이전 층을 그대로 보존한다. 비교·목록·구간 후속에서 현재와 같은 operation을 다시 명시해도 기능 전환으로 처리하지 않는다.
+
 
 ## 시간 참조와 상태
 
@@ -79,17 +89,19 @@ day는 명시 요일 또는 {basis, offset_days}다. window는 whole_day 또는 
 
 - 질문600자, pending1200자, 모델 응답4000자. JSON은 중복 키·정수 범위·최대8단계 중첩·타입을 검사한다.
 - 기본 프롬프트6800자 이내로 제한해 API8000자 한도에 보정 공간을 남긴다. 필수 원 질문/참조를 임의로 잘라 실행하지 않는다.
-- 형식/계약 실패는 최대1회만 보정한다. 이전 출력은 최대900자에서 시작해 JSON 이스케이프 후 길이에 맞게 더 축약한다. 원 질문과 맥락은 그대로 유지한다. 보정도 동일한 검증을 거치며 총 모델 호출은 최대2회다.
-- 일요일·없는 참조·지원하지 않는 등록값/조건은 형식 오류와 분리한 안내를 반환한다. 통신 실패/취소/전송 전 차단에는 보정 요청을 하지 않는다. 실패 턴은 이전 확정 상태를 변경하지 않는다.
+- 형식/계약 실패는 구체적인 검증 실패 이유(기준 충돌·미지원 필드·누락 at·잘못된 층 참조 등)를 전달해 최대1회만 보정한다. 의미 JSON의 floor=null은 execute에서 층 생략, revise에서 층 제한 해제로 정규화한다. 다른 필드·배열 원소의 null과 floor_scope=single+floor=null은 거부한다. 기존 내부 조회 JSON 파서의 null 금지는 유지한다. 이전 출력은 최대900자에서 시작해 JSON 이스케이프 후 길이에 맞게 더 축약한다. 원 질문과 맥락은 그대로 유지한다. 보정도 동일한 검증을 거치며 총 모델 호출은 최대2회다.
+- 일요일·없는 참조·지원하지 않는 등록값/조건은 형식 오류와 분리한 안내를 반환한다. 통신 실패/취소/전송 전 차단에는 보정 요청을 하지 않는다. 실패 턴은 이전 확정 조건을 보존하되 직전실패질문을 별도로 전달한다. 모델이 마지막 성공 조회를 직전 실패 질문의 조건으로 오해하지 않도록 구분한다.
 - 네이티브 tool calling/strict JSON/새 SDK는 도입하지 않았다. 학교 API의 지원 여부는 미확인이다. 이번에는 기존 HTTP에서 작은 의미 JSON을 해석하는 방식을 사용한다.
 
 ## 입력 보호와 의미 검증의 한계
 
 등록 학생 식별자·개인 조회/연락처·일부 자기소개/인증정보는 로컬에서 검사한다. 기존의 추정 인명 패턴도 이번 구조 변경에서는 유지했다. 정상 한국어의 오탐 가능성과 미등록 이름/우회 민감정보 비전송을 완벽히 보장하지 못하는 한계를 유지한다. 자연어 입력을 외부 모델에 보내기 전에 완벽히 익명화했다고 주장하지 않는다.
 
-전체 조회 조건은 실행 전에 검증한다. 사용자 원문의 단일 등록 장소는 첫 조건의 장소와 대조한다. 정형 HH:mm이 하나이면 요청의 전체 단일/비교 시점과 구간 끝점 중에 포함되는지 검사한다. 모든 비교 시점·지표·부정·정정 의미를 증명하지는 않는다. 형식이 맞는 잘못된 해석은 여전히 실행될 수 있다. 이 한계를 한국어 문장별 정규식 예외로 덮지 않는다.
+전체 조회 조건은 실행 전에 검증한다. 사용자 원문의 단일 등록 장소는 첫 조건의 장소와 대조한다. 정형 HH:mm이 하나이면 요청의 전체 단일/비교 시점과 구간 끝점 중에 포함되는지 검사한다. floor_scope와 층 조건의 일치, 순위 기능과 지표의 일치는 구조적으로 검증한다. 모든 비교 시점·지표·부정·정정의 자연어 의미를 증명하지는 않는다. 형식이 맞는 잘못된 해석은 여전히 실행될 수 있다. 이 한계를 한국어 문장별 정규식 예외로 덮지 않는다.
 
 ## 반복 가능한 검증
+
+2026-12-07: UTF-8 전체 컴파일·Java38/38묶음127,306검사, JFrame 생략 없음. Verify4,806시점 통과. 실제 오류 응답을 모의 재생해 순위 기준·교차 건물 층 오염·전체/단일 범위·null 보정·비교 지표 후속을 검사했다. 기존 고정 평가에 `--live --group reported` 9문항 연속 대화를 추가했으며 전체 층/특정 층과 양쪽 비교 시각도 대조한다. 최종 실 API9/9·10호출·카드 누락0건이며 두 차례 수집 응답 재생도 각각9/9였다. 실제 모델 응답 수집과 수집 응답 재생 결과는 공통 결함 기록에 구분한다. 아래 35묶음/초기 실 API 평가는 당시 이력이다.
 
 UTF-8 전체 컴파일·35/35묶음126,346개 검사(의미 경로184개), JFrame 생략 없이 통과했다. Verify4806시점·Vision73테스트/노캠12시나리오·Java CSV 파이프라인도 확인했다. 일반 TestRunner의 SemanticChatTest는 모의 응답으로 계약·날짜·참조·오류·카드·보호 동작을 검사한다. 한국어 의미 정확도와 구분한다. GuiStateTest도 새 의미 응답에서 기존 카드/이동을 확인한다.
 

@@ -41,7 +41,6 @@ final class SemanticQueryAdapter {
         Missing(String operation,String slot) { this(operation,slot,"compare"); }
         Missing(String operation,String slot,String answer) { this.operation=operation; this.slots=List.of(slot); this.answer=answer; }
     }
-    static final class UnchangedRevision extends IllegalArgumentException { }
     private boolean usesPending;
     private final QueryFlow flow;
     private final QueryScreenContext screen;
@@ -61,27 +60,45 @@ final class SemanticQueryAdapter {
         if (previous == null) throw new Unavailable("이어받을 조회가 없어요. 조회할 장소와 시점을 알려주세요.");
         requireKeys(fields, "changes");
         Map<String, Object> changes = object(fields.get("changes"));
-        requireKeys(changes, "place", "floor", "at", "metric", "subjects", "points", "day", "window", "criterion", "operation", "car", "from_floor", "to_floor", "arrive_by", "answer");
-        if (changes.isEmpty()) throw invalid();
+        requireKeys(changes, "place", "floor", "at", "metric", "subjects", "points", "day", "window", "criterion", "operation", "car", "from_floor", "to_floor", "arrive_by", "answer", "floor_scope");
+        if (changes.containsKey("floor") && changes.get("floor") == null) {
+            if (changes.containsKey("floor_scope") && !"all".equals(changes.get("floor_scope")))
+                throw new IllegalArgumentException("floor=null은 층 제한 해제이므로 floor_scope=single과 함께 쓸 수 없습니다.");
+            changes.remove("floor"); changes.put("floor_scope", "all");
+        }
+        if ("@previous".equals(changes.get("floor"))) {
+            if (previous().getSelectedFloor() == null) throw new Unavailable("이전 결과에 단일 층이 없어요. 조회할 층을 알려주세요.");
+            changes.put("floor", previous().getSelectedFloor().getDisplayLabel());
+        }
         Map<String, Object> candidate = new QueryJsonParser().read(revision.isEmpty()?previous.context():revision);
         boolean selection = "selection".equals(candidate.get("operation"));
         if (selection) requireKeys(changes, "metric", "at");
         String rankOperation = null;
+        // 이미 확정한 비교/구간 기능을 다시 명시한 후속은 기능 전환이 아니다.
+        if (changes.containsKey("operation") && changes.get("operation").equals(candidate.get("operation"))
+                && List.of("compare","series","peak","range").contains(candidate.get("operation"))) changes.remove("operation");
         if (changes.containsKey("operation")) {
             String before = text(candidate.get("operation"));
             String next = text(changes.remove("operation"));
             if (!snapshotOperation(before) || !snapshotOperation(next)) throw invalid();
-            boolean needsPlace = "count".equals(next) || "floor".equals(next) || "most_people".equals(next) || "highest_occupancy".equals(next) || "route_compare".equals(next);
+            boolean needsPlace = "count".equals(next) || "floor".equals(next) || "most_people".equals(next) || "highest_occupancy".equals(next) || "route_compare".equals(next) || "rank".equals(next);
             if (needsPlace && !candidate.containsKey("place") && !changes.containsKey("place"))
                 candidate.put("place", previous().getBuilding().getName());
-            boolean nextRank = "most_people".equals(next) || "highest_occupancy".equals(next);
+            boolean nextRank = "rank".equals(next) || "most_people".equals(next) || "highest_occupancy".equals(next);
             boolean globalRank = "building_rank".equals(next) || "campus_rank".equals(next);
             if (!needsPlace && !"elevator".equals(next)) candidate.remove("place");
             if (!"floor".equals(next)) candidate.remove("floor");
             if (!"route_compare".equals(next)) for(String field:List.of("from_floor","to_floor","arrive_by","answer"))candidate.remove(field);
             if (!nextRank && !"campus_rank".equals(next)) candidate.remove("subjects");
             if (!"elevator".equals(next)) candidate.remove("car");
-            if (nextRank) { rankOperation = next; candidate.remove("metric"); }
+            if (nextRank) {
+                rankOperation = next;
+                String inheritedMetric = candidate.containsKey("metric") ? text(candidate.get("metric"))
+                        : "highest_occupancy".equals(before) ? "occupancy_ratio" : "count";
+                candidate.remove("metric");
+                if ("rank".equals(next) && !changes.containsKey("metric") && !changes.containsKey("criterion"))
+                    candidate.put("metric", inheritedMetric);
+            }
             else if (globalRank || "floor".equals(next)) {
                 if ("highest_occupancy".equals(before)) candidate.put("metric", "occupancy_ratio");
                 else if ("most_people".equals(before)) candidate.put("metric", "count");
@@ -94,19 +111,10 @@ final class SemanticQueryAdapter {
             candidate.put("operation", "floor");
         }
         if (changes.containsKey("criterion")) {
-            String operation = text(candidate.get("operation"));
-            String criterion = text(changes.remove("criterion"));
-            if (!"people".equals(criterion) && !"occupancy".equals(criterion)) throw invalid();
-            if ("building_rank".equals(operation) || "campus_rank".equals(operation)) {
-                String metric = "people".equals(criterion) ? "count" : "occupancy_ratio";
-                if (changes.containsKey("metric") && !metric.equals(changes.get("metric"))) throw invalid();
-                candidate.put("metric", metric);
-            } else {
-                if (!"most_people".equals(operation) && !"highest_occupancy".equals(operation)) throw invalid();
-                String criterionOperation = "people".equals(criterion) ? "most_people" : "highest_occupancy";
-                if (rankOperation != null && !rankOperation.equals(criterionOperation)) throw invalid();
-                candidate.put("operation", criterionOperation);
-            }
+            String metric = metricForCriterion(text(changes.remove("criterion")));
+            if (changes.containsKey("metric") && !metric.equals(changes.get("metric")))
+                throw new IllegalArgumentException("metric과 criterion은 같은 기준이어야 합니다.");
+            changes.put("metric", metric);
         }
         for (String field : Arrays.asList("at", "window", "arrive_by")) {
             if (!(changes.get(field) instanceof Map) || !(candidate.get(field) instanceof Map)) continue;
@@ -116,6 +124,19 @@ final class SemanticQueryAdapter {
             Map<String, Object> merged = object(candidate.get(field));
             merged.putAll(update); changes.put(field, merged);
         }
+        if ("all".equals(changes.get("floor_scope"))) {
+            candidate.remove("floor");
+            if ("floor".equals(candidate.get("operation"))) candidate.put("operation", "count");
+        }
+        if (changes.containsKey("place") && candidate.containsKey("floor") && !changes.containsKey("floor")) {
+            String nextPlace = place(changes.get("place"));
+            if (flow.resolveReadPlace(nextPlace) != previous().getBuilding())
+                throw new IllegalArgumentException("건물 변경 시 이전 층을 자동 적용할 수 없습니다. floor를 명시하거나 floor_scope=all로 전체 층을 선택하세요.");
+        }
+        // 순위의 기준만 정정하면 장소·시점을 보존하고 정규화된 순위 기능으로 바꾼다.
+        if (changes.containsKey("metric") && rankOperation == null
+                && ("most_people".equals(candidate.get("operation")) || "highest_occupancy".equals(candidate.get("operation"))))
+            candidate.put("operation", "rank");
         candidate.putAll(changes);
         Resolved resolved;
         try { resolved=selection?reviseSelection(candidate):resolve(candidate); }
@@ -124,8 +145,7 @@ final class SemanticQueryAdapter {
                 missing.draft=routeDraft(candidate);
             throw missing;
         }
-        // 별칭이나 참조 표기만 바꾼 경우도 실제 조회 조건이 같으면 정정 완료로 실행하지 않는다.
-        if (previous.context().equals(resolved.context())) throw new UnchangedRevision();
+        // 재확인·조건 취소의 결과가 이전과 같아도 유효한 읽기 조회다.
         return resolved;
     }
 
@@ -153,29 +173,44 @@ final class SemanticQueryAdapter {
         if ("route_compare".equals(operation)) return resolveRoute(fields);
         boolean selection = "selection".equals(operation);
         boolean buildingRanking = "building_rank".equals(operation);
-        boolean ranked = "most_people".equals(operation) || "highest_occupancy".equals(operation);
+        boolean ranked = "rank".equals(operation) || "most_people".equals(operation) || "highest_occupancy".equals(operation);
         String floor = optional(fields.remove("floor"));
-        if ("@previous".equals(floor)) {
-            if (previous().getSelectedFloor() == null) throw new Unavailable("이전 결과에 단일 층이 없어요. 조회할 층을 알려주세요.");
-            floor = previous().getSelectedFloor().getDisplayLabel();
-        }
+        if ("@previous".equals(floor))
+            throw new IllegalArgumentException("execute의 floor=@previous는 허용되지 않습니다. 새 조회는 층을 명시하거나 생략하고, 이전 층 유지 후속은 revise를 사용하세요.");
+        String floorScope = optional(fields.remove("floor_scope"));
+        if (floorScope != null && !"all".equals(floorScope) && !"single".equals(floorScope))
+            throw new IllegalArgumentException("floor_scope는 all 또는 single이어야 합니다.");
+        if ("all".equals(floorScope) && floor != null || "single".equals(floorScope) && floor == null
+                || ranked && "single".equals(floorScope) || (selection || buildingRanking) && floorScope != null)
+            throw new IllegalArgumentException("floor_scope와 floor/operation의 범위가 다릅니다. 전체 층은 floor_scope=all이며 floor를 생략합니다.");
         boolean hasMetric = fields.containsKey("metric");
         String metric = hasMetric ? text(fields.remove("metric")) : "count";
-        if (buildingRanking && fields.containsKey("criterion")) {
-            String criterion = text(fields.remove("criterion"));
-            if (!"people".equals(criterion) && !"occupancy".equals(criterion)) throw invalid();
-            String normalized = "people".equals(criterion) ? "count" : "occupancy_ratio";
-            if (hasMetric && !metric.equals(normalized)) throw invalid();
-            metric = normalized;
+        if (fields.containsKey("criterion")) {
+            String normalized = metricForCriterion(text(fields.remove("criterion")));
+            if (hasMetric && !metric.equals(normalized))
+                throw new IllegalArgumentException("metric과 criterion은 같은 기준이어야 합니다.");
+            metric = normalized; hasMetric = true;
         }
         if (ranked) {
-            if (hasMetric) throw invalid();
-            metric = "most_people".equals(operation) ? "count" : "occupancy_ratio";
+            if ("rank".equals(operation)) {
+                if (!hasMetric) throw new IllegalArgumentException("rank에는 metric=count 또는 occupancy_ratio가 필요합니다.");
+                if (!"count".equals(metric) && !"occupancy_ratio".equals(metric)) throw invalid();
+                operation = "count".equals(metric) ? "most_people" : "highest_occupancy";
+            } else {
+                String expected = "most_people".equals(operation) ? "count" : "occupancy_ratio";
+                if (hasMetric && !metric.equals(expected)) throw rankConflict();
+                metric = expected;
+            }
         }
         Object place = fields.remove("place");
         String building = selection || buildingRanking ? null : place(place);
-        List<Object> subjects = selection || !ranked
-                ? Collections.<Object>singletonList("floor") : subjects(fields.remove("subjects"));
+        List<Object> subjects = Collections.<Object>singletonList("floor");
+        if (ranked) subjects = subjects(fields.remove("subjects"));
+        else if (fields.containsKey("subjects") && List.of("compare", "series", "peak", "range").contains(operation)) {
+            subjects = subjects(fields.remove("subjects"));
+            if (!subjects.equals(List.of("floor")))
+                throw new IllegalArgumentException("건물 내 비교·추이·구간 조회의 subjects는 [floor]만 지원합니다.");
+        }
         List<QueryCondition> conditions = new ArrayList<QueryCondition>();
         Integer end = null;
         QueryScreenContext executionScreen = screen;
@@ -232,7 +267,7 @@ final class SemanticQueryAdapter {
             conditions.add(new QueryJsonParser().parseRequest(internal(type, building, at(fields.remove("at")),
                     subjects, metric, floor), false).conditions().get(0));
         }
-        if (!fields.isEmpty()) throw invalid();
+        if (!fields.isEmpty()) throw unexpected(fields);
         List<ValidatedQuery> validated = new ArrayList<ValidatedQuery>();
         for (QueryCondition condition : conditions) {
             try { validated.add(flow.validateSemantic(condition, executionScreen)); }
@@ -323,12 +358,9 @@ final class SemanticQueryAdapter {
         boolean hasMetric = fields.containsKey("metric");
         String metricText = hasMetric ? text(fields.remove("metric")) : "count";
         if (fields.containsKey("criterion")) {
-            if (!ranked) throw invalid();
-            String criterion = text(fields.remove("criterion"));
-            if (!"people".equals(criterion) && !"occupancy".equals(criterion)) throw invalid();
-            String expected = "people".equals(criterion) ? "count" : "occupancy_ratio";
-            // metric/criterion의 동시 명시는 같은 의미여야 한다.
-            if (hasMetric && !metricText.equals(expected)) throw invalid();
+            String expected = metricForCriterion(text(fields.remove("criterion")));
+            if (hasMetric && !metricText.equals(expected))
+                throw new IllegalArgumentException("metric과 criterion은 같은 기준이어야 합니다.");
             metricText = expected;
         }
         QueryCondition.Metric metric = "count".equals(metricText) ? QueryCondition.Metric.COUNT
@@ -392,6 +424,7 @@ final class SemanticQueryAdapter {
     }
 
     private Map<String, Object> at(Object value) {
+        if (value == null) throw new IllegalArgumentException("조회 시점 at가 없습니다. 현재 시점은 at=screen, 명시 시점은 day/clock으로 보내세요.");
         Map<String, Object> result = new HashMap<String, Object>();
         if (value instanceof String) {
             QueryScreenContext reference = reference((String) value);
@@ -469,7 +502,7 @@ final class SemanticQueryAdapter {
     }
 
     private static boolean snapshotOperation(String operation) {
-        return "count".equals(operation) || "floor".equals(operation)
+        return "rank".equals(operation) || "count".equals(operation) || "floor".equals(operation)
                 || "most_people".equals(operation) || "highest_occupancy".equals(operation) || "building_rank".equals(operation) || "campus_summary".equals(operation)
                 || "campus_rank".equals(operation) || "elevator".equals(operation) || "route_compare".equals(operation);
     }
@@ -505,7 +538,20 @@ final class SemanticQueryAdapter {
     }
     private static void requireKeys(Map<String, Object> fields, String... allowed) {
         Set<String> keys = new HashSet<String>(Arrays.asList(allowed));
-        if (!keys.containsAll(fields.keySet())) throw invalid();
+        Set<String> extra = new java.util.TreeSet<String>(fields.keySet());
+        extra.removeAll(keys);
+        if (!extra.isEmpty()) throw new IllegalArgumentException("미지원 필드: " + extra + ". 허용 필드: " + new java.util.TreeSet<String>(keys));
+    }
+    private static String metricForCriterion(String criterion) {
+        if ("people".equals(criterion)) return "count";
+        if ("occupancy".equals(criterion)) return "occupancy_ratio";
+        throw new IllegalArgumentException("criterion은 people 또는 occupancy여야 합니다.");
+    }
+    private static IllegalArgumentException rankConflict() {
+        return new IllegalArgumentException("순위 operation과 지표가 충돌합니다. rank와 metric=count(인원) 또는 occupancy_ratio(혼잡도)를 사용하세요.");
+    }
+    private static IllegalArgumentException unexpected(Map<String, Object> fields) {
+        return new IllegalArgumentException("미지원 필드: " + new java.util.TreeSet<String>(fields.keySet()) + ". 해당 operation의 허용 필드만 보내세요.");
     }
     private static IllegalArgumentException invalid() {
         return new IllegalArgumentException("의미 표현의 필드와 참조 형식을 확인해 주세요.");

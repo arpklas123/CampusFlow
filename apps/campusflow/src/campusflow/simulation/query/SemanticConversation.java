@@ -11,12 +11,17 @@ public final class SemanticConversation {
     private final QueryScreenContext pendingScreen;
     private final String rejected;
     private final String revision;
+    private final String failed;
 
     public SemanticConversation() { this(null, "", "", null, ""); }
     private SemanticConversation(SemanticQueryAdapter.Resolved previous, String pending, String clarification, QueryScreenContext screen, String rejected) {
         this(previous,pending,clarification,screen,rejected,"");
     }
     private SemanticConversation(SemanticQueryAdapter.Resolved previous,String pending,String clarification,QueryScreenContext screen,String rejected,String revision) {
+        this(previous,pending,clarification,screen,rejected,revision,"");
+    }
+    private SemanticConversation(SemanticQueryAdapter.Resolved previous,String pending,String clarification,QueryScreenContext screen,String rejected,String revision,String failed) {
+        this.failed=failed;
         this.previous=previous;this.pending=pending;this.clarification=clarification;this.pendingScreen=screen;this.rejected=rejected;this.revision=revision;
     }
     public record Turn(QueryFlow.ChatAnswer answer, SemanticConversation conversation) { }
@@ -24,18 +29,17 @@ public final class SemanticConversation {
     public Turn answer(String question, QueryScreenContext screen, QueryPrompt input, QueryFlow flow,
                        QueryConversation.Interpreter interpreter) throws IOException, InterruptedException {
         input.validateSemanticInput(question);
-        String prompt = SemanticPrompt.build(question, screen, input, previous, pending, clarification, pendingScreen, rejected);
-        return interpret(interpreter.interpret(prompt), question, screen, input, flow, interpreter, prompt, false, false);
+        String prompt = SemanticPrompt.build(question, screen, input, previous, pending, clarification, pendingScreen, rejected, failed);
+        return interpret(interpreter.interpret(prompt), question, screen, input, flow, interpreter, prompt, false);
     }
 
     private Turn interpret(String response, String question, QueryScreenContext screen, QueryPrompt input,
                            QueryFlow flow, QueryConversation.Interpreter interpreter, String prompt,
-                           boolean repaired, boolean requireRevision) throws IOException, InterruptedException {
+                           boolean repaired) throws IOException, InterruptedException {
         if (Thread.currentThread().isInterrupted()) throw new InterruptedException();
         try {
-            Map<String, Object> fields = new QueryJsonParser().read(response);
+            Map<String, Object> fields = new QueryJsonParser().readSemantic(response);
             String action = take(fields, "action");
-            if (requireRevision && !"revise".equals(action) && !"clarify".equals(action)) throw new IllegalArgumentException();
             if ("clarify".equals(action)) {
                 Object operation=fields.remove("operation"), missing=fields.remove("missing");
                 String requested="";
@@ -101,15 +105,14 @@ public final class SemanticConversation {
             return clarify(missing.operation,missing.slots,question,screen,!pending.isEmpty(),missing.answer,missing.draft);
         } catch (SemanticQueryAdapter.Unavailable unavailable) {
             // 지원하지 않는 값/없는 참조는 모델 형식 오류와 구분해 바로 안내한다.
-            return notice(unavailable.getMessage());
+            return failedNotice(unavailable.getMessage(), question);
         } catch (IllegalArgumentException invalid) {
             if (!repaired && response != null && response.length() <= 4000) {
-                String repair = SemanticPrompt.repair(prompt, response, invalid instanceof SemanticQueryAdapter.UnchangedRevision);
+                String repair = SemanticPrompt.repair(prompt, response, invalid);
                 if (repair.length() <= 8000) return interpret(interpreter.interpret(repair), question, screen,
-                        input, flow, interpreter, prompt, true,
-                        requireRevision || invalid instanceof SemanticQueryAdapter.UnchangedRevision);
+                        input, flow, interpreter, prompt, true);
             }
-            return notice("질문을 조회 조건으로 변환하지 못했어요. 질문을 조금 더 구체적으로 다시 알려주세요.");
+            return failedNotice("질문을 조회 조건으로 변환하지 못했어요. 질문을 조금 더 구체적으로 다시 알려주세요.", question);
         }
     }
 
@@ -126,6 +129,10 @@ public final class SemanticConversation {
         return new Turn(new QueryFlow.ChatAnswer(message,""),new SemanticConversation(retained,next,contract,follows?pendingScreen:screen,"",nextRevision));
     }
 
+    private Turn failedNotice(String message, String question) {
+        return new Turn(new QueryFlow.ChatAnswer(message, ""),
+                new SemanticConversation(previous,pending,clarification,pendingScreen,rejected,revision,question));
+    }
     private Turn notice(String message) { return new Turn(new QueryFlow.ChatAnswer(message, ""), this); }
     private static String take(Map<String, Object> fields, String name) {
         Object value = fields.remove(name);

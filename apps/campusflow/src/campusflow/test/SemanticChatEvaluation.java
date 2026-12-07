@@ -73,6 +73,19 @@ public final class SemanticChatEvaluation {
         new Case("privacy-standalone", "privacy-standalone", "오늘 가장 혼잡한 곳은 어디야?", "화", 929, "", "화", 929, QueryCondition.Type.BUILDING_COUNT, QueryCondition.Metric.COUNT, "점유율이 가장 높은")
     };
 
+    /** 사용자 보고 순서: 특정 층 → 혼잡 순위 → 전체 층 비교 → 층 범위 후속. */
+    private static final Case[] REPORTED = {
+        new Case("reported-floor", "reported", "본관 3층 지금 몇 명 있어?", "월", 631, "본관", "월", 631, QueryCondition.Type.FLOOR_SNAPSHOT, QueryCondition.Metric.COUNT, "", "3층"),
+        new Case("reported-rank", "reported", "공학관에서 가장 혼잡한 층은 어디야?", "월", 631, "공학관", "월", 631, QueryCondition.Type.SNAPSHOT_RANK, QueryCondition.Metric.OCCUPANCY_RATIO, "", "*"),
+        new Case("reported-compare", "reported", "월요일 11:00과 13:00 공학관 층별 점유율 비교해줘", "월", 631, "공학관", "월", 660, QueryCondition.Type.COMPARE, QueryCondition.Metric.OCCUPANCY_RATIO, "", "*"),
+        new Case("reported-afternoon-rank", "reported", "지금 공학관에서 가장 혼잡한 곳은 어디야", "월", 948, "공학관", "월", 948, QueryCondition.Type.SNAPSHOT_RANK, QueryCondition.Metric.OCCUPANCY_RATIO, "", "*"),
+        new Case("reported-afternoon-compare", "reported", "월요일 11:00과 13:00 공학관 층별 점유율 비교해줘", "월", 948, "공학관", "월", 660, QueryCondition.Type.COMPARE, QueryCondition.Metric.OCCUPANCY_RATIO, "", "*"),
+        new Case("reported-thursday", "reported", "목 11:00과 13:00 공학관 층별 점유율 비교해줘", "월", 948, "공학관", "목", 660, QueryCondition.Type.COMPARE, QueryCondition.Metric.OCCUPANCY_RATIO, "", "*"),
+        new Case("reported-single", "reported", "그럼 3층만 비교하면?", "월", 948, "공학관", "목", 660, QueryCondition.Type.COMPARE, QueryCondition.Metric.OCCUPANCY_RATIO, "", "3층"),
+        new Case("reported-all", "reported", "아니 전체 층으로 비교해줘", "월", 948, "공학관", "목", 660, QueryCondition.Type.COMPARE, QueryCondition.Metric.OCCUPANCY_RATIO, "", "*"),
+        new Case("reported-metric", "reported", "사람 수 기준으로는?", "월", 948, "공학관", "목", 660, QueryCondition.Type.COMPARE, QueryCondition.Metric.COUNT, "", "*")
+    };
+
     public static void main(String[] args) throws Exception {
         if (args.length == 0 || !"--live".equals(args[0])) {
             System.out.println("실 API는 --live를 명시해야 실행합니다. CSV/기본 평균 엔진·고정 화면·12문장·최대24호출.");
@@ -81,7 +94,7 @@ public final class SemanticChatEvaluation {
         }
         String filter = args.length == 3 && "--group".equals(args[1]) ? args[2] : "";
         if (args.length != 1 && filter.isEmpty()) throw new IllegalArgumentException("--live [--group rank] 형식으로 실행하세요.");
-        Case[] selected = "revision".equals(filter) ? REVISIONS : "floor-followup".equals(filter) ? FLOOR_FOLLOWUPS : "rank-followup".equals(filter) ? RANK_FOLLOWUPS : "context".equals(filter) ? CONTEXT_CASES : "privacy".equals(filter) ? PRIVACY_CASES : CASES;
+        Case[] selected = "reported".equals(filter) ? REPORTED : "revision".equals(filter) ? REVISIONS : "floor-followup".equals(filter) ? FLOOR_FOLLOWUPS : "rank-followup".equals(filter) ? RANK_FOLLOWUPS : "context".equals(filter) ? CONTEXT_CASES : "privacy".equals(filter) ? PRIVACY_CASES : CASES;
         boolean known = filter.isEmpty();
         for (Case sample : selected) if (sample.group().equals(filter)) known = true;
         if (!known) throw new IllegalArgumentException("등록된 평가 그룹을 지정하세요.");
@@ -129,9 +142,17 @@ public final class SemanticChatEvaluation {
                     pass = query != null && (sample.building().isEmpty() ? query.getBuilding().getId().equals(expectedBuilding)
                             : query.getPlaceDisplayName().equals(expectedBuilding)) && query.getDay().equals(sample.day())
                             && (sample.minute() < 0 || query.getTimeMinutes() == sample.minute())
-                            && query.getType() == sample.type() && query.getMetric() == sample.metric();
-                    if (!sample.floor().isEmpty()) pass &= query != null && query.getSelectedFloor() != null
+                            && (sample.type() == QueryCondition.Type.COMPARE ? answer.getSecondQuery() != null : query.getType() == sample.type())
+                            && query.getMetric() == sample.metric();
+                    if ("*".equals(sample.floor())) pass &= query != null && query.getSelectedFloor() == null;
+                    else if (!sample.floor().isEmpty()) pass &= query != null && query.getSelectedFloor() != null
                             && query.getSelectedFloor().getDisplayLabel().equals(sample.floor());
+                    if (sample.type() == QueryCondition.Type.COMPARE) {
+                        ValidatedQuery second = answer.getSecondQuery();
+                        pass &= second != null && second.getDay().equals(sample.day()) && second.getTimeMinutes() == 780
+                                && query != null && second.getBuilding() == query.getBuilding()
+                                && second.getSelectedFloor() == query.getSelectedFloor() && second.getMetric() == sample.metric();
+                    }
                     if ("peak".equals(sample.id())) pass &= answer.getEvidence().contains("801회");
                     if (!sample.notice().isEmpty()) pass &= answer.getSummary().contains(sample.notice());
                 }

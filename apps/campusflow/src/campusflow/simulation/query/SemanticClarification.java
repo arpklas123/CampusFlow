@@ -4,7 +4,7 @@ import java.util.*;
 
 /** LLM은 지원 기능의 누락 조건만 지정한다. 확인 문구와 제공 가능한 선택지는 앱이 소유한다. */
 final class SemanticClarification {
-    private static final Set<String> OPERATIONS=Set.of("count","floor","most_people","highest_occupancy","building_rank","campus_summary","campus_rank","elevator","compare","series","peak","range","selection","query","route_compare");
+    private static final Set<String> OPERATIONS=Set.of("count","floor","rank","most_people","highest_occupancy","building_rank","campus_summary","campus_rank","elevator","compare","series","peak","range","selection","query","route_compare");
     static String message(Object operation,Object missing){
         if(!(operation instanceof String)||!OPERATIONS.contains(operation)||!(missing instanceof List))throw new IllegalArgumentException();
         List<?> slots=(List<?>)missing;
@@ -43,14 +43,14 @@ final class SemanticClarification {
         if("query".equals(operation))return Set.of("scope","place","at","day","clock","subjects").contains(slot);
         if("scope".equals(slot))return false;
         if("day".equals(slot))return !"selection".equals(operation);
-        if("at".equals(slot)||"clock".equals(slot))return Set.of("count","floor","most_people","highest_occupancy","building_rank","campus_summary","campus_rank","elevator").contains(operation);
-        if("place".equals(slot))return Set.of("count","floor","most_people","highest_occupancy","elevator","compare","series","peak","range").contains(operation);
+        if("at".equals(slot)||"clock".equals(slot))return Set.of("count","floor","rank","most_people","highest_occupancy","building_rank","campus_summary","campus_rank","elevator").contains(operation);
+        if("place".equals(slot))return Set.of("count","floor","rank","most_people","highest_occupancy","elevator","compare","series","peak","range").contains(operation);
         if("floor".equals(slot))return "floor".equals(operation);
         if("points".equals(slot))return "compare".equals(operation)||"series".equals(operation);
         if("window".equals(slot))return "range".equals(operation)||"peak".equals(operation);
         if("car".equals(slot))return "elevator".equals(operation);
-        if("metric".equals(slot))return Set.of("floor","building_rank","campus_rank","compare","series","peak","range").contains(operation);
-        if("subjects".equals(slot))return Set.of("most_people","highest_occupancy","campus_rank").contains(operation);
+        if("metric".equals(slot))return Set.of("rank","floor","building_rank","campus_rank","compare","series","peak","range").contains(operation);
+        if("subjects".equals(slot))return Set.of("rank","most_people","highest_occupancy","campus_rank").contains(operation);
         return false;
     }
 }

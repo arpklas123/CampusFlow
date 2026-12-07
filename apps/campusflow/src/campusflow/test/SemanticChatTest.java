@@ -127,6 +127,7 @@ public final class SemanticChatTest implements TestSuite {
 
     public void run(Assertions check) throws Exception {
         Fixture f=new Fixture(); Fake model=new Fake();
+        meaningContractRegressions(check,f);
         reviewRegressions(check,f);
         buildingRankRegressions(check,f);
         privacyFalsePositiveRegressions(check,f);
@@ -177,7 +178,7 @@ public final class SemanticChatTest implements TestSuite {
         check.truth("층 순위 전환은 이전 특정 층 한정 해제",floorRank.answer().getFirstQuery()!=null&&floorRank.answer().getFirstQuery().getSelectedFloor()==null);
         check.truth("층 점유율에서 인원 순위로 전환",QueryCondition.Metric.COUNT==floorRank.answer().getFirstQuery().getMetric());
         check.same("층 순위 전환도 원 시각 보존",632,floorRank.answer().getFirstQuery().getTimeMinutes());
-        for(String extra:Arrays.asList(",\"floor\":\"3층\"",",\"metric\":\"count\"",",\"sql\":\"select\"")){
+        for(String extra:Arrays.asList(",\"floor\":\"3층\"",",\"metric\":\"occupancy_ratio\"",",\"sql\":\"select\"")){
             model.response="{\"action\":\"revise\",\"changes\":{\"operation\":\"most_people\""+extra+"}}";
             check.truth("순위 전환에서 새 모순 필드와 미허용 필드는 거부",turn(first.conversation(),"순위로 바꿔",f.screen,f,model).answer().getFirstQuery()==null);
         }
@@ -202,28 +203,39 @@ public final class SemanticChatTest implements TestSuite {
         check.truth("명시 순위 기능 변경도 같은 의미로 정규화",turn(ratioRevision.conversation(),"인원으로 바꿔줘",f.screen,f,model).answer().getFirstQuery().getMetric()==QueryCondition.Metric.COUNT);
         model.response="{\"action\":\"revise\",\"changes\":{\"operation\":\"most_people\",\"criterion\":\"occupancy\"}}";
         check.truth("서로 모순되는 정정 값은 거부",turn(ratioRevision.conversation(),"조건을 바꿔줘",f.screen,f,model).answer().getFirstQuery()==null);
-        final int[] revisionCalls={0};
-        QueryConversation.Turn repairedRevision=ratioRevision.conversation().answerSemantic("조건을 정정해줘",f.screen,f.prompt,f.flow,new QueryConversation.Interpreter(){
-            public String interpret(String text){revisionCalls[0]++;if(revisionCalls[0]==2)check.truth("같은 조건의 정정은 보정 이유 명시",text.contains("정정 결과가 이전 조회 조건과 동일"));
-                return revisionCalls[0]==1?"{\"action\":\"revise\",\"changes\":{\"criterion\":\"occupancy\"}}":"{\"action\":\"revise\",\"changes\":{\"criterion\":\"people\"}}";}
-        });
-        check.same("변경 없는 정정은 한 번만 보정",2,revisionCalls[0]);
-        check.truth("보정된 정정의 실제 지표 사용",repairedRevision.answer().getFirstQuery().getMetric()==QueryCondition.Metric.COUNT);
         model.response="{\"action\":\"revise\",\"changes\":{\"criterion\":\"occupancy\"}}";
-        int unchangedBefore=model.calls;
-        check.truth("반복된 무변경 정정은 조회하지 않음",turn(ratioRevision.conversation(),"조건 정정",f.screen,f,model).answer().getFirstQuery()==null);
-        check.same("반복 정정도 두 호출 상한",unchangedBefore+2,model.calls);
-        final int[] bypassCalls={0};
-        QueryConversation.Turn noBypass=ratioRevision.conversation().answerSemantic("조건 정정",f.screen,f.prompt,f.flow,new QueryConversation.Interpreter(){
-            public String interpret(String text){return ++bypassCalls[0]==1?"{\"action\":\"revise\",\"changes\":{\"criterion\":\"occupancy\"}}":"{\"action\":\"execute\",\"operation\":\"highest_occupancy\",\"place\":\"공학관\",\"at\":\"screen\"}";}
+        int sameBefore=model.calls;
+        QueryConversation.Turn repeated=turn(ratioRevision.conversation(),"같은 점유율 기준으로 다시",new QueryScreenContext("화",900),f,model);
+        check.truth("같은 조건 재확인도 정상 조회",repeated.answer().getFirstQuery()!=null);
+        check.same("같은 조건은 불필요한 재해석 없음",sameBefore+1,model.calls);
+        check.truth("재확인은 기존 지표 유지",repeated.answer().getFirstQuery().getMetric()==QueryCondition.Metric.OCCUPANCY_RATIO);
+        check.same("재확인은 화면 대신 원 시점 유지",632,repeated.answer().getFirstQuery().getTimeMinutes());
+        check.same("재확인 수치도 원 조회와 동일",ratioRevision.answer().getSummary(),repeated.answer().getSummary());
+        sameBefore=model.calls;
+        check.truth("반복 재확인도 계속 조회 가능",turn(repeated.conversation(),"ㅇㅇ 그대로 다시",f.screen,f,model).answer().getFirstQuery()!=null);
+        check.same("반복 재확인도 한 번의 해석",sameBefore+1,model.calls);
+        model.response="{\"action\":\"revise\",\"changes\":{}}";
+        sameBefore=model.calls;
+        QueryConversation.Turn noChanges=turn(repeated.conversation(),"아무것도 바꾸지 말고 그대로 다시",new QueryScreenContext("화",900),f,model);
+        check.truth("명시적 빈 정정도 이전 확정 조건으로 재조회",noChanges.answer().getFirstQuery()!=null
+                && noChanges.answer().getFirstQuery().getTimeMinutes()==632
+                && noChanges.answer().getFirstQuery().getMetric()==QueryCondition.Metric.OCCUPANCY_RATIO);
+        check.same("빈 정정도 불필요한 재해석 없음",sameBefore+1,model.calls);
+        final int[] repairCalls={0};
+        QueryConversation.Turn repaired=ratioRevision.conversation().answerSemantic("공학관 점유율 순위 다시",f.screen,f.prompt,f.flow,new QueryConversation.Interpreter(){
+            public String interpret(String text){return ++repairCalls[0]==1
+                    ?"{\"action\":\"revise\",\"changes\":{\"metric\":\"count\",\"criterion\":\"occupancy\"}}"
+                    :"{\"action\":\"execute\",\"operation\":\"rank\",\"place\":\"공학관\",\"metric\":\"occupancy_ratio\",\"at\":\"previous\"}";}
         });
-        check.truth("무변경 정정 보정을 새 조회로 우회할 수 없음",noBypass.answer().getFirstQuery()==null);
+        check.truth("실제 형식 오류 보정에서 유효 execute도 검증 후 실행",repaired.answer().getFirstQuery()!=null
+                && repaired.answer().getFirstQuery().getMetric()==QueryCondition.Metric.OCCUPANCY_RATIO);
+        check.same("실제 오류 보정은 기존 한 번 상한 유지",2,repairCalls[0]);
         model.response="{\"action\":\"revise\",\"changes\":{\"criterion\":\"people\"}}";
         check.truth("실패한 정정은 기존 확정 상태 변경 안 함",turn(ratioRevision.conversation(),"인원 기준으로",f.screen,f,model).answer().getFirstQuery().getMetric()==QueryCondition.Metric.COUNT);
         int noPreviousCalls=model.calls;
         check.truth("이전 조회 없는 정정은 안내",turn(new QueryConversation(),"인원으로 바꿔",f.screen,f,model).answer().getFirstQuery()==null);
         check.same("없는 이전 조회에 보정 호출 없음",noPreviousCalls+1,model.calls);
-        for(String badPatch:Arrays.asList("{}","{\"criterion\":\"invented\"}","{\"criterion\":\"people\",\"sql\":\"select\"}","{\"operation\":\"peak\"}")){
+        for(String badPatch:Arrays.asList("{\"criterion\":\"invented\"}","{\"criterion\":\"people\",\"sql\":\"select\"}","{\"operation\":\"peak\"}")){
             model.response="{\"action\":\"revise\",\"changes\":"+badPatch+"}";
             check.truth("정정 필드와 값도 동일한 실행 경계로 제한",turn(ratioRevision.conversation(),"조건 정정",f.screen,f,model).answer().getFirstQuery()==null);
         }
@@ -454,6 +466,125 @@ public final class SemanticChatTest implements TestSuite {
         check.truth("선택 지표 정정에 다른 대상을 섞어 주입하면 거부",turn(selected.conversation(),"선택 정정",changed,f,model).answer().getFirstQuery()==null);
         model.response="{\"action\":\"execute\",\"operation\":\"selection\",\"place\":\"공학관\",\"at\":\"screen\"}";
         check.truth("새 selection에 확정 상태 필드를 주입하면 거부",turn(new QueryConversation(),"선택 요약",f.screen,f,model).answer().getFirstQuery()==null);
+    }
+
+    /** 실제 오류 로그의 잘못된 필드·층 참조를 재생하며 자연어별 우회 규칙 없이 검사한다. */
+    private static void meaningContractRegressions(Assertions check, Fixture f) throws Exception {
+        Fake model = new Fake();
+        QueryScreenContext active = new QueryScreenContext("월",840);
+        for (String metric : Arrays.asList("count","occupancy_ratio")) {
+            model.response = "{\"action\":\"execute\",\"operation\":\"rank\",\"place\":\"공학관\",\"at\":\"screen\",\"metric\":"+Json.quote(metric)+"}";
+            QueryConversation.Turn ranked = turn(new QueryConversation(),"공학관 순위",active,f,model);
+            check.truth("공통 순위 계약 실행 "+metric,ranked.answer().getFirstQuery()!=null);
+            check.truth("순위 지표를 실행까지 보존 "+metric,ranked.answer().getFirstQuery()!=null
+                    && ranked.answer().getFirstQuery().getMetric().name().equalsIgnoreCase(metric));
+            model.response="{\"action\":\"revise\",\"changes\":{\"metric\":"+Json.quote("count".equals(metric)?"occupancy_ratio":"count")+"}}";
+            QueryConversation.Turn revised=turn(ranked.conversation(),"기준을 바꾸면",f.screen,f,model);
+            check.truth("공통 순위 지표 정정은 시점과 범위 유지",revised.answer().getFirstQuery()!=null
+                    && revised.answer().getFirstQuery().getType()==QueryCondition.Type.SNAPSHOT_RANK
+                    && revised.answer().getFirstQuery().getTimeMinutes()==840
+                    && revised.answer().getFirstQuery().getMetric()!=ranked.answer().getFirstQuery().getMetric());
+        }
+        final String badRank="{\"action\":\"execute\",\"operation\":\"most_people\",\"place\":\"공학관\",\"at\":\"screen\",\"subjects\":[\"floor\"],\"criterion\":\"occupancy\"}";
+        final String goodRank="{\"action\":\"execute\",\"operation\":\"rank\",\"place\":\"공학관\",\"at\":\"screen\",\"metric\":\"occupancy_ratio\"}";
+        final int[] calls={0};
+        QueryConversation.Turn repaired=new QueryConversation().answerSemantic("공학관에서 가장 혼잡한 층은 어디야?",active,f.prompt,f.flow,new QueryConversation.Interpreter(){
+            public String interpret(String prompt){
+                calls[0]++;
+                if(calls[0]==2)check.truth("로그의 기준 충돌을 구체적으로 재해석 요청",prompt.contains("순위 operation과 지표가 충돌")&&prompt.contains("검증실패="));
+                return calls[0]==1?badRank:goodRank;
+            }
+        });
+        check.same("기준 충돌 보정은 한 번만",2,calls[0]);
+        check.truth("충돌 필드 삭제로 인원 순위가 되지 않음",repaired.answer().getFirstQuery()!=null
+                && repaired.answer().getFirstQuery().getMetric()==QueryCondition.Metric.OCCUPANCY_RATIO);
+        for(String extra:Arrays.asList("",",\"metric\":\"count\",\"criterion\":\"occupancy\"",",\"metric\":\"invalid\"")){
+            model.response="{\"action\":\"execute\",\"operation\":\"rank\",\"place\":\"공학관\",\"at\":\"screen\""+extra+"}";
+            check.truth("순위의 미확정 또는 모순 기준 거부",turn(new QueryConversation(),"공학관 순위",active,f,model).answer().getFirstQuery()==null);
+        }
+        model.response="{\"action\":\"execute\",\"operation\":\"count\",\"place\":\"공학관\",\"floor\":\"3층\",\"at\":\"screen\"}";
+        QueryConversation.Turn floor=turn(new QueryConversation(),"공학관 3층 인원",active,f,model);
+        final String comparison="{\"action\":\"execute\",\"operation\":\"compare\",\"place\":\"공학관\",\"metric\":\"occupancy_ratio\",\"floor_scope\":\"all\",\"subjects\":[\"floor\"],\"points\":["+point("월","11:00")+","+point("월","13:00")+"]}";
+        final String stale=comparison.replace("\"floor_scope\":\"all\"","\"floor\":\"@previous\"");
+        for(QueryConversation conversation:Arrays.asList(new QueryConversation(),floor.conversation())){
+            final int[] attempts={0};
+            QueryConversation.Turn compared=conversation.answerSemantic("월요일 11:00과 13:00 공학관 층별 점유율 비교해줘",active,f.prompt,f.flow,new QueryConversation.Interpreter(){
+                public String interpret(String prompt){
+                    attempts[0]++;
+                    if(attempts[0]==2)check.truth("없는 참조와 오래된 층 모두 새 조회 규격으로 보정",prompt.contains("execute의 floor=@previous는 허용되지 않습니다"));
+                    return attempts[0]==1?stale:comparison;
+                }
+            });
+            check.same("불필요 이전 층 참조는 한 번 보정",2,attempts[0]);
+            check.truth("전체 층 비교에 이전 3층이 섞이지 않음",compared.answer().getFirstQuery()!=null
+                    && compared.answer().getFirstQuery().getSelectedFloor()==null&&compared.answer().getSecondQuery()!=null);
+        }
+        model.response=comparison.replace("\"floor_scope\":\"all\"","\"floor_scope\":\"all\",\"floor\":\"3층\"");
+        check.truth("전체 층과 특정 층의 동시 지정 거부",turn(floor.conversation(),"공학관 층별 비교",active,f,model).answer().getFirstQuery()==null);
+        model.response=comparison.replace("\"floor_scope\":\"all\"","\"floor_scope\":\"single\",\"floor\":\"3층\"");
+        check.truth("명시 특정 층 비교는 계속 지원",turn(floor.conversation(),"공학관 3층 비교",active,f,model).answer().getFirstQuery().getSelectedFloor()==f.campus.getFloor("A-3F"));
+        model.response="{\"action\":\"revise\",\"changes\":{\"metric\":\"occupancy_ratio\"}}";
+        check.truth("실제 같은 층 후속 지표 변경 유지",turn(floor.conversation(),"그 층 점유율로",f.screen,f,model).answer().getFirstQuery().getSelectedFloor()==f.campus.getFloor("A-3F"));
+        model.response="{\"action\":\"revise\",\"changes\":{\"place\":\"본관\"}}";
+        QueryConversation.Turn failed=turn(floor.conversation(),"본관은",active,f,model);
+        check.truth("건물 변경에 이전 층을 자동 적용하지 않음",failed.answer().getFirstQuery()==null);
+        model.response=goodRank;
+        turn(failed.conversation(),"공학관 혼잡 순위",active,f,model);
+        check.truth("실패 질문과 마지막 성공 조회를 별도로 전달",model.prompt.contains("직전실패질문=\"본관은\"")&&model.prompt.contains("\"floor\":\"3층\""));
+        model.response="{\"action\":\"revise\",\"changes\":{\"place\":\"본관\",\"floor_scope\":\"all\"}}";
+        check.truth("건물 변경과 전체 층 해제의 명시적 정정 허용",turn(floor.conversation(),"본관 전체로",active,f,model).answer().getFirstQuery().getSelectedFloor()==null);
+        model.response="{\"action\":\"revise\",\"changes\":{\"place\":\"본관\",\"floor\":\"1층\"}}";
+        check.truth("건물과 층을 명시한 정정 허용",turn(floor.conversation(),"본관 1층으로",active,f,model).answer().getFirstQuery().getSelectedFloor()==f.campus.getFloor("B-1F"));
+        model.response=comparison.replace("\"metric\":\"occupancy_ratio\"","\"criterion\":\"occupancy\"");
+        QueryConversation.Turn ratioCompare=turn(new QueryConversation(),"공학관 층별 비교",active,f,model);
+        check.truth("비교의 지표 동의어도 같은 계약으로 정규화",ratioCompare.answer().getFirstQuery()!=null
+                && ratioCompare.answer().getFirstQuery().getMetric()==QueryCondition.Metric.OCCUPANCY_RATIO);
+        model.response="{\"action\":\"revise\",\"changes\":{\"metric\":\"count\",\"criterion\":\"people\"}}";
+        QueryConversation.Turn peopleCompare=turn(ratioCompare.conversation(),"사람 수 기준으로는",active,f,model);
+        check.truth("비교 후속의 일치하는 metric/criterion 모두 허용",peopleCompare.answer().getFirstQuery()!=null
+                && peopleCompare.answer().getFirstQuery().getMetric()==QueryCondition.Metric.COUNT
+                && peopleCompare.answer().getSecondQuery()!=null&&peopleCompare.answer().getFirstQuery().getSelectedFloor()==null);
+        model.response="{\"action\":\"revise\",\"changes\":{\"metric\":\"count\",\"criterion\":\"occupancy\"}}";
+        check.truth("비교 후속의 모순 지표는 여전히 거부",turn(ratioCompare.conversation(),"기준 변경",active,f,model).answer().getFirstQuery()==null);
+        final int[] nullCalls={0};
+        QueryConversation.Turn nullRepair=new QueryConversation().answerSemantic("공학관 층별 비교",active,f.prompt,f.flow,new QueryConversation.Interpreter(){
+            public String interpret(String prompt){nullCalls[0]++;
+                return nullCalls[0]==1?comparison.replace("\"floor_scope\":\"all\"","\"floor\":null"):comparison;}
+        });
+        check.same("선택적 층 null은 불필요한 보정 없이 처리",1,nullCalls[0]);
+        check.truth("선택적 층 null은 전체 층 비교",nullRepair.answer().getFirstQuery()!=null&&nullRepair.answer().getFirstQuery().getSelectedFloor()==null);
+        model.response=comparison.replace("\"floor_scope\":\"all\"","\"floor_scope\":\"single\",\"floor\":\"3층\"");
+        QueryConversation.Turn single=turn(new QueryConversation(),"공학관 3층 비교",active,f,model);
+        for(String extra:Arrays.asList("",",\"operation\":\"compare\",\"floor_scope\":\"all\"")){
+            model.response="{\"action\":\"revise\",\"changes\":{\"floor\":null"+extra+"}}";
+            QueryConversation.Turn all=turn(single.conversation(),"전체 층으로 비교",active,f,model);
+            check.truth("실제 null 층 해제와 중복 기능명 정정 보존",all.answer().getFirstQuery()!=null
+                    && all.answer().getFirstQuery().getSelectedFloor()==null&&all.answer().getSecondQuery()!=null
+                    && all.answer().getFirstQuery().getMetric()==QueryCondition.Metric.OCCUPANCY_RATIO);
+        }
+        model.response="{\"action\":\"revise\",\"changes\":{\"floor\":null,\"metric\":\"occupancy_ratio\"}}";
+        int repeatCompareBefore=model.calls;
+        QueryConversation.Turn sameComparison=turn(ratioCompare.conversation(),"층은 3층으로 했다가 취소하고 전체 층. 지표는 인원 아냐 점유율임",active,f,model);
+        check.truth("이미 전체 층인 상태의 층 취소도 정상 비교",sameComparison.answer().getFirstQuery()!=null
+                && sameComparison.answer().getFirstQuery().getSelectedFloor()==null&&sameComparison.answer().getSecondQuery()!=null);
+        check.same("이미 전체 층인 비교는 재해석 없이 실행",repeatCompareBefore+1,model.calls);
+        check.truth("동일 비교는 양쪽 시점과 지표 보존",sameComparison.answer().getFirstQuery()!=null
+                &&sameComparison.answer().getFirstQuery().getTimeMinutes()==660
+                &&sameComparison.answer().getSecondQuery().getTimeMinutes()==780
+                &&sameComparison.answer().getFirstQuery().getMetric()==QueryCondition.Metric.OCCUPANCY_RATIO);
+        for(String badNull:Arrays.asList(
+                "{\"action\":\"revise\",\"changes\":{\"floor\":null,\"floor_scope\":\"single\"}}",
+                comparison.replace("\"occupancy_ratio\"","null"),
+                comparison.replace("[\"floor\"]","[null]"),
+                comparison.replace("\"day\":\"월\"","\"day\":null"),
+                "{\"action\":\"revise\",\"changes\":{\"metric\":null}}")){
+            model.response=badNull;
+            check.truth("다른 필드/배열 null과 층 범위 모순은 계속 거부",turn(single.conversation(),"비교",active,f,model).answer().getFirstQuery()==null);
+        }
+        for(String invalidSubject:Arrays.asList("[\"stair\"]","[\"floor\",\"walk\"]")){
+            model.response=comparison.replace("[\"floor\"]",invalidSubject);
+            check.truth("비교에서 미지원 대상을 무시하지 않음",turn(new QueryConversation(),"공학관 비교",active,f,model).answer().getFirstQuery()==null);
+        }
     }
 
     private static QueryConversation.Turn turn(QueryConversation c,String question,QueryScreenContext screen,Fixture f,Fake model)throws Exception{
