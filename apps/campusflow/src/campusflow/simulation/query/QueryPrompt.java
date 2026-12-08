@@ -196,7 +196,7 @@ public final class QueryPrompt {
             while(floor.find())if(floorLevel(floor.group())==old.getSelectedFloor().getLevel())
                 java.util.Arrays.fill(active,floor.start(),floor.end(),' ');
         }
-        if(changes.containsKey("at")||changes.containsKey("points")||changes.containsKey("window")) {
+        if(changes.containsKey("at")||changes.containsKey("points")||changes.containsKey("point_changes")||changes.containsKey("window")) {
             java.util.Set<Integer> before=semanticTimes(previous),after=semanticTimes(next);
             Matcher clocks=SEMANTIC_CLOCK.matcher(question);boolean grounded=false;
             while(clocks.find()){int minute=Integer.parseInt(clocks.group(1))*60+Integer.parseInt(clocks.group(2));if(after.contains(minute)&&!before.contains(minute))grounded=true;}

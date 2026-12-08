@@ -60,7 +60,14 @@ final class SemanticQueryAdapter {
         if (previous == null) throw new Unavailable("이어받을 조회가 없어요. 조회할 장소와 시점을 알려주세요.");
         requireKeys(fields, "changes");
         Map<String, Object> changes = object(fields.get("changes"));
-        requireKeys(changes, "place", "floor", "at", "metric", "subjects", "points", "day", "window", "criterion", "operation", "car", "from_floor", "to_floor", "arrive_by", "answer", "floor_scope");
+        requireKeys(changes, "place", "floor", "at", "metric", "subjects", "points", "day", "window", "criterion", "operation", "car", "from_floor", "to_floor", "arrive_by", "answer", "floor_scope", "point_changes");
+        if(changes.containsKey("point_changes")) {
+            if(changes.containsKey("points"))throw new IllegalArgumentException("points와 point_changes를 동시에 지정할 수 없습니다.");
+            Map<String,Object> baseline=new QueryJsonParser().read(previous.context());
+            if(!List.of("compare","series").contains(baseline.get("operation")))
+                throw new IllegalArgumentException("point_changes는 이전 비교/여러 시점 조회에만 사용합니다.");
+            changes.put("points",revisePoints(baseline.get("points"),changes.remove("point_changes")));
+        }
         if (changes.containsKey("floor") && changes.get("floor") == null) {
             if (changes.containsKey("floor_scope") && !"all".equals(changes.get("floor_scope")))
                 throw new IllegalArgumentException("floor=null은 층 제한 해제이므로 floor_scope=single과 함께 쓸 수 없습니다.");
@@ -423,6 +430,28 @@ final class SemanticQueryAdapter {
         return place;
     }
 
+    /** 시점 번호로 지정한 필드만 바꿔 요일·시각의 짝과 다른 시점의 순서를 보존한다. */
+    private List<Object> revisePoints(Object source,Object updates) {
+        if(!(source instanceof List)||!(updates instanceof List)||((List<?>)updates).isEmpty())
+            throw new IllegalArgumentException("point_changes는 변경할 시점의 index와 변경 필드 배열입니다.");
+        List<Object> points=new ArrayList<Object>((List<?>)source);
+        Set<Integer> seen=new HashSet<Integer>();
+        for(Object item:(List<?>)updates) {
+            Map<String,Object> update=object(item);
+            requireKeys(update,"index","day","clock","basis","offset_days");
+            Object raw=update.remove("index");
+            if(!(raw instanceof Integer)||((Integer)raw).intValue()<1||((Integer)raw).intValue()>points.size()||!seen.add((Integer)raw)||update.isEmpty())
+                throw new IllegalArgumentException("point_changes.index는 이전 points의1부터 시작하는 중복 없는 번호이며 변경 필드가 필요합니다.");
+            int index=((Integer)raw).intValue()-1;
+            Map<String,Object> point=update;
+            if(!update.containsKey("basis")&&!update.containsKey("offset_days")) {
+                point=object(points.get(index));point.putAll(update);
+            }
+            points.set(index,point);
+        }
+        return points;
+    }
+
     private Map<String, Object> at(Object value) {
         if (value == null) value = "screen";
         Map<String, Object> result = new HashMap<String, Object>();
@@ -435,9 +464,12 @@ final class SemanticQueryAdapter {
         Map<String, Object> point = object(value);
         requireKeys(point, "basis", "day", "offset_days", "clock");
         String basis = optional(point.get("basis"));
-        QueryScreenContext reference = basis == null ? null : reference(basis);
         Object explicit = point.get("day"), offset = point.get("offset_days");
-        if (reference == null && explicit == null) throw invalid();
+        // 참조 기준·요일·일자 이동이 모두 없는 reference는 화면 전체 시점의 축약이다.
+        if(basis==null&&explicit==null&&offset==null&&"reference".equals(point.get("clock")))basis="screen";
+        QueryScreenContext reference = basis == null ? null : reference(basis);
+        if (reference == null && explicit == null)
+            throw new IllegalArgumentException("시점에는 day 또는 basis가 필요합니다. 현재 화면 전체는 screen을 사용하세요.");
         if (explicit != null && offset != null) {
             // 의미가 같은 중복 표기만 정규화한다. 모순되는 요일은 추정하지 않는다.
             if (reference != null) {
@@ -449,7 +481,7 @@ final class SemanticQueryAdapter {
         result.put("day", explicit != null ? supportedDay(text(explicit)) : offsetDay(reference, offset));
         String clock = !point.containsKey("clock") && reference != null ? "reference" : text(point.get("clock"));
         if ("reference".equals(clock)) {
-            if (reference == null) throw invalid();
+            if (reference == null) throw new IllegalArgumentException("clock=reference에는 basis가 필요합니다. 현재 화면 전체는 screen을 사용하세요.");
             clock = Schedule.formatTime(reference.getTimeMinutes());
         }
         result.put("time", clock);

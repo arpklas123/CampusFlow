@@ -127,6 +127,7 @@ public final class SemanticChatTest implements TestSuite {
 
     public void run(Assertions check) throws Exception {
         Fixture f=new Fixture(); Fake model=new Fake();
+        orderedPointRegressions(check,f);
         discardedCompatibilityRegressions(check,f);
         followupContractRegressions(check,f);
         meaningContractRegressions(check,f);
@@ -659,6 +660,46 @@ public final class SemanticChatTest implements TestSuite {
         model.response="{\"action\":\"clarify\",\"operation\":\"floor\",\"missing\":[\"place\",\"floor\",\"at\"],\"message\":\"임의문구출력금지\"}";
         QueryFlow.ChatAnswer clarification=turn(original,"거기 그 층 그때",now,f,model).answer();
         check.truth("모델의 자유 확인 문구 대신 앱 누락 안내 사용",clarification.getSummary().contains("조회할 층")&&!clarification.getSummary().contains("임의문구"));
+    }
+
+    private static void orderedPointRegressions(Assertions check,Fixture f)throws Exception {
+        Fake model=new Fake();QueryScreenContext active=new QueryScreenContext("화",874);
+        model.response="{\"action\":\"execute\",\"operation\":\"compare\",\"place\":\"공학관\",\"floor\":\"3층\",\"metric\":\"occupancy_ratio\",\"points\":["+point("목","10:00")+","+point("수","14:00")+"]}";
+        QueryConversation.Turn base=turn(new QueryConversation(),"공학관 목요일10:00과수요일14:00 3층 점유율 비교",active,f,model);
+        ValidatedQuery seed=base.answer().getFirstQuery(),second=base.answer().getSecondQuery();
+        check.truth("비교는 시간순으로 정렬하지 않고 입력 순서 유지",seed!=null&&seed.getDay().equals("목")&&seed.getTimeMinutes()==600&&second!=null&&second.getDay().equals("수")&&second.getTimeMinutes()==840);
+        model.response="{\"action\":\"revise\",\"changes\":{\"point_changes\":[{\"index\":1,\"clock\":\"11:00\"}]}}";
+        QueryConversation.Turn first=turn(base.conversation(),"첫10:00만11:00으로 둘째14:00유지",active,f,model);
+        ValidatedQuery changed=first.answer().getFirstQuery();second=first.answer().getSecondQuery();
+        check.truth("첫 시각 변경에서 목요일과 둘째 수요일 시점 보존",changed!=null&&changed.getDay().equals("목")&&changed.getTimeMinutes()==660&&second!=null&&second.getDay().equals("수")&&second.getTimeMinutes()==840);
+        check.truth("부분 시점 변경은 건물 층 지표 보존",changed!=null&&changed.getBuilding()==seed.getBuilding()&&changed.getSelectedFloor()==seed.getSelectedFloor()&&changed.getMetric()==seed.getMetric());
+        check.truth("기존 대화의 시점은 변이하지 않음",seed.getDay().equals("목")&&seed.getTimeMinutes()==600);
+        model.response="{\"action\":\"revise\",\"changes\":{\"point_changes\":[{\"index\":2,\"day\":\"금\"}]}}";
+        QueryFlow.ChatAnswer answer=turn(first.conversation(),"둘째 요일만 금요일",active,f,model).answer();
+        changed=answer.getFirstQuery();second=answer.getSecondQuery();
+        check.truth("둘째 요일만 정정하면 시각과 첫 시점 보존",changed!=null&&changed.getDay().equals("목")&&changed.getTimeMinutes()==660&&second!=null&&second.getDay().equals("금")&&second.getTimeMinutes()==840);
+        model.response="{\"action\":\"revise\",\"changes\":{\"point_changes\":[{\"index\":2,\"basis\":\"screen\"}]}}";
+        answer=turn(first.conversation(),"둘째는 지금 화면",active,f,model).answer();
+        changed=answer.getFirstQuery();second=answer.getSecondQuery();
+        check.truth("명시적 기준 정정은 해당 시점 전체 참조",changed!=null&&changed.getDay().equals("목")&&changed.getTimeMinutes()==660&&second!=null&&second.getDay().equals("화")&&second.getTimeMinutes()==874);
+        for(String patch:Arrays.asList("[]","[{\"index\":0,\"clock\":\"11:00\"}]","[{\"index\":3,\"clock\":\"11:00\"}]","[{\"index\":1}]","[{\"index\":1,\"clock\":\"11:00\"},{\"index\":1,\"day\":\"금\"}]","[{\"index\":1,\"unknown\":\"x\"}]")) {
+            model.response="{\"action\":\"revise\",\"changes\":{\"point_changes\":"+patch+"}}";
+            check.truth("빈 변경 중복 번호 범위 초과 미지원 필드는 거부",turn(base.conversation(),"시점 변경",active,f,model).answer().getFirstQuery()==null);
+        }
+        model.response="{\"action\":\"revise\",\"changes\":{\"points\":[\"screen\",\"screen\"],\"point_changes\":[{\"index\":1,\"clock\":\"11:00\"}]}}";
+        check.truth("전체 교체와 부분 변경은 동시 적용 금지",turn(base.conversation(),"시점 변경",active,f,model).answer().getFirstQuery()==null);
+        model.response="{\"action\":\"revise\",\"changes\":{\"points\":[{\"clock\":\"reference\"},{\"clock\":\"reference\"}]},\"discarded\":[{\"text\":\"09:30\",\"occurrence\":1}]}";
+        answer=turn(first.conversation(),"09:30은 취소한 예시고 두 시점 모두 지금 화면",active,f,model).answer();
+        changed=answer.getFirstQuery();second=answer.getSecondQuery();
+        check.truth("기준 없는 단독 reference는 양쪽 모두 현재 화면 전체 시점",changed!=null&&changed.getDay().equals("화")&&changed.getTimeMinutes()==874&&second!=null&&second.getDay().equals("화")&&second.getTimeMinutes()==874);
+        model.response="{\"action\":\"revise\",\"changes\":{\"points\":[{\"day\":\"목\",\"clock\":\"reference\"},\"screen\"]}}";
+        check.truth("명시 요일이 있는 reference를 화면으로 추정하지 않음",turn(base.conversation(),"시점 변경",active,f,model).answer().getFirstQuery()==null);
+        model.response="{\"action\":\"revise\",\"changes\":{\"points\":[{\"offset_days\":1,\"clock\":\"reference\"},\"screen\"]}}";
+        check.truth("기준 없는 일자 이동을 화면으로 추정하지 않음",turn(base.conversation(),"시점 변경",active,f,model).answer().getFirstQuery()==null);
+        model.response=count("공학관","\"screen\"");
+        QueryConversation.Turn count=turn(new QueryConversation(),"공학관 지금 인원",active,f,model);
+        model.response="{\"action\":\"revise\",\"changes\":{\"point_changes\":[{\"index\":1,\"clock\":\"11:00\"}]}}";
+        check.truth("단일 현황에는 여러 시점 부분 변경 적용 금지",turn(count.conversation(),"시점 변경",active,f,model).answer().getFirstQuery()==null);
     }
 
     private static void discardedCompatibilityRegressions(Assertions check,Fixture f)throws Exception{
