@@ -36,7 +36,7 @@ public final class CampusViewsTest implements TestSuite {
         QueryConversation.Turn ranked=answer(new QueryConversation(),"학교 전체에서 인원 많은 층",screen,f.prompt,f.flow,model);
         check.truth("전체 층 순위에 등록 층 연결",ranked.answer().getFirstQuery()!=null&&ranked.answer().getFirstQuery().getSelectedFloor()==f.campus.getFloor("A-3F"));
         check.truth("층 순위에 건물명이 함께 표시",ranked.answer().getLeadEvidence().getDisplayName().contains("공학관"));
-        model.response="{\"action\":\"execute\",\"operation\":\"floor\",\"place\":\"@previous\",\"floor\":\"@previous\",\"at\":\"previous\",\"metric\":\"occupancy_ratio\"}";
+        model.response="{\"action\":\"revise\",\"changes\":{\"operation\":\"floor\",\"floor\":\"@previous\",\"metric\":\"occupancy_ratio\"}}";
         QueryConversation.Turn focused=answer(ranked.conversation(),"그 층 점유율은?",new QueryScreenContext("화",900),f.prompt,f.flow,model);
         check.truth("전체 층 순위의 단일 결과를 후속 참조",focused.answer().getFirstQuery()!=null&&focused.answer().getFirstQuery().getSelectedFloor()==f.campus.getFloor("A-3F"));
         check.same("전체 층 결과의 시각 유지",840,focused.answer().getFirstQuery().getTimeMinutes());

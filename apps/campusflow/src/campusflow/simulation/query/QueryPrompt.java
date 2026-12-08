@@ -126,43 +126,146 @@ public final class QueryPrompt {
             throw new IllegalArgumentException("개인 소개를 빼고 앱 기능이나 집계 결과를 질문해 주세요.");
     }
 
-    /** 단일 명시 장소와 HH:mm을 전체 요청의 시점/끝점에 대조한다. 자연문을 다시 해석하지 않는다. */
-    void verifySemanticAnchors(String question, List<ValidatedQuery> queries, Integer endMinute) {
-        ValidatedQuery query = queries.get(0);
-        String remaining = Normalizer.normalize(question, Normalizer.Form.NFKC);
-        String found = null; int matches = 0;
-        for (String name : placesByLength()) {
-            Matcher matcher = QueryQuestion.registeredPlacePattern(name).matcher(remaining);
-            if (matcher.find()) { found = name; matches++; remaining = matcher.replaceAll(" "); }
-        }
-        if (matches == 1 && new QueryValidator(campus, layout).resolveBuilding(found) != query.getBuilding())
-            throw new IllegalArgumentException("명시 장소와 해석이 다릅니다.");
-        Matcher time = Pattern.compile("(?<![0-9])([01][0-9]|2[0-3]):([0-5][0-9])(?![0-9])").matcher(question);
-        int minute = -1, count = 0;
-        while (time.find()) { minute = Integer.parseInt(time.group(1))*60+Integer.parseInt(time.group(2)); count++; }
-        if (count == 1) {
-            boolean matchesTime = endMinute != null && minute == endMinute.intValue();
-            for (ValidatedQuery point : queries) {
-                if (minute == point.getTimeMinutes()
-                        || point.hasComparison() && minute == point.getComparisonTimeMinutes()) matchesTime = true;
+    private static final Pattern SEMANTIC_CLOCK = Pattern.compile("(?<![0-9])([01][0-9]|2[0-3]):([0-5][0-9])(?![0-9])");
+    private static final Pattern SEMANTIC_FLOOR = Pattern.compile("(?<![0-9])(?:지하\\s*|[Bb])?\\d{1,2}\\s*(?:층|[Ff])(?![0-9])");
+
+    /** 취소/부정의 판단은 모델이 한다. 서버는 원문에 실제 존재하는 등록 장소·층·시각의 발생 위치만 확인한다. */
+    String semanticQuestion(String question, Object discarded) { return semanticQuestion(question,discarded,"question"); }
+    String semanticQuestion(String question, Object discarded, String source) {
+        String original = Normalizer.normalize(question, Normalizer.Form.NFKC);
+        if (discarded == null) return original;
+        if (!(discarded instanceof java.util.List) || ((java.util.List<?>)discarded).size()>8)
+            throw new IllegalArgumentException("discarded는 원문의 취소된 토큰 {text,occurrence} 배열(최대8개)입니다.");
+        char[] active = original.toCharArray();
+        java.util.Set<String> seen = new java.util.HashSet<String>();
+        for (Object item : (java.util.List<?>)discarded) {
+            if (!(item instanceof java.util.Map)) throw new IllegalArgumentException("discarded 항목은 {text,occurrence}입니다.");
+            java.util.Map<?,?> spec=(java.util.Map<?,?>)item;
+            if (spec.size()!=(spec.containsKey("source")?3:2) || !(spec.get("text") instanceof String) || !(spec.get("occurrence") instanceof Integer))
+                throw new IllegalArgumentException("discarded 항목은 text와 occurrence 정수만 받습니다.");
+            String from=spec.containsKey("source")?String.valueOf(spec.get("source")):"question";
+            if(!"question".equals(from)&&!"pending".equals(from))throw new IllegalArgumentException("discarded source는 question 또는 pending입니다.");
+            if(!source.equals(from))continue;
+            String text=Normalizer.normalize((String)spec.get("text"),Normalizer.Form.NFKC);
+            int occurrence=((Integer)spec.get("occurrence")).intValue();
+            String compact=text.replaceAll("\\s+","");
+            boolean protectedToken=SEMANTIC_CLOCK.matcher(compact).matches()||SEMANTIC_FLOOR.matcher(compact).matches()||placesByLength().contains(compact);
+            StringBuilder literal=new StringBuilder();
+            for(int i=0;i<compact.length();) {
+                int cp=compact.codePointAt(i);i+=Character.charCount(cp);
+                if(literal.length()>0)literal.append("\\s*");
+                literal.append(Pattern.quote(new String(Character.toChars(cp))));
             }
-            if (!matchesTime) throw new IllegalArgumentException("명시 시각과 해석이 다릅니다.");
+            Pattern pattern=Pattern.compile(literal.toString());
+            if(text.isBlank()||text.length()>100||occurrence<1||occurrence>8||!seen.add(compact+":"+occurrence))
+                throw new IllegalArgumentException("discarded는 중복 없는 등록 장소·층·HH:mm 토큰의 발생 번호만 지정합니다.");
+            Matcher matcher=pattern.matcher(original);int count=0,start=-1,end=-1;
+            while(matcher.find())if(++count==occurrence){start=matcher.start();end=matcher.end();break;}
+            if(start<0) {
+                if(protectedToken)throw new IllegalArgumentException("discarded의 text/occurrence가 원문에 없습니다.");
+                continue; // 장소·층·시각이 아닌 설명 표시는 실행 제약을 바꾸지 않는다.
+            }
+            boolean covered=fullyCovered(SEMANTIC_CLOCK,original,start,end)|fullyCovered(SEMANTIC_FLOOR,original,start,end);
+            for(String place:placesByLength())covered|=fullyCovered(QueryQuestion.registeredPlacePattern(place),original,start,end);
+            if(!covered)continue; // 보호 토큰과 무관한 설명은 실행 제약을 바꾸지 않는다.
+            for(int i=start;i<end;i++)active[i]=' ';
         }
+        return new String(active);
+    }
+
+    /** 구절에 보호 토큰 전체가 들어가는 것은 허용하고, 토큰을 중간에서 자르는 경우만 거부한다. */
+    private static boolean fullyCovered(Pattern pattern,String original,int start,int end) {
+        Matcher matcher=pattern.matcher(original);boolean covered=false;
+        while(matcher.find())if(matcher.start()<end&&matcher.end()>start) {
+            if(start>matcher.start()||end<matcher.end())
+                throw new IllegalArgumentException("discarded가 보호 토큰 일부를 자릅니다. 전체 토큰을 포함하는 구절을 표시하세요.");
+            covered=true;
+        }
+        return covered;
+    }
+
+    /** 정정에서 명시적으로 해제한 이전 층/교체한 시각은 새 조건과 중복 검증하지 않는다. 자연문 단어는 해석하지 않는다. */
+    String semanticRevisionQuestion(String question,SemanticQueryAdapter.Resolved previous,SemanticQueryAdapter.Resolved next,Object patch) {
+        if(previous==null||!(patch instanceof java.util.Map)||previous.queries().isEmpty()||next.queries().isEmpty())return question;
+        java.util.Map<?,?> changes=(java.util.Map<?,?>)patch;
+        char[] active=question.toCharArray();
+        ValidatedQuery old=previous.queries().get(0),current=next.queries().get(0);
+        boolean cleared=changes.containsKey("floor")&&changes.get("floor")==null||"all".equals(changes.get("floor_scope"));
+        if(cleared&&old.getSelectedFloor()!=null&&current.getSelectedFloor()==null) {
+            Matcher floor=SEMANTIC_FLOOR.matcher(question);
+            while(floor.find())if(floorLevel(floor.group())==old.getSelectedFloor().getLevel())
+                java.util.Arrays.fill(active,floor.start(),floor.end(),' ');
+        }
+        if(changes.containsKey("at")||changes.containsKey("points")||changes.containsKey("point_changes")||changes.containsKey("window")) {
+            java.util.Set<Integer> before=semanticTimes(previous),after=semanticTimes(next);
+            Matcher clocks=SEMANTIC_CLOCK.matcher(question);boolean grounded=false;
+            while(clocks.find()){int minute=Integer.parseInt(clocks.group(1))*60+Integer.parseInt(clocks.group(2));if(after.contains(minute)&&!before.contains(minute))grounded=true;}
+            if(grounded) {
+                clocks.reset();while(clocks.find()){int minute=Integer.parseInt(clocks.group(1))*60+Integer.parseInt(clocks.group(2));
+                    if(before.contains(minute)&&!after.contains(minute))java.util.Arrays.fill(active,clocks.start(),clocks.end(),' ');}
+            }
+        }
+        return new String(active);
+    }
+    private static java.util.Set<Integer> semanticTimes(SemanticQueryAdapter.Resolved resolved) {
+        java.util.Set<Integer> times=new java.util.HashSet<Integer>();
+        for(ValidatedQuery point:resolved.queries()){times.add(point.getTimeMinutes());if(point.hasComparison())times.add(point.getComparisonTimeMinutes());}
+        if(resolved.request().endMinute()!=null)times.add(resolved.request().endMinute());
+        return times;
+    }
+    private static int floorLevel(String text) {
+        String token=text.replaceAll("\\s+","").toUpperCase(java.util.Locale.ROOT).replace("층","").replace("F","");
+        if(token.startsWith("지하"))token="-"+token.substring(2);
+        else if(token.startsWith("B"))token="-"+token.substring(1);
+        return Integer.parseInt(token);
+    }
+
+    /** 층 숫자를 읽을 뿐 부정/정정 문장 패턴은 해석하지 않는다. */
+    void verifySemanticFloor(String question, List<ValidatedQuery> queries) {
+        Matcher matcher=SEMANTIC_FLOOR.matcher(question);
+        java.util.Set<campusflow.model.Floor> floors=new java.util.HashSet<campusflow.model.Floor>();
+        for(;matcher.find();) {
+            int level=floorLevel(matcher.group());campusflow.model.Floor found=null;
+            for(campusflow.model.Floor floor:queries.get(0).getBuilding().getFloors())if(floor.getLevel()==level)found=floor;
+            if(found==null)throw new IllegalArgumentException("명시 층이 해당 건물에 등록되지 않았습니다.");
+            floors.add(found);
+        }
+        if(floors.isEmpty())return;
+        if(floors.size()!=1)throw new IllegalArgumentException("한 층 또는 전체 층을 확정하세요. 취소한 층 토큰은 discarded로 표시하세요.");
+        for(ValidatedQuery point:queries)if(!floors.contains(point.getSelectedFloor()))
+            throw new IllegalArgumentException("원문의 명시 층이 조회에서 누락됐습니다. 해당 층을 적용하거나 취소 토큰을 discarded로 표시하세요.");
+    }
+
+    /** 원문 토큰을 검증한다. 어떤 토큰이 취소/인용인지는 모델의 discarded가 지정한다. */
+    void verifySemanticAnchors(String question, List<ValidatedQuery> queries, Integer endMinute) {
+        verifySemanticPlace(question,queries.get(0).getBuilding());
+        java.util.Set<Integer> times=new java.util.HashSet<Integer>();
+        if(endMinute!=null)times.add(endMinute);
+        for(ValidatedQuery point:queries){times.add(point.getTimeMinutes());if(point.hasComparison())times.add(point.getComparisonTimeMinutes());}
+        verifySemanticTimes(question,times);
     }
 
     void verifySemanticReadAnchors(String question, CampusReadRequest view) {
-        String remaining = Normalizer.normalize(question, Normalizer.Form.NFKC);
-        String found = null; int names = 0;
-        for (String name : placesByLength()) {
-            Matcher match = QueryQuestion.registeredPlacePattern(name).matcher(remaining);
-            if (match.find()) { found = name; names++; remaining=match.replaceAll(" "); }
+        verifySemanticPlace(question,view.building());
+        verifySemanticTimes(question,java.util.Set.of(view.minute()));
+    }
+    private void verifySemanticPlace(String question,campusflow.model.Building expected) {
+        String remaining=Normalizer.normalize(question,Normalizer.Form.NFKC);
+        java.util.Set<campusflow.model.Building> buildings=new java.util.HashSet<campusflow.model.Building>();
+        QueryValidator validator=new QueryValidator(campus,layout);
+        for(String name:placesByLength()) {
+            Matcher match=QueryQuestion.registeredPlacePattern(name).matcher(remaining);
+            if(match.find()){buildings.add(validator.resolveBuilding(name));remaining=match.replaceAll(" ");}
         }
-        if (names == 1 && new QueryValidator(campus,layout).resolveBuilding(found) != view.building())
-            throw new IllegalArgumentException("명시 장소와 해석이 다릅니다.");
-        Matcher time=Pattern.compile("(?<![0-9])([01][0-9]|2[0-3]):([0-5][0-9])(?![0-9])").matcher(question);
-        int count=0, minute=-1;
-        while(time.find()){count++;minute=Integer.parseInt(time.group(1))*60+Integer.parseInt(time.group(2));}
-        if(count==1&&minute!=view.minute())throw new IllegalArgumentException("명시 시각과 해석이 다릅니다.");
+        if(buildings.size()>1)throw new IllegalArgumentException("서로 다른 명시 장소가 남아 있습니다. 취소/인용한 장소는 discarded로 표시하세요.");
+        if(!buildings.isEmpty()&&!buildings.contains(expected))throw new IllegalArgumentException("명시 장소와 해석이 다릅니다.");
+    }
+    private static void verifySemanticTimes(String question,java.util.Set<Integer> times) {
+        Matcher time=SEMANTIC_CLOCK.matcher(question);
+        while(time.find()) {
+            int minute=Integer.parseInt(time.group(1))*60+Integer.parseInt(time.group(2));
+            if(!times.contains(minute))throw new IllegalArgumentException("명시 시각과 해석이 다릅니다. 취소/인용한 HH:mm은 discarded에 원문 토큰과 발생 번호를 표시하세요.");
+        }
     }
 
     String semanticElevators() {
