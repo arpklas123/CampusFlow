@@ -127,6 +127,7 @@ public final class SemanticChatTest implements TestSuite {
 
     public void run(Assertions check) throws Exception {
         Fixture f=new Fixture(); Fake model=new Fake();
+        followupContractRegressions(check,f);
         meaningContractRegressions(check,f);
         reviewRegressions(check,f);
         buildingRankRegressions(check,f);
@@ -299,7 +300,7 @@ public final class SemanticChatTest implements TestSuite {
         QueryConversation.Turn replacement=turn(pending.conversation(),"월요일 점유율 알려줘",new QueryScreenContext("목",840),f,model);
         model.response=count("본관",point("월","14:00"));
         turn(replacement.conversation(),"본관 오후 2시",f.screen,f,model);
-        check.truth("새 확인 요청은 과거 pending 버림",!model.prompt.contains("내일 이 시간 몇 명?")&&model.prompt.contains("월요일 점유율 알려줘"));
+        check.truth("새 확인 요청은 과거 pending 버림",model.prompt.contains("확인중질문="+Json.quote("월요일 점유율 알려줘")));
         check.truth("새 pending의 화면 기준도 교체",model.prompt.contains("확인당시화면={\"day\":\"목\",\"clock\":\"14:00\""));
 
         model.response="{\"action\":\"execute\",\"operation\":\"peak\",\"place\":\"공학관\",\"day\":{\"basis\":\"screen\",\"offset_days\":0}}";
@@ -312,6 +313,7 @@ public final class SemanticChatTest implements TestSuite {
         model.response="{\"action\":\"execute\",\"operation\":\"range\",\"place\":\"공학관\",\"day\":\"월\",\"window\":{\"start\":\"13:00\",\"end\":\"14:00\"}}";
         check.truth("명시 구간도 기존 조회 사용",turn(new QueryConversation(),"공학관 월요일 13시부터 14시",f.screen,f,model).answer().getEvidence().contains("61회"));
         model.response="{\"action\":\"execute\",\"operation\":\"floor\",\"place\":\"공학관\",\"floor\":\"3층\",\"at\":\"screen\",\"metric\":\"occupancy_ratio\"}";
+        model.response=model.response.substring(0,model.response.length()-1)+",\"discarded\":[{\"text\":\"본관\",\"occurrence\":1}]}";
         check.same("특정 층은 등록 객체로 확정","A-3F",turn(new QueryConversation(),"본관 말고 공학관 3층 혼잡도",f.screen,f,model).answer().getFirstQuery().getSelectedFloor().getId());
         model.response="{\"action\":\"execute\",\"operation\":\"most_people\",\"place\":\"공학관\",\"at\":\"screen\"}";
         check.truth("층 순위의 기본 대상은 코드가 구성",QueryCondition.Type.SNAPSHOT_RANK==turn(new QueryConversation(),"공학관 사람 많은 층",f.screen,f,model).answer().getFirstQuery().getType());
@@ -562,7 +564,7 @@ public final class SemanticChatTest implements TestSuite {
                     && all.answer().getFirstQuery().getSelectedFloor()==null&&all.answer().getSecondQuery()!=null
                     && all.answer().getFirstQuery().getMetric()==QueryCondition.Metric.OCCUPANCY_RATIO);
         }
-        model.response="{\"action\":\"revise\",\"changes\":{\"floor\":null,\"metric\":\"occupancy_ratio\"}}";
+        model.response="{\"action\":\"revise\",\"changes\":{\"floor\":null,\"metric\":\"occupancy_ratio\"},\"discarded\":[{\"text\":\"3층\",\"occurrence\":1}]}";
         int repeatCompareBefore=model.calls;
         QueryConversation.Turn sameComparison=turn(ratioCompare.conversation(),"층은 3층으로 했다가 취소하고 전체 층. 지표는 인원 아냐 점유율임",active,f,model);
         check.truth("이미 전체 층인 상태의 층 취소도 정상 비교",sameComparison.answer().getFirstQuery()!=null
@@ -585,6 +587,77 @@ public final class SemanticChatTest implements TestSuite {
             model.response=comparison.replace("[\"floor\"]",invalidSubject);
             check.truth("비교에서 미지원 대상을 무시하지 않음",turn(new QueryConversation(),"공학관 비교",active,f,model).answer().getFirstQuery()==null);
         }
+    }
+
+    private static void followupContractRegressions(Assertions check,Fixture f)throws Exception{
+        Fake model=new Fake();
+        String redundant=count("공학관","{\"basis\":\"screen\",\"offset_days\":0,\"day\":\"월\",\"clock\":\"14:00\"}");
+        model.response=redundant;
+        QueryConversation.Turn normal=turn(new QueryConversation(),"공학관 월요일 14:00 인원",f.screen,f,model);
+        check.truth("같은 요일의 day/offset 중복은 정규화",normal.answer().getFirstQuery()!=null&&normal.answer().getFirstQuery().getTimeMinutes()==840);
+        check.same("같은 의미 중복은 한 호출",1,model.calls);
+        model.response=redundant.replace("\"day\":\"월\"","\"day\":\"화\"");
+        check.truth("day/offset 모순은 계속 거부",turn(new QueryConversation(),"공학관 인원",f.screen,f,model).answer().getFirstQuery()==null);
+        model.response="{\"action\":\"execute\",\"operation\":\"count\",\"place\":\"공학관\"}";
+        check.same("단일 현황의 생략 at는 현재 화면",632,turn(new QueryConversation(),"공학관 인원",f.screen,f,model).answer().getFirstQuery().getTimeMinutes());
+        model.response=count("공학관",point("월","14:00"));
+        check.truth("다중 시각 중 불일치 하나라도 있으면 차단",turn(new QueryConversation(),"공학관 13:00 말고 14:00",f.screen,f,model).answer().getFirstQuery()==null);
+        check.truth("여러 건물 중 임의로 하나만 선택하지 않음",turn(new QueryConversation(),"본관 말고 공학관",f.screen,f,model).answer().getFirstQuery()==null);
+        model.response="{\"action\":\"execute\",\"operation\":\"count\",\"place\":\"공학관\",\"at\":\"screen\",\"discarded\":[{\"text\":\"본관\",\"occurrence\":1}]}";
+        check.truth("취소한 장소를 표시하면 나머지 등록 장소로 조회",turn(new QueryConversation(),"본관 말고 공학관",f.screen,f,model).answer().getFirstQuery()!=null);
+        String query="{\"action\":\"execute\",\"operation\":\"floor\",\"place\":\"공학관\",\"floor\":\"3층\",\"at\":\"screen\"}";
+        String excluded=query.substring(0,query.length()-1)+",\"discarded\":[{\"text\":\"09:30\",\"occurrence\":1}]}";
+        model.response="```json\n"+query+"\n```";
+        check.truth("의미 JSON 단일 코드 블록은 정규화",turn(new QueryConversation(),"공학관 3층",f.screen,f,model).answer().getFirstQuery()!=null);
+        model.response=query.substring(0,query.length()-1)+",\"discarded\":[{\"text\":\"총 이동시간\",\"occurrence\":1}]}";
+        check.truth("앵커와 겹치지 않는 일반 취소 표현은 무해하게 처리",turn(new QueryConversation(),"공학관 3층 인원 총 이동시간 아님",f.screen,f,model).answer().getFirstQuery()!=null);
+        model.response=query.substring(0,query.length()-1)+",\"discarded\":[{\"text\":\"3\",\"occurrence\":1}]}";
+        check.truth("부분 문자열로 층 토큰 삭제 금지",turn(new QueryConversation(),"공학관 3층",f.screen,f,model).answer().getFirstQuery()==null);
+        model.response=query;
+        check.truth("등록 층의 F 표기도 검증 가능",turn(new QueryConversation(),"공학관 3F",f.screen,f,model).answer().getFirstQuery()!=null);
+        model.response=excluded;
+        QueryScreenContext now=new QueryScreenContext("화",874);
+        QueryConversation.Turn cancelled=turn(new QueryConversation(),"공학관 3층 09:30 말고 지금 화면 시각",now,f,model);
+        check.truth("취소한 시각 대신 화면 시각 조회",cancelled.answer().getFirstQuery()!=null&&cancelled.answer().getFirstQuery().getTimeMinutes()==874);
+        model.response=query;
+        check.truth("취소 표시 없는 시각 모순은 그대로 차단",turn(new QueryConversation(),"공학관 3층 09:30",now,f,model).answer().getFirstQuery()==null);
+        for(String token:Arrays.asList("공학관 3층","09:31")){
+            model.response=excluded.replace("\"text\":\"09:30\"","\"text\":"+Json.quote(token));
+            check.truth("임의 문장/원문 없는 토큰 제외 금지",turn(new QueryConversation(),"공학관 3층 09:30 말고 지금",now,f,model).answer().getFirstQuery()==null);
+        }
+        model.response=excluded.replace("\"occurrence\":1","\"occurrence\":2");
+        check.truth("없는 발생 번호로 검증 우회 금지",turn(new QueryConversation(),"공학관 3층 09:30 말고 지금",now,f,model).answer().getFirstQuery()==null);
+        model.response=query.substring(0,query.length()-1)+",\"discarded\":[{\"text\":\"3층\",\"occurrence\":1},{\"text\":\"1층\",\"occurrence\":1}]}";
+        check.truth("중복 층 토큰 중 취소 위치만 제외",turn(new QueryConversation(),"공학관 3층 말고 1층 아니 3층 맞다",now,f,model).answer().getFirstQuery()!=null);
+        String compare="{\"action\":\"execute\",\"operation\":\"compare\",\"place\":\"공학관\",\"metric\":\"occupancy_ratio\",\"points\":["+point("월","11:00")+","+point("월","13:00")+"]}";
+        model.response=compare;
+        QueryConversation.Turn base=turn(new QueryConversation(),"공학관 월요일 11:00과 13:00 비교",now,f,model);
+        model.response="{\"action\":\"revise\",\"changes\":{\"metric\":\"occupancy_ratio\"}}";
+        check.truth("명시3층을 빠뜨린 전체 층 비교 실행 차단",turn(base.conversation(),"3층 유지하면서 비율로",now,f,model).answer().getFirstQuery()==null);
+        final int[] attempts={0};
+        QueryConversation.Turn repaired=base.conversation().answerSemantic("3층 유지하면서 비율로",now,f.prompt,f.flow,new QueryConversation.Interpreter(){
+            public String interpret(String prompt){attempts[0]++;if(attempts[0]==2)check.truth("층 누락 보정 원인 전달",prompt.contains("명시 층이 조회에서 누락"));
+                return attempts[0]==1?"{\"action\":\"revise\",\"changes\":{\"metric\":\"occupancy_ratio\"}}":"{\"action\":\"revise\",\"changes\":{\"floor\":\"3층\",\"metric\":\"occupancy_ratio\"}}";}
+        });
+        check.truth("층 누락 보정 후3층만 비교",repaired.answer().getFirstQuery()!=null&&repaired.answer().getFirstQuery().getSelectedFloor()==f.campus.getFloor("A-3F"));
+        check.same("층 누락도 한 번만 재해석",2,attempts[0]);
+        QueryConversation original=new QueryConversation();
+        model.response="{";
+        QueryConversation.Turn failed=turn(original,"공학관 월요일 14:00 점유율 순위",now,f,model);
+        model.response="{\"action\":\"unsupported\",\"reason\":\"general\"}";
+        QueryConversation.Turn failedAgain=turn(failed.conversation(),"아까 비율 그대로",now,f,model);
+        check.truth("첫 실패 질문도 다음 모델 문맥에 보존",model.prompt.contains("최근질문=[{")&&model.prompt.contains("공학관 월요일 14:00 점유율 순위"));
+        turn(failedAgain.conversation(),"그 시간 다시",now,f,model);
+        check.truth("여러 후속 뒤에도 첫 질문과 중간 후속 보존",model.prompt.contains("공학관 월요일 14:00 점유율 순위")&&model.prompt.contains("아까 비율 그대로"));
+        turn(original,"새 대화",now,f,model);
+        check.truth("대화 이력은 원래 세션을 변이하지 않음",model.prompt.contains("최근질문=[]"));
+        model.response="{\"action\":\"unsupported\",\"reason\":\"sunday\"}";
+        check.truth("일요일은 구체적인 지원 한계 안내",turn(original,"일요일 공학관",now,f,model).answer().getSummary().contains("일요일"));
+        model.response="{\"action\":\"unsupported\",\"reason\":\"calendar\"}";
+        check.truth("달력 날짜는 요일과 시각 요청",turn(original,"2030년 4월 1일",now,f,model).answer().getSummary().contains("요일과 시각"));
+        model.response="{\"action\":\"clarify\",\"operation\":\"floor\",\"missing\":[\"place\",\"floor\",\"at\"],\"message\":\"임의문구출력금지\"}";
+        QueryFlow.ChatAnswer clarification=turn(original,"거기 그 층 그때",now,f,model).answer();
+        check.truth("모델의 자유 확인 문구 대신 앱 누락 안내 사용",clarification.getSummary().contains("조회할 층")&&!clarification.getSummary().contains("임의문구"));
     }
 
     private static QueryConversation.Turn turn(QueryConversation c,String question,QueryScreenContext screen,Fixture f,Fake model)throws Exception{

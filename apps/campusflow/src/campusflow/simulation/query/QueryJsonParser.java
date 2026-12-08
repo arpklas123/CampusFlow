@@ -71,6 +71,8 @@ public final class QueryJsonParser {
     Map<String, Object> readSemantic(String json) {
         if (json == null || json.length() > MAX_LENGTH)
             throw new IllegalArgumentException("조회 조건 JSON 길이가 올바르지 않습니다.");
+        java.util.regex.Matcher fenced=java.util.regex.Pattern.compile("\\A```(?:json)?[ \\t]*\\R([\\s\\S]*)\\R```\\z").matcher(json.strip());
+        if(fenced.matches())json=fenced.group(1);
         Map<String,Object> fields = new Reader(json, true).readObject();
         validateSemanticNulls(fields, "");
         return fields;

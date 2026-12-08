@@ -424,7 +424,7 @@ final class SemanticQueryAdapter {
     }
 
     private Map<String, Object> at(Object value) {
-        if (value == null) throw new IllegalArgumentException("조회 시점 at가 없습니다. 현재 시점은 at=screen, 명시 시점은 day/clock으로 보내세요.");
+        if (value == null) value = "screen";
         Map<String, Object> result = new HashMap<String, Object>();
         if (value instanceof String) {
             QueryScreenContext reference = reference((String) value);
@@ -437,7 +437,15 @@ final class SemanticQueryAdapter {
         String basis = optional(point.get("basis"));
         QueryScreenContext reference = basis == null ? null : reference(basis);
         Object explicit = point.get("day"), offset = point.get("offset_days");
-        if (explicit != null && offset != null || reference == null && explicit == null) throw invalid();
+        if (reference == null && explicit == null) throw invalid();
+        if (explicit != null && offset != null) {
+            // 의미가 같은 중복 표기만 정규화한다. 모순되는 요일은 추정하지 않는다.
+            if (reference != null) {
+                if (!supportedDay(text(explicit)).equals(offsetDay(reference, offset)))
+                    throw new IllegalArgumentException("명시 day와 기준일+offset_days가 충돌합니다. 의도한 요일 하나로 확정하세요.");
+            } else if (!(offset instanceof Integer) || ((Integer)offset).intValue()!=0)
+                throw new IllegalArgumentException("기준 없는 day/offset_days 동시 지정은 offset_days=0만 허용합니다.");
+        }
         result.put("day", explicit != null ? supportedDay(text(explicit)) : offsetDay(reference, offset));
         String clock = !point.containsKey("clock") && reference != null ? "reference" : text(point.get("clock"));
         if ("reference".equals(clock)) {

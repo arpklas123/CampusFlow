@@ -11,7 +11,8 @@ final class SemanticClarification {
         if(slots.isEmpty()||slots.size()>3)throw new IllegalArgumentException();
         Set<String> unique=new HashSet<String>();StringBuilder result=new StringBuilder();
         for(Object value:slots){
-            if(!(value instanceof String)||!unique.add((String)value)||!allowed((String)operation,(String)value))throw new IllegalArgumentException();
+            if(!(value instanceof String)||!unique.add((String)value)||!allowed((String)operation,(String)value))
+                throw new IllegalArgumentException("확인 operation="+operation+"에서 missing="+value+"는 허용되지 않습니다. 특정 층의 누락 확인은 operation=floor, 건물 인원은 count로 구분하세요.");
             if(result.length()>0)result.append(' ');
             result.append(switch((String)value){
                 case "place" -> "조회할 건물이나 등록 장소를 알려주세요.";

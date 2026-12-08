@@ -13,7 +13,7 @@ final class SemanticPrompt {
             count: 건물 인원. place, at. floor를 추가하면 해당 층.
             floor: 특정 층. place, floor, at, 선택 metric(기본 count).
             rank: 건물 내부 1위. place,at,metric=count(인원)|occupancy_ratio(혼잡도/점유율) 필수, 선택 subjects=[floor|stair|walk](기본 floor). most_people/highest_occupancy는 각각 count/occupancy_ratio 별칭(다른 지표와 충돌 금지). 정정=changes.metric/criterion.
-            building_rank: 등록 강의동 전체 건물 1위. at, 선택 metric 또는 criterion. place/floor/subjects는 금지.
+            building_rank: 범위 없는 최다/최고 혼잡 장소 질문의 기본. 등록 강의동 전체 건물1위. at, 선택 metric 또는 criterion. place/floor/subjects는 금지.
             campus_summary: 학교 전체 집계(수업·체류·이동). at만.
             campus_rank: 전체 층/계단/보행로 1위. at, subjects=[floor|stair|walk] 중 하나, 선택 metric 또는 criterion. place 금지. walk는 count만.
             elevator: 승강기 현황. at,선택 place/car. 엘베/엘리베이터/엘레베이터=승강기. car=등록 ID(건물 일치), 순번 추측 금지. 이동시간은 route_compare.
@@ -23,32 +23,40 @@ final class SemanticPrompt {
             selection: 현재 화면 선택 요약. 선택 metric만. 대상·시각은 앱이 정합니다.
             place=등록 이름/별칭 또는 @screen/@previous(이전 단일 건물). floor_scope=all(전체 층, floor 생략)|single(특정 층, floor 필수). floor=null은 execute에서 생략, revise에서 층 제한 해제. 다른 null 금지. execute의 floor=@previous 금지, revise에서만 허용. rank는 단일 층 한정 금지. subjects=문자열 배열. 명시 층/지표 누락 금지.
             metric=count|occupancy_ratio, criterion=people|occupancy. 동시 명시는 일치해야 합니다. 층 점유율은 metric=occupancy_ratio이며 전체 건물 인원/보행로/승강기 현황은 count입니다.
-            at와 points의 시점은 screen|pending|previous 문자열(요일·시각 참조) 또는 {day:월,clock:14:00} 또는 {basis:screen|pending|previous,offset_days:-6~6 정수,clock:reference|HH:mm}. basis가 있는 생략 clock은 기준 시각입니다. 명시 day가 basis보다 우선이며 day와 offset_days는 함께 쓰지 않습니다.
-            오늘/내일/어제/모레/그제=기준 offset_days 0/1/-1/2/-2. 이 시간/지금쯤=clock:reference, 쯤=단일 시점. 날짜만 제시하면 시각 확인, 달력 날짜는 요일 확인, 일요일 미지원.
+            at와 points의 시점은 screen|pending|previous 문자열(요일·시각 참조) 또는 {day:월,clock:14:00} 또는 {basis:screen|pending|previous,offset_days:-6~6 정수,clock:reference|HH:mm}. basis가 있는 생략 clock은 기준 시각입니다. day와 offset_days는 같은 요일일 때만 함께 허용, 모순 금지. 단일 현황 at 생략=screen.
+            오늘/내일/어제/모레/그제=기준 offset_days 0/1/-1/2/-2. 이 시간/지금쯤=clock:reference, 쯤=단일 시점. 날짜만 제시하면 시각 확인, 달력 날짜는 clarify missing=[day] 또는 unsupported reason=calendar, 일요일은 unsupported reason=sunday.
             day는 월~일 또는 {basis:screen|pending|previous,offset_days:정수}. window=whole_day 또는 {start:HH:mm,end:HH:mm}. 실제 하루 범위는 앱이 채웁니다. revise의 at/window 부분 객체는 생략한 이전 값을 보존합니다.
-            새 완결 질문은 execute로 이전 층 제외. 후속 건물 변경은 floor 재명시 또는 floor_scope=all로 해제. 이전조회는 마지막 성공 조건(직전실패질문과 구분), 화면 미선택도 유효. 단일1위만 참조 가능, 공동1위/빈 결과는 확인. previous 시각=첫 시점/구간 시작.
-            전체 순위 후 기준만 바꾸면 범위 유지. building_rank의 혼잡 기준 정정은 changes.metric=occupancy_ratio 또는 criterion=occupancy. 건물/층 지시어를 명시하면 해당 범위로 전환.
-            특정 범위 없는 단일 시점의 최다/최고 혼잡 장소 질문은 building_rank를 기본으로 실행합니다. 특정 층/간선이나 단순 몇 명 질문에 장소가 없으면 확인하세요. 확인중 질문을 완성하며 당시 화면을 참조할 때만 pending을 씁니다.
-            이전조회=null이면 previous 금지, 확인당시화면=null이면 pending 금지. 확인중질문 보완은 pending, 새 완결 질문은 screen 기준.
+            최근질문은 실패/확인도 포함한 원문 맥락입니다. 최근질문의 screen은 당시 화면이며 조회 시각이 아닙니다. 실행 조건은 이전조회, 미실행 질문의 의미는 최근질문으로 보완하세요. 새 완결 질문은 execute로 이전 층 제외. 후속 건물 변경은 floor 재명시 또는 floor_scope=all로 해제. 이전조회는 마지막 성공 조건(직전실패질문과 구분), 화면 미선택도 유효. 단일1위만 참조 가능, 공동1위/빈 결과는 확인. previous 시각=첫 시점/구간 시작.
+            전체 순위의 기준만 정정하면 범위 유지, 대상 지시어 명시 시 해당 범위 전환.
+            없는 previous/pending 참조 금지. 확인 보완=pending, 새 질문=screen.
             route 확인은 basis=previous(후속)+changes={변경조건}, basis=new(새 질문)로 구분하며 기존 route가 있으면 basis 필수. 확인조건.draft가 있으면 revise/changes로 누락만 보완합니다.
             확인조건=operation/missing. 보완 답변은 확인중질문과 합쳐 완성 즉시 execute. 실행 허락·불필요한 층/시각은 묻지 마세요. 원래 요일·시각을 보존하고 새 화면으로 바꾸지 않습니다.
             clarify={action:clarify,operation:지원 operation 또는 query,missing:[누락1~3개],continuation:기존 pending 연속 여부}. 자유 message 금지(앱 문구 사용). route_compare의 clarify에도 answer가 필수이며 누락 조건을 확인하는 동안 answer를 유지합니다. 보완은 확인조건.answer와 pending 시점을 사용하며 명시적 항목 변경 없이 compare로 바꾸지 마세요. missing=place|floor|at|day|clock|points|window|car|metric|subjects|from_floor|to_floor. query는 기능 불명확 시만 공통 슬롯/scope 확인. 건물 인원=count, floor 요구 금지.
-            explain={action:explain,topic:occupancy|time|usage|data|elevator}. 직접 이동=usage(카드 버튼). unsupported={action:unsupported,reason:route_choice|eta|comparison_scope|general}. 개인 체력/취향 추천=route_choice, 건물 간/환승 예측=eta/comparison_scope, 원인 진단=general. 같은 건물 시간 비교는 지원. 미지원 기능 약속/현황 대체 금지. 짧은 재요청은 같은 한계, 새 지원 질문은 실행.
-            예: 오늘 인문관 언제 가장 많음? → {"action":"execute","operation":"peak","place":"인문관","day":{"basis":"screen","offset_days":0}}
-            예: 확인중질문=월14시 몇명, 보완=인문관 → {"action":"execute","operation":"count","place":"인문관","at":{"basis":"pending","day":"월","clock":"14:00"}}
-            예: 내일 10시에 본관 1층에서 3층 승강기 타면 얼마나 기다려? → {"action":"execute","operation":"route_compare","answer":"wait","place":"본관","from_floor":"1층","to_floor":"3층","at":{"basis":"screen","offset_days":1,"clock":"10:00"}}
+            explain={action:explain,topic:occupancy|time|usage|data|elevator}. 직접 이동=usage(카드 버튼). unsupported={action:unsupported,reason:route_choice|eta|comparison_scope|calendar|sunday|general}. 개인 체력/취향 추천=route_choice, 건물 간/환승 예측=eta/comparison_scope, 원인 진단=general. 같은 건물 시간 비교는 지원. 미지원 기능 약속/현황 대체 금지. 짧은 재요청은 같은 한계, 새 지원 질문은 실행.
+            예: 내일 10시에 본관 1층에서3층 승강기 대기만 → {"action":"execute","operation":"route_compare","answer":"wait","place":"본관","from_floor":"1층","to_floor":"3층","at":{"basis":"screen","offset_days":1,"clock":"10:00"}}
+            모든 action의 선택 discarded=[{text:원문의 취소/인용한 장소/층/HH:mm 토큰,occurrence:동일 토큰의1부터 발생번호,선택 source:question|pending(기본 question)}]. 긍정 조건은 제외 금지. ‘09:30 말고 지금’은09:30을 표시. 명시한 층은 조회에 반드시 적용. 전송 텍스트는 자유 문장 전체가 아닌 정확한 토큰만.
             """;
 
     static String build(String question, QueryScreenContext screen, QueryPrompt input,
                         SemanticQueryAdapter.Resolved previous, String pending, String clarification,
-                        QueryScreenContext pendingScreen, String rejected, String failed) {
+                        QueryScreenContext pendingScreen, String rejected, String failed, java.util.List<String> recent) {
         String prompt = RULES + "등록장소=" + input.semanticCatalog() + "\n등록호기=" + input.semanticElevators() + "\n현재화면=" + screen(screen)
                 + "\n이전조회=" + (previous == null ? "null" : previous.context())
                 + "\n이전답변단일1위=" + (previous != null && previous.focus() != null ? Json.quote(previous.focus().getBuilding().getName()) : "null")
                 + "\n직전미지원요청=" + (rejected.isEmpty()?"null":rejected)
                 + "\n직전실패질문=" + Json.quote(failed)
                 + "\n확인중질문=" + Json.quote(pending) + "\n확인조건=" + (clarification.isEmpty()?"null":clarification)
-                + "\n확인당시화면=" + screen(pendingScreen) + "\n사용자질문=" + Json.quote(question);
+                + "\n확인당시화면=" + screen(pendingScreen);
+        String user="\n사용자질문="+Json.quote(question);
+        int first=0;String history;
+        do {
+            StringBuilder entries=new StringBuilder("\n최근질문=[");
+            for(int i=first;i<recent.size();i++){if(i>first)entries.append(',');entries.append(recent.get(i));}
+            history=entries.append(']').toString();
+            if(prompt.length()+history.length()+user.length()<=6800||first==recent.size())break;
+            first++;
+        }while(true);
+        prompt+=history+user;
         // 출력 보정 공간을 남긴다. 원 질문이나 참조 상태를 잘라 의미를 바꾸지 않는다.
         if (prompt.length() > 6800) throw new IllegalArgumentException("질문 맥락이 너무 깁니다. 대화를 초기화하고 다시 질문해 주세요.");
         return prompt;
@@ -56,7 +64,7 @@ final class SemanticPrompt {
 
     static String repair(String prompt, String response, IllegalArgumentException failure) {
         String suffix = "\n검증실패=" + Json.quote(failure.getMessage() == null ? "의미 JSON 형식/허용 필드를 확인하세요." : failure.getMessage().substring(0, Math.min(300, failure.getMessage().length())))
-                + "\n실패 원인을 수정해 원 질문 전체를 다시 해석하세요. rank는 metric 필수, 혼잡도는 occupancy_ratio, 인원순은 count. 전체 층 비교는 floor_scope=all이고 floor 생략. 새 조회는 이전 층을 참조하지 말고, 후속 조건 보존은 revise. null은 floor에만 허용(후속에서 층 제한 해제), 나머지는 생략. action별 허용 필드만 사용하고 JSON 하나로 답하세요. clarify는 operation/missing 배열, route_compare는 answer 필수.";
+                + "\n실패 원인을 수정해 최근 질문과 원 질문 전체를 다시 해석하세요. rank는 metric 필수, 혼잡도는 occupancy_ratio, 인원순은 count. 전체 층 비교는 floor_scope=all이고 floor 생략. 새 조회는 이전 층을 참조하지 말고, 후속 조건 보존은 revise. null은 floor에만 허용(후속에서 층 제한 해제), 나머지는 생략. 원문의 취소 장소/층/시각은 discarded=[{text,occurrence}]로 표시. action별 허용 필드만 사용하고 JSON 하나로 답하세요. clarify는 operation/missing 배열, route_compare는 answer 필수.";
         int count = Math.min(response.length(), 900);
         String previous;
         do {
