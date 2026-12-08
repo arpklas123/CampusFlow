@@ -55,10 +55,19 @@ public final class SemanticConversation {
         if (Thread.currentThread().isInterrupted()) throw new InterruptedException();
         try {
             Map<String, Object> fields = new QueryJsonParser().readSemantic(response);
+            String action = take(fields, "action");
             Object discarded=fields.remove("discarded");
+            if("revise".equals(action)&&fields.get("changes") instanceof Map) {
+                Map<?,?> changes=(Map<?,?>)fields.get("changes");
+                if(changes.containsKey("discarded")) {
+                    Object nested=changes.remove("discarded");
+                    if(discarded!=null&&!discarded.equals(nested))
+                        throw new IllegalArgumentException("최상위와 changes의 discarded가 다릅니다. 동일한 취소/인용 범위 하나로 확정하세요.");
+                    discarded=nested;
+                }
+            }
             String effectiveQuestion=input.semanticQuestion(question,discarded);
             String effectivePending=input.semanticQuestion(pending,discarded,"pending");
-            String action = take(fields, "action");
             if ("clarify".equals(action)) {
                 Object operation=fields.remove("operation"), missing=fields.remove("missing");
                 String requested="";
@@ -114,6 +123,7 @@ public final class SemanticConversation {
             if (!"execute".equals(action) && !"revise".equals(action)) throw new IllegalArgumentException();
             SemanticQueryAdapter adapter = new SemanticQueryAdapter(flow, screen, pendingScreen, previous,revision);
             SemanticQueryAdapter.Resolved resolved = "revise".equals(action) ? adapter.revise(fields) : adapter.resolve(fields);
+            if("revise".equals(action))effectiveQuestion=input.semanticRevisionQuestion(effectiveQuestion,previous,resolved,fields.get("changes"));
             if (resolved.request().view() == null) input.verifySemanticAnchors(effectiveQuestion, resolved.queries(), resolved.request().route()!=null?resolved.request().route().deadlineMinute():resolved.request().endMinute());
             else input.verifySemanticReadAnchors(effectiveQuestion, resolved.request().view());
             if(resolved.request().route()==null&&resolved.request().view()==null)input.verifySemanticFloor(effectiveQuestion,resolved.queries());

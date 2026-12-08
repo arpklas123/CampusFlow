@@ -148,35 +148,76 @@ public final class QueryPrompt {
             if(!source.equals(from))continue;
             String text=Normalizer.normalize((String)spec.get("text"),Normalizer.Form.NFKC);
             int occurrence=((Integer)spec.get("occurrence")).intValue();
-            Pattern pattern=SEMANTIC_CLOCK.matcher(text).matches()?SEMANTIC_CLOCK
-                    :SEMANTIC_FLOOR.matcher(text).matches()?SEMANTIC_FLOOR
-                    :placesByLength().contains(text)?QueryQuestion.registeredPlacePattern(text):null;
-            boolean protectedToken=pattern!=null;
-            if(pattern==null)pattern=Pattern.compile(Pattern.quote(text));
-            if(text.isBlank()||text.length()>100||occurrence<1||occurrence>8||!seen.add(text+":"+occurrence))
+            String compact=text.replaceAll("\\s+","");
+            boolean protectedToken=SEMANTIC_CLOCK.matcher(compact).matches()||SEMANTIC_FLOOR.matcher(compact).matches()||placesByLength().contains(compact);
+            StringBuilder literal=new StringBuilder();
+            for(int i=0;i<compact.length();) {
+                int cp=compact.codePointAt(i);i+=Character.charCount(cp);
+                if(literal.length()>0)literal.append("\\s*");
+                literal.append(Pattern.quote(new String(Character.toChars(cp))));
+            }
+            Pattern pattern=Pattern.compile(literal.toString());
+            if(text.isBlank()||text.length()>100||occurrence<1||occurrence>8||!seen.add(compact+":"+occurrence))
                 throw new IllegalArgumentException("discarded는 중복 없는 등록 장소·층·HH:mm 토큰의 발생 번호만 지정합니다.");
             Matcher matcher=pattern.matcher(original);int count=0,start=-1,end=-1;
-            while(matcher.find())if(matcher.group().equals(text)&&++count==occurrence){start=matcher.start();end=matcher.end();break;}
+            while(matcher.find())if(++count==occurrence){start=matcher.start();end=matcher.end();break;}
             if(start<0) {
                 if(protectedToken)throw new IllegalArgumentException("discarded의 text/occurrence가 원문에 없습니다.");
                 continue; // 장소·층·시각이 아닌 설명 표시는 실행 제약을 바꾸지 않는다.
             }
-            if(!protectedToken) {
-                if(overlaps(SEMANTIC_CLOCK,original,start,end)||overlaps(SEMANTIC_FLOOR,original,start,end))
-                    throw new IllegalArgumentException("discarded가 층/시각 토큰 일부를 지울 수 없습니다. 정확한 토큰만 표시하세요.");
-                for(String place:placesByLength())if(overlaps(QueryQuestion.registeredPlacePattern(place),original,start,end))
-                    throw new IllegalArgumentException("discarded가 등록 장소 토큰 일부를 지울 수 없습니다.");
-                continue;
-            }
+            boolean covered=fullyCovered(SEMANTIC_CLOCK,original,start,end)|fullyCovered(SEMANTIC_FLOOR,original,start,end);
+            for(String place:placesByLength())covered|=fullyCovered(QueryQuestion.registeredPlacePattern(place),original,start,end);
+            if(!covered)continue; // 보호 토큰과 무관한 설명은 실행 제약을 바꾸지 않는다.
             for(int i=start;i<end;i++)active[i]=' ';
         }
         return new String(active);
     }
 
-    private static boolean overlaps(Pattern pattern,String original,int start,int end) {
-        Matcher matcher=pattern.matcher(original);
-        while(matcher.find())if(matcher.start()<end&&matcher.end()>start)return true;
-        return false;
+    /** 구절에 보호 토큰 전체가 들어가는 것은 허용하고, 토큰을 중간에서 자르는 경우만 거부한다. */
+    private static boolean fullyCovered(Pattern pattern,String original,int start,int end) {
+        Matcher matcher=pattern.matcher(original);boolean covered=false;
+        while(matcher.find())if(matcher.start()<end&&matcher.end()>start) {
+            if(start>matcher.start()||end<matcher.end())
+                throw new IllegalArgumentException("discarded가 보호 토큰 일부를 자릅니다. 전체 토큰을 포함하는 구절을 표시하세요.");
+            covered=true;
+        }
+        return covered;
+    }
+
+    /** 정정에서 명시적으로 해제한 이전 층/교체한 시각은 새 조건과 중복 검증하지 않는다. 자연문 단어는 해석하지 않는다. */
+    String semanticRevisionQuestion(String question,SemanticQueryAdapter.Resolved previous,SemanticQueryAdapter.Resolved next,Object patch) {
+        if(previous==null||!(patch instanceof java.util.Map)||previous.queries().isEmpty()||next.queries().isEmpty())return question;
+        java.util.Map<?,?> changes=(java.util.Map<?,?>)patch;
+        char[] active=question.toCharArray();
+        ValidatedQuery old=previous.queries().get(0),current=next.queries().get(0);
+        boolean cleared=changes.containsKey("floor")&&changes.get("floor")==null||"all".equals(changes.get("floor_scope"));
+        if(cleared&&old.getSelectedFloor()!=null&&current.getSelectedFloor()==null) {
+            Matcher floor=SEMANTIC_FLOOR.matcher(question);
+            while(floor.find())if(floorLevel(floor.group())==old.getSelectedFloor().getLevel())
+                java.util.Arrays.fill(active,floor.start(),floor.end(),' ');
+        }
+        if(changes.containsKey("at")||changes.containsKey("points")||changes.containsKey("window")) {
+            java.util.Set<Integer> before=semanticTimes(previous),after=semanticTimes(next);
+            Matcher clocks=SEMANTIC_CLOCK.matcher(question);boolean grounded=false;
+            while(clocks.find()){int minute=Integer.parseInt(clocks.group(1))*60+Integer.parseInt(clocks.group(2));if(after.contains(minute)&&!before.contains(minute))grounded=true;}
+            if(grounded) {
+                clocks.reset();while(clocks.find()){int minute=Integer.parseInt(clocks.group(1))*60+Integer.parseInt(clocks.group(2));
+                    if(before.contains(minute)&&!after.contains(minute))java.util.Arrays.fill(active,clocks.start(),clocks.end(),' ');}
+            }
+        }
+        return new String(active);
+    }
+    private static java.util.Set<Integer> semanticTimes(SemanticQueryAdapter.Resolved resolved) {
+        java.util.Set<Integer> times=new java.util.HashSet<Integer>();
+        for(ValidatedQuery point:resolved.queries()){times.add(point.getTimeMinutes());if(point.hasComparison())times.add(point.getComparisonTimeMinutes());}
+        if(resolved.request().endMinute()!=null)times.add(resolved.request().endMinute());
+        return times;
+    }
+    private static int floorLevel(String text) {
+        String token=text.replaceAll("\\s+","").toUpperCase(java.util.Locale.ROOT).replace("층","").replace("F","");
+        if(token.startsWith("지하"))token="-"+token.substring(2);
+        else if(token.startsWith("B"))token="-"+token.substring(1);
+        return Integer.parseInt(token);
     }
 
     /** 층 숫자를 읽을 뿐 부정/정정 문장 패턴은 해석하지 않는다. */
@@ -184,10 +225,7 @@ public final class QueryPrompt {
         Matcher matcher=SEMANTIC_FLOOR.matcher(question);
         java.util.Set<campusflow.model.Floor> floors=new java.util.HashSet<campusflow.model.Floor>();
         for(;matcher.find();) {
-            String token=matcher.group().replaceAll("\\s+","").toUpperCase(java.util.Locale.ROOT).replace("층","").replace("F","");
-            if(token.startsWith("지하"))token="-"+token.substring(2);
-            else if(token.startsWith("B"))token="-"+token.substring(1);
-            int level=Integer.parseInt(token);campusflow.model.Floor found=null;
+            int level=floorLevel(matcher.group());campusflow.model.Floor found=null;
             for(campusflow.model.Floor floor:queries.get(0).getBuilding().getFloors())if(floor.getLevel()==level)found=floor;
             if(found==null)throw new IllegalArgumentException("명시 층이 해당 건물에 등록되지 않았습니다.");
             floors.add(found);
