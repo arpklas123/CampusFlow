@@ -1,5 +1,21 @@
 # 결함 현황과 검증 안내
 
+## 알림창 확인과 메인 창 종료 선택 분리 (2026-12-09)
+
+사용자 후속 요청에 따라 알림창의 백그라운드/닫기 버튼을 확인으로 통합했다. 확인은 관리창만 숨기고 감시는 유지한다. 메인 프레임은 DO_NOTHING_ON_CLOSE로 자동 종료를 방지하고 NotificationController.requestClose에 위임한다. 기존 테마의 NotificationCloseDialog에서 트레이로 숨기기/앱 종료/취소를 선택한다. 선택창 닫기·Esc·취소는 앱 상태를 유지하며, 실제 종료 때만 dispose 정리를 수행한다. 이 기록은 아래 초기 X 즉시 종료 정책을 대체한다.
+
+전체 컴파일·TestRunner 40/40묶음·127,441개 검사 통과(JFrame 생략 없음). 알림 GUI 검사는 확인 버튼, 확인 후 감시 유지, 자동 종료 방지, 취소 후 프레임/감시/시계 유지, 앱 종료 선택 후 해제를 추가 확인했다. Windows 통합 확인에서 메인 WINDOW_CLOSING 이벤트에 숨기기 선택을 주입해 실제 트레이 등록/숨김/재생 정지, 복원, 다시 WINDOW_CLOSING에서 종료 선택 후 감시/아이콘/프레임 정리를 확인했다. 선택창 렌더링도 확인했으며 OS 팝업은 발송하지 않았다. 결과는 로컬 build/feedback7-design/notification-close-tests.log, notification-close-tray-smoke.log, notification-close-dialog.png에 있다. 엔진·수식·데이터·외부 의존성은 변경하지 않았다.
+
+## 예측 혼잡 완화 알림 부가 모듈·GUI 검증 (2026-12-09)
+
+사용자의 피드백7번 구현 요청과 기존 코드에 추가 연결하는 방식이라는 제약에 따라 feat/congestion-notifications를 origin/develop 559372b에서 분기했다. 기존 제품 파일 수정은 CampusFlowFrame 연결 코드22줄 추가이며 엔진·수식·입력/생성 데이터·재생 로직을 변경하지 않았다. 신규 notification 패키지와 GUI3종을 추가했다. [알림 계약](../../apps/campusflow/docs/models/CONGESTION_NOTIFICATIONS.md)에 초기 정책과 한계를 기록한다.
+
+신규 검사는 임계값80%·초기 한산·일회성·명시 재등록·켜짐/삭제·자정/시계 역행/관측 공백·토요일/일요일/조회시간 범위·정원0/누락/소속 오류·조회/저장 실패·설정 잠금·손상 원본 보존·완료 복원·종료를 다룬다. 초기 테스트에서 이전 등록 객체로 상태를 조회하면 완료 문구가 갱신되지 않는 문제가 발견되어, 상태 조회 시 현재 등록 ID로 다시 확인하도록 해소했다.
+
+JDK21 전체 컴파일과 TestRunner 40/40묶음·127,435개 검사, Verify가 통과했다. JFrame 검사는 생략하지 않았다. 이후 기존 Theme/DashboardCard를 사용하는 등록창 스타일을 적용하고 전체 컴파일·알림 관련64개 검사를 다시 통과했다. 비표시 등록창의 콘텐츠를 렌더링해 배치를 확인했다. 별도 임시 사용자 설정 경로의 Windows 통합 확인에서 실제 SystemTray 등록→창 숨김/재생 정지→트레이 콜백으로 창/관리창 복원→종료/아이콘 제거/감시 종료를 확인했다. 실제 OS 알림 팝업은 발송하지 않았으며 수신·알림센터·집중 모드와 실제 절전 복귀는 검증하지 않았다. 시간 경계 검사는 가상 Clock으로 수행했다. 비전/DB/실 API/원천 데이터 변경은 없어 해당 실행을 하지 않았다.
+
+로컬 검증 산출물은 apps/campusflow/build/feedback7-design의 notification-tests.log, notification-focused.log, notification-verify.log, notification-tray-smoke.log, notification-dialog.png다. 생성물은 Git 제외 상태이며 제품 코드/설정에 포함하지 않는다. 커밋·푸시·PR 생성은 하지 않았다.
+
 ## PR #158 새 질문 최종 탐색: 유효24턴19건 일치, 미해소4건·범위 해석 차이1건 (2026-12-08)
 
 사용자의 다른 질문으로 마지막 검증 요청에 따라 cf7e43b의 제품 코드/프롬프트를 바꾸지 않고 새24턴(독립3대화×8턴)을 실제 API로 실행했다. 호출 전에 질문과 기대조건을 고정했고 전체 Java 소스 SHA-256이 종료 후 동일함을 확인했다. 이전 고정16/16 통과를 일반 의미 정확도로 확대하지 않는다.
