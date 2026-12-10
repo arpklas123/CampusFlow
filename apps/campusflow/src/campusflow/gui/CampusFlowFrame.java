@@ -23,7 +23,6 @@ import javax.swing.BorderFactory;
 import javax.swing.Box;
 import javax.swing.JButton;
 import javax.swing.JFrame;
-import javax.swing.ImageIcon;
 import javax.swing.JLabel;
 import javax.swing.JOptionPane;
 import javax.swing.JPanel;
@@ -369,15 +368,7 @@ public class CampusFlowFrame extends JFrame {
                 BorderFactory.createEmptyBorder(14, 22, 14, 22)));
         JPanel brand = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 3));
         brand.setOpaque(false);
-        JLabel logo = DashboardCard.label("CampusFlow", 24, Theme.ACCENT_DEEP);
-        ImageIcon artwork = new ImageIcon("assets/campusflow-logo.png");
-        if (artwork.getIconWidth() > 0) {
-            logo.setText(null);
-            logo.setIcon(new ImageIcon(artwork.getImage().getScaledInstance(
-                    144, 48, java.awt.Image.SCALE_SMOOTH), "CampusFlow"));
-            logo.getAccessibleContext().setAccessibleName("CampusFlow");
-        }
-        brand.add(logo);
+        brand.add(DashboardCard.logo(144));
         brand.add(DashboardCard.label("캠퍼스 혼잡도 · 시간표 기반 시뮬레이션", 11, Theme.MUTED));
         bar.add(centerVertically(brand), BorderLayout.WEST);
         JPanel actions = new JPanel(new FlowLayout(FlowLayout.RIGHT, 16, 0));
