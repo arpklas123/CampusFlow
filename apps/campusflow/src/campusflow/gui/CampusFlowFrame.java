@@ -81,6 +81,7 @@ public class CampusFlowFrame extends JFrame {
     private static final double[] SPEEDS = {0.5, 1, 2, 5};
     private static final double BASE_PLAYBACK_SECONDS = 60.0;
 
+    private NotificationController notifications;
     private final SimulationEngine engine;
     private final Clock campusClock;
     private final TimeNotice timeNotice;
@@ -196,9 +197,11 @@ public class CampusFlowFrame extends JFrame {
         });
         addWindowListener(new WindowAdapter() {
             @Override
-            public void windowClosing(WindowEvent event) { stopTimers(); }
+            public void windowClosing(WindowEvent event) { notificationController().requestClose(); }
+            @Override
+            public void windowOpened(WindowEvent event) { notificationController().start(); }
         });
-        setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
+        setDefaultCloseOperation(JFrame.DO_NOTHING_ON_CLOSE);
         setLayout(new BorderLayout());
         getContentPane().setBackground(DashboardCard.BACKGROUND);
         buildLayout();
@@ -286,7 +289,17 @@ public class CampusFlowFrame extends JFrame {
         startupNoticeLabel.setVisible(!notice.isEmpty());
     }
 
+    private NotificationController notificationController() {
+        if (notifications == null) {
+            notifications = new NotificationController(this, engine, campusClock, new Runnable() {
+                @Override public void run() { setPlaying(false); }
+            });
+        }
+        return notifications;
+    }
+
     private void stopTimers() {
+        if (notifications != null) notifications.close();
         timer.stop();
         clockTimer.stop();
         minimumSizeTimer.stop();
@@ -366,6 +379,15 @@ public class CampusFlowFrame extends JFrame {
         clockLabel.setFont(Theme.mono(Font.PLAIN, 13f));
         clockLabel.setForeground(Theme.INK);
         actions.add(clockLabel);
+        JButton notificationButton = new RoundedButton("예측 알림", false);
+        notificationButton.addActionListener(new ActionListener() {
+            @Override public void actionPerformed(ActionEvent event) {
+                Building selected = floorPanel.getFocused();
+                if (selected == null) selected = mapPanel.getSelectedBuilding();
+                notificationController().show(selected);
+            }
+        });
+        actions.add(notificationButton);
         JButton save = new RoundedButton("결과 저장", true);
         save.addActionListener(new ActionListener() {
             @Override
