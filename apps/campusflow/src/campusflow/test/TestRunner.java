@@ -26,6 +26,8 @@ public class TestRunner {
         List<TestSuite> suites = new ArrayList<TestSuite>();
         suites.add(new ScheduleTest());
         suites.add(new CongestionTest());
+        suites.add(new NotificationTest());
+        suites.add(new NotificationGuiTest());
         suites.add(new CsvTest());
         suites.add(new RouteTest());
         suites.add(new FloorRuleTest());

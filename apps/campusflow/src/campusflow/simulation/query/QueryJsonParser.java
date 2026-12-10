@@ -67,6 +67,28 @@ public final class QueryJsonParser {
         return new Reader(json).readObject();
     }
 
+    /** 의미 계층의 선택적 층 값만 null로 받을 수 있다. 기존 내부 조회 JSON은 그대로 엄격하게 읽는다. */
+    Map<String, Object> readSemantic(String json) {
+        if (json == null || json.length() > MAX_LENGTH)
+            throw new IllegalArgumentException("조회 조건 JSON 길이가 올바르지 않습니다.");
+        java.util.regex.Matcher fenced=java.util.regex.Pattern.compile("\\A```(?:json)?[ \\t]*\\R([\\s\\S]*)\\R```\\z").matcher(json.strip());
+        if(fenced.matches())json=fenced.group(1);
+        Map<String,Object> fields = new Reader(json, true).readObject();
+        validateSemanticNulls(fields, "");
+        return fields;
+    }
+    private static void validateSemanticNulls(Object value, String path) {
+        if (value == null) {
+            if (!"floor".equals(path) && !"changes.floor".equals(path))
+                throw new IllegalArgumentException("null은 선택적 floor/changes.floor에만 허용합니다. 다른 선택 필드는 생략하세요.");
+        } else if (value instanceof Map) {
+            for (Map.Entry<?,?> entry : ((Map<?,?>)value).entrySet())
+                validateSemanticNulls(entry.getValue(), path.isEmpty() ? (String)entry.getKey() : path+"."+entry.getKey());
+        } else if (value instanceof List) {
+            for (Object item : (List<?>)value) validateSemanticNulls(item,path+"[]");
+        }
+    }
+
     private QueryCondition parse(Map<String, Object> values, boolean questionUsesScreenTime) {
         for (String key : values.keySet()) {
             if (!FIELDS.contains(key)) throw new IllegalArgumentException("허용되지 않은 조회 조건 필드입니다: " + key);
@@ -187,8 +209,10 @@ public final class QueryJsonParser {
     private static final class Reader {
         private final String text;
         private int index;
+        private final boolean semantic;
 
-        Reader(String text) { this.text = text; }
+        Reader(String text) { this(text,false); }
+        Reader(String text, boolean semantic) { this.text = text; this.semantic = semantic; }
 
         /** 중첩 참조도 읽되 깊이·길이·중복 키를 제한한다. 실행 필드는 별도로 검사한다. */
         Map<String, Object> readObject() {
@@ -216,6 +240,10 @@ public final class QueryJsonParser {
             if (peek('[')) return array(depth);
             if (text.startsWith("true", index)) { index += 4; return Boolean.TRUE; }
             if (text.startsWith("false", index)) { index += 5; return Boolean.FALSE; }
+            if (text.startsWith("null", index)) {
+                if (!semantic) throw error("null 조건은 지원하지 않습니다. 선택 필드는 null 대신 생략하세요.");
+                index += 4; return null;
+            }
             int start = index;
             if (peek('-')) index++;
             while (index < text.length() && text.charAt(index) >= '0' && text.charAt(index) <= '9') index++;

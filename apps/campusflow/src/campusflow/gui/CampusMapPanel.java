@@ -461,6 +461,19 @@ public class CampusMapPanel extends JPanel {
             }
         }
         if (snapshot == null) return null;
+        Building building = findBuildingAt(event.getX(), event.getY());
+        if (building != null) {
+            CampusLayout.Place place = layout.findByBuilding(building.getName());
+            int count = snapshot.getOccupancy().getBuildingCount(building);
+            int capacity = building.getCapacity();
+            String status = capacity > 0
+                    ? analyzer.analyzeBuilding(building, snapshot.getOccupancy()).getDescription() + " · 점유율 "
+                        + String.format(java.util.Locale.ROOT, "%.1f%%", analyzer.getBuildingRatio(building, snapshot.getOccupancy()) * 100)
+                    : "점유율 미정 · 등록 정원 없음";
+            return "<html><b>" + html(place == null ? building.getName() : place.getDisplayName())
+                    + "</b><br>" + status + "<br>현재 " + count + "명"
+                    + (capacity > 0 ? " / 등록 정원 " + capacity + "명" : "") + "</html>";
+        }
         WalkSegment segment = findWalkAt(event.getX(), event.getY());
         if (segment == null) return null;
         WalkMetrics metrics = snapshot.getWalkMetrics(segment.link);

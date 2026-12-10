@@ -81,6 +81,7 @@ public class CampusFlowFrame extends JFrame {
     private static final double[] SPEEDS = {0.5, 1, 2, 5};
     private static final double BASE_PLAYBACK_SECONDS = 60.0;
 
+    private NotificationController notifications;
     private final SimulationEngine engine;
     private final Clock campusClock;
     private final TimeNotice timeNotice;
@@ -196,9 +197,11 @@ public class CampusFlowFrame extends JFrame {
         });
         addWindowListener(new WindowAdapter() {
             @Override
-            public void windowClosing(WindowEvent event) { stopTimers(); }
+            public void windowClosing(WindowEvent event) { notificationController().requestClose(); }
+            @Override
+            public void windowOpened(WindowEvent event) { notificationController().start(); }
         });
-        setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
+        setDefaultCloseOperation(JFrame.DO_NOTHING_ON_CLOSE);
         setLayout(new BorderLayout());
         getContentPane().setBackground(DashboardCard.BACKGROUND);
         buildLayout();
@@ -286,7 +289,17 @@ public class CampusFlowFrame extends JFrame {
         startupNoticeLabel.setVisible(!notice.isEmpty());
     }
 
+    private NotificationController notificationController() {
+        if (notifications == null) {
+            notifications = new NotificationController(this, engine, campusClock, new Runnable() {
+                @Override public void run() { setPlaying(false); }
+            });
+        }
+        return notifications;
+    }
+
     private void stopTimers() {
+        if (notifications != null) notifications.close();
         timer.stop();
         clockTimer.stop();
         minimumSizeTimer.stop();
@@ -354,11 +367,8 @@ public class CampusFlowFrame extends JFrame {
                 BorderFactory.createMatteBorder(0, 0, 1, 0, Theme.RULE),
                 BorderFactory.createEmptyBorder(14, 22, 14, 22)));
         JPanel brand = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 3));
-        ((FlowLayout) brand.getLayout()).setAlignOnBaseline(true);
         brand.setOpaque(false);
-        JLabel logo = DashboardCard.label("CampusFlow", 24, Theme.ACCENT_DEEP);
-        logo.setFont(new Font("Arial Rounded MT Bold", Font.PLAIN, 24));
-        brand.add(logo);
+        brand.add(DashboardCard.logo(144));
         brand.add(DashboardCard.label("캠퍼스 혼잡도 · 시간표 기반 시뮬레이션", 11, Theme.MUTED));
         bar.add(centerVertically(brand), BorderLayout.WEST);
         JPanel actions = new JPanel(new FlowLayout(FlowLayout.RIGHT, 16, 0));
@@ -366,6 +376,15 @@ public class CampusFlowFrame extends JFrame {
         clockLabel.setFont(Theme.mono(Font.PLAIN, 13f));
         clockLabel.setForeground(Theme.INK);
         actions.add(clockLabel);
+        JButton notificationButton = new RoundedButton("예측 알림", false);
+        notificationButton.addActionListener(new ActionListener() {
+            @Override public void actionPerformed(ActionEvent event) {
+                Building selected = floorPanel.getFocused();
+                if (selected == null) selected = mapPanel.getSelectedBuilding();
+                notificationController().show(selected);
+            }
+        });
+        actions.add(notificationButton);
         JButton save = new RoundedButton("결과 저장", true);
         save.addActionListener(new ActionListener() {
             @Override
