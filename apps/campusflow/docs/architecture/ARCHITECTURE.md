@@ -4,6 +4,8 @@
 
 CampusFlowFrame → NotificationController/NotificationDialog/NotificationTray → notification.CongestionMonitor → 기존 SimulationEngine/CongestionAnalyzer 읽기 전용 API로 연결한다. 화면 재생 커서와 실제 Clock은 독립이며 엔진·수식·데이터 경로는 유지한다. 로컬 설정 저장/잠금은 NotificationSettingsStore가 맡는다. windowOpened에서 초기화하고 dispose/기존 종료 정리에서 감시·설정 잠금·트레이를 해제한다. 알림창의 확인은 관리창만 닫는다. 메인 창 X는 NotificationCloseDialog에서 트레이로 숨기기/앱 종료/취소를 선택하며, 숨기기 성공 전에는 작업을 중단하지 않는다. 상세 정책·지원 범위는 [알림 계약](../models/CONGESTION_NOTIFICATIONS.md)을 따른다.
 
+2026-12-09 피드백6: FloorStackPanel은 전체 층 막대 안에 여유/보통/혼잡을, 상세 층/계단에는 상태·점유율을 함께 표시한다. 기존 CongestionAnalyzer와 CongestionLevel.getDescription을 사용하며 정원0은 미정으로 유지한다. CampusMapPanel의 건물 툴팁은 기존 건물 클릭 판정과 같은 좌표 변환으로 공식 표시명·상태·점유율·인원/정원을 보여준다. 지도 기본 숫자는 유지하고 기존 보행로 툴팁도 유지한다. 전체 건물 층 목록은 층·계단만 표시하며 승강기 영역의 높이를 잡지 않는다. 개별 건물 상세의 승강기·대기·운행 표시는 유지한다. 통계/챗봇·엔진 계산·UI 재생·데이터는 바꾸지 않는다.
+
 2026-12-08 비교 시점: SemanticQueryAdapter는 compare/series 후속의 point_changes를 이전 시점 번호에 적용해 미변경 요일·시각·다른 시점을 보존한다. 최초 points는 질문 순서를 따르도록 모델에 명시하며 시간순으로 정렬하지 않는다. 기준·요일·일자 이동 없는 clock:reference는 screen 축약으로 정규화하고 모호한 명시 날짜는 추정하지 않는다. 전체/부분 교체 충돌과 잘못된 번호는 기존1회 보정 경계에서 처리한다. 상세 규격·실 API 검증 한계는 의미 계약/공통 결함 기록을 따른다.
 
 2026-12-08 구절 검증 보강: SemanticConversation은 최상위/changes의 discarded를 같은 메타데이터로 정규화하며 충돌 값은 거부한다. QueryPrompt는 공백 차이를 원문 구간에 대응하고 보호 토큰 전체를 포함한 구절만 제외한다. 구조화된 정정에서 명시적으로 해제된 이전 선택층이나 새 시각이 원문에 확인된 교체 전 시각은 중복 대조하지 않는다. 문장별 부정 표현 해석은 추가하지 않으며 상세 한계와 실 API 잔여 결함은 의미 계약/공통 DEFECTS를 따른다.

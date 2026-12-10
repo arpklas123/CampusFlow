@@ -251,7 +251,7 @@ public class FloorStackPanel extends JPanel implements Scrollable {
     private int cardHeight(Building building) {
         int floors = building.getFloors().size();
         return HEADER + floors * FLOOR_ROW + Math.max(0, floors - 1) * STAIR_ROW
-                + elevatorHeight(building) + 12;
+                + 12;
     }
 
     private int elevatorHeight(Building building) {
@@ -394,7 +394,7 @@ public class FloorStackPanel extends JPanel implements Scrollable {
                 row += STAIR_ROW;
             }
         }
-        drawElevators(g, building, occupancy, x, row, CARD_WIDTH);
+        // 전체 목록은 층·계단만 요약한다. 승강기는 개별 건물 상세에서 표시한다.
     }
 
     private void drawFloorRow(Graphics2D g, Floor floor, Occupancy occupancy, int x, int y) {
@@ -412,7 +412,7 @@ public class FloorStackPanel extends JPanel implements Scrollable {
         g.setColor(Theme.SUNKEN);
         g.fillRoundRect(barX, y + 2, barWidth, 11, 3, 3);
 
-        if (count > 0) {
+        if (count > 0 && floor.getCapacity() > 0) {
             int filled = Math.max(2, (int) Math.round(barWidth * Math.min(1.0, ratio)));
             g.setColor(Theme.of(analyzer.toLevel(ratio)));
             g.fillRoundRect(barX, y + 2, filled, 11, 3, 3);
@@ -424,6 +424,10 @@ public class FloorStackPanel extends JPanel implements Scrollable {
         String value = count + "/" + floor.getCapacity();
         g.setColor(Theme.MUTED);
         g.drawString(value, x + CARD_WIDTH - 12 - g.getFontMetrics().stringWidth(value), y + 11);
+        g.setFont(Theme.sans(Font.BOLD, 9f));
+        g.setColor(Theme.INK);
+        g.drawString(floor.getCapacity() > 0 ? analyzer.toLevel(ratio).getDescription() : "미정",
+                barX + 4, y + 11);
     }
 
     private void drawStairRow(Graphics2D g, Link stair, Occupancy occupancy, int x, int y) {
@@ -443,7 +447,7 @@ public class FloorStackPanel extends JPanel implements Scrollable {
 
             g.setFont(Theme.mono(Font.PLAIN, 9f));
             g.setColor(Theme.ACCENT_DEEP);
-            String value = String.valueOf(count);
+            String value = (stair.getCapacity() > 0 ? analyzer.toLevel(ratio).getDescription() : "미정") + " " + count;
             g.drawString(value, x + CARD_WIDTH - 12 - g.getFontMetrics().stringWidth(value), y + 6);
         }
     }
@@ -612,7 +616,7 @@ public class FloorStackPanel extends JPanel implements Scrollable {
         g.drawString(floor.getLabel() + "F", x + 15, y + textY);
         g.setFont(Theme.sans(Font.BOLD, 17f)); g.setColor(Theme.INK);
         g.drawString(count + "명", x + 68, y + textY);
-        String ratioText = capacity > 0 ? Math.round(ratio * 100) + "%" : "미정";
+        String ratioText = capacity > 0 ? analyzer.toLevel(ratio).getDescription() + " · " + Math.round(ratio * 100) + "%" : "미정";
         int pillWidth = Math.max(48, g.getFontMetrics().stringWidth(ratioText) + 16);
         int pillY = y + (detailCard - 8 - 23) / 2;
         surface(g, x + width - 14 - pillWidth, pillY, pillWidth, 23,
@@ -646,9 +650,9 @@ public class FloorStackPanel extends JPanel implements Scrollable {
         g.drawString(value, cardX + 10, cardY + 20);
         if (stair != null && stair.getCapacity() > 0) {
             g.setFont(Theme.sans(Font.PLAIN, 10f)); g.setColor(Theme.MUTED);
-            String percent = Math.round(ratio * 100) + "%";
-            g.drawString(percent, cardX + width - 34 - g.getFontMetrics().stringWidth(percent), cardY + 20);
-            progress(g, cardX + 10, cardY + 32, width - 44, 5, ratio, count > 0, tone);
+            String percent = analyzer.toLevel(ratio).getDescription() + " · " + Math.round(ratio * 100) + "%";
+            g.drawString(percent, cardX + 10, cardY + 32);
+            progress(g, cardX + 10, cardY + 38, width - 44, 4, ratio, count > 0, tone);
         }
     }
 
