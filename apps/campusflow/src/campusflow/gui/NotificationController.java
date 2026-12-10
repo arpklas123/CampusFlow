@@ -44,7 +44,6 @@ final class NotificationController implements AutoCloseable {
                 owner.setVisible(true);
                 owner.setExtendedState(owner.getExtendedState() & ~Frame.ICONIFIED);
                 owner.toFront();
-                show(null);
             }
         }, new Runnable() {
             public void run() { owner.dispose(); }
