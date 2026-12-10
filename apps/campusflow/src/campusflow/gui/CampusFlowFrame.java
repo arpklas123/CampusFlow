@@ -367,11 +367,8 @@ public class CampusFlowFrame extends JFrame {
                 BorderFactory.createMatteBorder(0, 0, 1, 0, Theme.RULE),
                 BorderFactory.createEmptyBorder(14, 22, 14, 22)));
         JPanel brand = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 3));
-        ((FlowLayout) brand.getLayout()).setAlignOnBaseline(true);
         brand.setOpaque(false);
-        JLabel logo = DashboardCard.label("CampusFlow", 24, Theme.ACCENT_DEEP);
-        logo.setFont(new Font("Arial Rounded MT Bold", Font.PLAIN, 24));
-        brand.add(logo);
+        brand.add(DashboardCard.logo(144));
         brand.add(DashboardCard.label("캠퍼스 혼잡도 · 시간표 기반 시뮬레이션", 11, Theme.MUTED));
         bar.add(centerVertically(brand), BorderLayout.WEST);
         JPanel actions = new JPanel(new FlowLayout(FlowLayout.RIGHT, 16, 0));
